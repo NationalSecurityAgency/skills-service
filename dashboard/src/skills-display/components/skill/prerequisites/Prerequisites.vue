@@ -81,9 +81,13 @@ onMounted(() => {
   loadAllDataForPrereq()
 })
 
-watch( () => route.params.skillId, () => {
+watch(() => props.dependencies, () => {
   loadAllDataForPrereq()
-});
+})
+
+watch(() => route.params.skillId, () => {
+  if (props.dependencies === undefined) loadAllDataForPrereq()
+})
 
 onBeforeUnmount(() => clearNetwork())
 
@@ -109,6 +113,13 @@ const loadData = () => {
   clearNetwork()
   const generation = graphGeneration
   loadingData.value = true
+  if (props.dependencies !== undefined) {
+    dependenciesInternal.value = props.dependencies.map((item) => ({
+      ...item, skill: { ...item.skill }, dependsOn: { ...item.dependsOn }
+    }))
+    loadingData.value = false
+    return Promise.resolve()
+  }
   if (!route.params.crossProjectId) {
     let lookupId = isDependency() ? route.params.dependentSkillId : route.params.skillId
     if (!route.params.skillId && route.params.badgeId) {
