@@ -272,8 +272,10 @@ class AdminGroupRoleService {
             if (!userRoleRepo.existsByProjectIdAndAdminGroupIdAndRoleName(projectOrQuizOrGlobalBadgeId, adminGroupDef.adminGroupId, roleName)) {
                 throw new AccessDeniedException("Project [${projectOrQuizOrGlobalBadgeId}] is not assigned to admin group [${adminGroupDef.adminGroupId}]")
             }
+            boolean callerHadGroupRole = userRoleRepo.findByUserIdAndRoleNameAndProjectIdAndAdminGroupId(
+                    currentUser, roleName, projectOrQuizOrGlobalBadgeId, adminGroupDef.adminGroupId) != null
             userRoleRepo.deleteByProjectIdAndAdminGroupIdAndRoleName(projectOrQuizOrGlobalBadgeId, adminGroupDef.adminGroupId, RoleName.ROLE_PROJECT_ADMIN)
-            if (!userRoleRepo.isUserProjectGroupAdmin(currentUser, projectOrQuizOrGlobalBadgeId)) {
+            if (callerHadGroupRole && !userRoleRepo.isUserProjectAdmin(currentUser, projectOrQuizOrGlobalBadgeId)) {
                 accessSettingsStorageService.addUserRole(currentUser, projectOrQuizOrGlobalBadgeId, RoleName.ROLE_PROJECT_ADMIN)
             }
         } else if (roleName == RoleName.ROLE_GLOBAL_BADGE_ADMIN) {

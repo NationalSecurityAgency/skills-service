@@ -65,6 +65,37 @@ describe('Admin Group Project Management Tests', () => {
         cy.get('[data-pc-section="overlay"] [data-pc-section="emptymessage"]').contains('All of your available projects have already been assigned to this admin group.').should('be.visible')
     });
 
+    it.only('shows assigned unpinned projects to root and offers only pinned projects to add', function () {
+        cy.createProject(1);
+        cy.createProject(2);
+        cy.createProject(3);
+        cy.createAdminGroupDef(1, { name: 'My Awesome Admin Group' });
+        cy.addProjectToAdminGroupDef(1, 1);
+
+        cy.loginAsRootUser();
+        cy.request('POST', '/root/pin/proj2');
+        cy.visit('/administrator/adminGroups/adminGroup1/group-projects');
+
+        cy.get(adminGroupProjectsTableSelector).find('[data-cy="manage_proj1"]')
+            .should('be.visible').and('contain.text', 'This is project 1');
+        cy.get('[data-cy="projectSelector"]').click();
+        cy.get('[data-cy="availableProjectSelection-proj2"]').should('be.visible');
+        cy.get('[data-cy="availableProjectSelection-proj1"]').should('not.exist');
+        cy.get('[data-cy="availableProjectSelection-proj3"]').should('not.exist');
+        cy.get('[data-cy="availableProjectSelection-proj2"]').click();
+
+        cy.get(adminGroupProjectsTableSelector).find('[data-cy="manage_proj2"]')
+            .should('be.visible').and('contain.text', 'This is project 2');
+        cy.get(adminGroupProjectsTableSelector).find('[data-cy="manage_proj1"]').should('be.visible');
+
+        cy.openDialog('[data-cy="removeProject_proj1"]');
+        cy.get('[data-cy="currentValidationText"]').type('Delete Me');
+        cy.clickSaveDialogBtn();
+
+        cy.get(adminGroupProjectsTableSelector).find('[data-cy="manage_proj1"]').should('not.exist');
+        cy.get(adminGroupProjectsTableSelector).find('[data-cy="manage_proj2"]').should('be.visible');
+    });
+
     it('admin groups project page, remove project from group', function () {
         const userIdForDisplay = 'user id for display'
         cy.intercept('GET', '/app/userInfo', (req) => {

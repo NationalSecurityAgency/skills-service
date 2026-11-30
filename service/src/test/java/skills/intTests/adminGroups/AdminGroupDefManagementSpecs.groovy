@@ -297,6 +297,34 @@ class AdminGroupDefManagementSpecs extends DefaultIntSpec {
         adminGroupProjects.availableProjects.size() == 1 && adminGroupProjects.availableProjects.find { it.projectId == proj2.projectId }
     }
 
+    def "root sees unpinned projects assigned to an admin group but can only select pinned projects"() {
+        SkillsService owner = createService(getRandomUsers(1)[0])
+        SkillsService root = createRootSkillService()
+        Map adminGroup = createAdminGroup(1)
+        Map pinnedAssigned = createProject(1)
+        Map unpinnedAssigned = createProject(2)
+        Map pinnedAvailable = createProject(3)
+        Map unpinnedAvailable = createProject(4)
+        owner.createAdminGroupDef(adminGroup)
+        [pinnedAssigned, unpinnedAssigned, pinnedAvailable, unpinnedAvailable].each { Map project ->
+            owner.createProject(project)
+        }
+        owner.addProjectToAdminGroup(adminGroup.adminGroupId, pinnedAssigned.projectId)
+        owner.addProjectToAdminGroup(adminGroup.adminGroupId, unpinnedAssigned.projectId)
+        root.pinProject(pinnedAssigned.projectId)
+        root.pinProject(pinnedAvailable.projectId)
+
+        when:
+        def groupProjects = root.getAdminGroupProjects(adminGroup.adminGroupId)
+
+        then:
+        groupProjects.assignedProjects.collectEntries { [(it.projectId): it.name] } == [
+                (pinnedAssigned.projectId): pinnedAssigned.name,
+                (unpinnedAssigned.projectId): unpinnedAssigned.name,
+        ]
+        groupProjects.availableProjects*.projectId == [pinnedAvailable.projectId]
+    }
+
     def "member cannot add project to admin group"() {
         def otherUserId = getRandomUsers(1, true, ['skills@skills.org', DEFAULT_ROOT_USER_ID])[0]
         SkillsService memberSkillsService = createService(otherUserId)
@@ -516,6 +544,34 @@ class AdminGroupDefManagementSpecs extends DefaultIntSpec {
         adminGroupProjectsAfterRemove.availableProjects.size() == 2
                 && adminGroupProjectsAfterRemove.availableProjects.find { it.projectId == proj.projectId }
                 && adminGroupProjectsAfterRemove.availableProjects.find { it.projectId == proj2.projectId }
+    }
+
+    def "root can remove an unpinned project without changing their existing project roles (direct admin: #directAdmin)"() {
+        SkillsService root = createRootSkillService(getRandomUsers(1)[0])
+        Map adminGroup = createAdminGroup(1)
+        Map project = createProject(1)
+        skillsService.createAdminGroupDef(adminGroup)
+        skillsService.createProject(project)
+        skillsService.addProjectToAdminGroup(adminGroup.adminGroupId, project.projectId)
+        String projectAdminRole = RoleName.ROLE_PROJECT_ADMIN.name()
+        if (directAdmin) {
+            skillsService.addUserRole(root.userName, project.projectId, projectAdminRole)
+            root.unpinProject(project.projectId)
+        }
+
+        when:
+        def groupProjects = root.deleteProjectFromAdminGroup(adminGroup.adminGroupId, project.projectId).body
+        def rootProjectRoles = root.getUserRolesForProjectAndUser(project.projectId, root.userName)
+
+        then:
+        groupProjects.assignedProjects == []
+        groupProjects.availableProjects == []
+        rootProjectRoles*.roleName == expectedRoles
+
+        where:
+        directAdmin | expectedRoles
+        false       | []
+        true        | [RoleName.ROLE_PROJECT_ADMIN.name()]
     }
 
     def "member cannot remove project from admin group"() {
