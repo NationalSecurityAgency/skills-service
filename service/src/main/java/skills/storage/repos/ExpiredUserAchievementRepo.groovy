@@ -53,7 +53,7 @@ interface ExpiredUserAchievementRepo extends CrudRepository<ExpiredUserAchieveme
                 INSERT INTO expired_user_achievement (user_id, project_id, skill_id, skill_ref_id, level, points_when_achieved, created, updated, expiration_notification_state)
                 SELECT user_id, project_id, skill_id, skill_ref_id, level, points_when_achieved, created, updated, expiration_notification_state FROM expired_row;
     ''', nativeQuery = true)
-    void expireAchievementById(Integer id)
+    int expireAchievementById(Integer id)
 
     @Query(value = '''
         SELECT ua

@@ -30,6 +30,7 @@ import skills.controller.result.model.ExpiredSkillRes
 import skills.controller.result.model.TableResult
 import skills.notify.Notifier
 import skills.services.FeatureService
+import skills.services.LockingService
 import skills.services.SkillEventAdminService
 import skills.services.attributes.ExpirationAttrs
 import skills.services.attributes.SkillAttributeService
@@ -63,6 +64,9 @@ class UserAchievementExpirationService {
 
     @Autowired
     SkillEventAdminService skillEventAdminService
+
+    @Autowired
+    LockingService lockingService
 
     @Autowired
     InviteOnlyProjectService inviteOnlyProjectService
@@ -222,11 +226,12 @@ class UserAchievementExpirationService {
         List<UserAchievement> expiredUserAchievements = expiredUserAchievementRepo.findUserAchievementsBySkillRefIdWithMostRecentUserPerformedSkillBefore(skillRefId, expirationDate)
 
         log.info("Expiring [${expiredUserAchievements.size()}] achievements for skill: ${skillRefId}, expiration date: ${expirationDate}")
-        expiredUserAchievements.each { ua ->
-            // move this user_achievement record to the expired_user_achievements table
-            expiredUserAchievementRepo.expireAchievementById(ua.id)
-            // remove all skill events for this skill and user
-            skillEventAdminService.deleteAllSkillEventsForSkillAndUser(skillRefId, ua.userId)
+        expiredUserAchievements.sort { it.userId }.each { UserAchievement ua ->
+            // Match Remove User: take the reporting lock before touching the achievement.
+            lockingService.lockForSkillReporting(ua.userId, ua.projectId)
+            if (expiredUserAchievementRepo.expireAchievementById(ua.id) > 0) {
+                skillEventAdminService.deleteAllSkillEventsForSkillAndUser(skillRefId, ua.userId)
+            }
         }
     }
 

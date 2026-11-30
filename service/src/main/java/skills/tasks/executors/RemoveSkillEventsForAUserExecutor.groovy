@@ -78,6 +78,8 @@ class RemoveSkillEventsForAUserExecutor implements VoidExecutionHandler<RemoveSk
             }
         }
         if (localIds) {
+            // Revoke credit only for the skills directly affected by the shared quiz deletion.
+            // Preserve credit already earned for learning-path dependents, even if they lose a prerequisite.
             batchOperationsTransactionalAccessor.batchRemovePerformedSkillsForUserAndSpecificSkills(data.userId, data.projectId, localIds)
         }
         skills.findAll { SkillDefMin skill -> skill.copiedFrom != null }.each { SkillDefMin skill ->
