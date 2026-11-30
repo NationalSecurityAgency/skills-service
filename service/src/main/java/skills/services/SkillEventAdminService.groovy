@@ -356,7 +356,8 @@ class SkillEventAdminService {
     }
 
     @Profile
-    private void propagateUpdatesToQuizSkillsAndImportedSkills(String projectId, String userId, List<Integer> deletedQuizIds) {
+    private void propagateUpdatesToQuizSkillsAndImportedSkills(String projectId, String userId, List<Integer> deletedQuizIds,
+                                                               boolean includeAllSourceImports = true) {
         Map<Integer, Integer> quizBySkill = [:]
         List<QuizToSkillDefRepo.ProjectIdAndSkillId> skillsToUpdateInOtherProjects = deletedQuizIds.collectMany { Integer quizRefId ->
             List<QuizToSkillDefRepo.ProjectIdAndSkillId> skills = quizToSkillDefRepo.getSkillsForQuiz(quizRefId)
@@ -402,8 +403,8 @@ class SkillEventAdminService {
         }
 
         // Same-project reuse is handled by the reset transaction; only propagate deletion to other projects.
-        List<ProjectIdAndSkill> imported = skillDefRepo.getAllImportedByOriginalProject(projectId)
-                .findAll { ProjectIdAndSkill copy -> !copy.projectId.equalsIgnoreCase(projectId) }
+        List<ProjectIdAndSkill> imported = includeAllSourceImports ? skillDefRepo.getAllImportedByOriginalProject(projectId)
+                .findAll { ProjectIdAndSkill copy -> !copy.projectId.equalsIgnoreCase(projectId) } : []
         if (imported) {
             Map<String, List<SkillDefRepo.ProjectIdAndSkill>> importedByProjectId = imported.groupBy { it.projectId }
             importedByProjectId.each {
@@ -532,8 +533,15 @@ class SkillEventAdminService {
                 if (attempts) {
                     if (auditDeletion) {
                         recordQuizAttemptDeletions(attempts, performedSkill.projectId, 'Delete Skill Event')
+                    } else {
+                        // Expiration holds the source reporting lock and the deleted attempt row lock.
+                        // Queue cross-project cleanup so it cannot wait on a concurrent Remove User.
+                        propagateUpdatesToQuizSkillsAndImportedSkills(performedSkill.projectId, performedSkill.userId, [quizRefId], false)
                     }
                     List<QuizToSkillDefRepo.ProjectIdAndSkillId> linkedSkills = quizToSkillDefRepo.getSkillsForQuiz(quizRefId)
+                    if (!auditDeletion) {
+                        linkedSkills = linkedSkills.findAll { it.projectId.equalsIgnoreCase(performedSkill.projectId) }
+                    }
                     linkedSkills.each {
                         List<UserPerformedSkill> userPerformedSkills = performedSkillRepository.findAllBySkillRefIdAndUserId(it.skillRefId, performedSkill.userId)
                         userPerformedSkills.findAll { it.id != performedSkill.id }.each {

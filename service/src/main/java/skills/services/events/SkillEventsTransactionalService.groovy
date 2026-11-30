@@ -281,7 +281,7 @@ class SkillEventsTransactionalService {
                 userPerformedSkill.performedOn = skillDate.date
                 performedSkillRepository.save(userPerformedSkill)
                 scheduleImportedSkills(skillDefinition, userId, skillDate, hasReachedMaxPoints(numExistingSkills, skillDefinition), true)
-                expiredUserAchievementRepo.resetExpirationNotificationState(skillDefinition.id) // update expiration notification state
+                expiredUserAchievementRepo.resetExpirationNotificationState(skillDefinition.id, userId)
                 res.skillApplied = true
                 res.explanation = 'Skill Achievement retained'
                 return res
