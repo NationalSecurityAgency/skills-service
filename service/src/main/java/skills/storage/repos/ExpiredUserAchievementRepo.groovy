@@ -131,6 +131,6 @@ interface ExpiredUserAchievementRepo extends CrudRepository<ExpiredUserAchieveme
 
 
     @Modifying
-    @Query('''update UserAchievement set expirationNotificationState = 'NONE' where skillRefId = :skillRefId''')
-    void resetExpirationNotificationState(@Param("skillRefId") Integer skillRefId)
+    @Query('''update UserAchievement set expirationNotificationState = 'NONE' where skillRefId = :skillRefId and userId = :userId''')
+    void resetExpirationNotificationState(@Param("skillRefId") Integer skillRefId, @Param("userId") String userId)
 }
