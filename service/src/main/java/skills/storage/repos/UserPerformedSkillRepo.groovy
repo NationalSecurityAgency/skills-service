@@ -375,4 +375,7 @@ interface UserPerformedSkillRepo extends JpaRepository<UserPerformedSkill, Integ
     // returns most recent UPS for skill/user
     UserPerformedSkill findTopBySkillRefIdAndUserIdOrderByPerformedOnDesc(Integer skillRefId, String userId)
 
+    @Query('''SELECT MAX(ups.performedOn) FROM UserPerformedSkill ups WHERE ups.skillRefId = ?1 AND ups.userId = ?2''')
+    Optional<Date> findLatestPerformedOn(Integer skillRefId, String userId)
+
 }

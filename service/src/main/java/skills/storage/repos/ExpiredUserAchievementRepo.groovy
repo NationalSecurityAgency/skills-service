@@ -37,12 +37,19 @@ interface ExpiredUserAchievementRepo extends CrudRepository<ExpiredUserAchieveme
         WITH expired_rows AS (
         DELETE FROM user_achievement
         WHERE
-            skill_ref_id = :skillRefId
+            skill_ref_id = :skillRefId AND user_id = :userId
         RETURNING user_id, project_id, skill_id, skill_ref_id, level, points_when_achieved, created, updated, expiration_notification_state)
                         INSERT INTO expired_user_achievement (user_id, project_id, skill_id, skill_ref_id, level, points_when_achieved, created, updated, expiration_notification_state)
                         SELECT user_id, project_id, skill_id, skill_ref_id, level, points_when_achieved, created, updated, expiration_notification_state FROM expired_rows;
     ''', nativeQuery = true)
-    void expireAchievementsForSkill(@Param("skillRefId") Integer skillRefId)
+    void expireAchievementsForSkillAndUser(@Param("skillRefId") Integer skillRefId, @Param("userId") String userId)
+
+    @Query(value = '''
+        SELECT user_id FROM user_achievement WHERE skill_ref_id = :skillRefId
+        UNION
+        SELECT user_id FROM user_performed_skill WHERE skill_ref_id = :skillRefId
+    ''', nativeQuery = true)
+    List<String> findUsersWithAchievementsOrEvents(@Param("skillRefId") Integer skillRefId)
 
     @Modifying
     @Query(value = '''
