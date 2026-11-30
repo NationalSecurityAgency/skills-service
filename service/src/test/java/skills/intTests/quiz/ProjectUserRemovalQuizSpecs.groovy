@@ -399,6 +399,7 @@ class ProjectUserRemovalQuizSpecs extends QuizSkillAchievementsBaseIntSpec {
         deletions.size() == 1
         deletions[0].userId == projectAdmin.userName
         deletions[0].quizId == sharedQuiz.quizId
+        deletions[0].itemId == sharedAttempt.toString()
         quizAdmin.getQuizUserActionAttributes(sharedQuiz.quizId, deletions[0].id) == [
                 attemptId: sharedAttempt, status: 'PASSED', originatingProjectId: 'TestProject1', deletionSource: operation,
         ]

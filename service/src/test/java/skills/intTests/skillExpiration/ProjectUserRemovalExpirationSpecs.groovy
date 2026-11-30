@@ -20,12 +20,15 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
 import skills.intTests.utils.DefaultIntSpec
+import skills.intTests.utils.QuizDefFactory
 import skills.intTests.utils.SkillsService
 import skills.services.LockingService
 import skills.services.admin.UserAchievementExpirationService
 import skills.services.attributes.ExpirationAttrs
+import skills.services.attributes.SkillAttributeService
 import skills.services.settings.SettingsService
 import skills.storage.model.SkillAttributesDef
+import skills.storage.model.SkillDef.SelfReportingType
 import skills.storage.repos.ProjectParticipationRepo
 import skills.tasks.executors.ExpireUserAchievementsTaskExecutor
 import spock.util.concurrent.PollingConditions
@@ -44,6 +47,7 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
     @Autowired SettingsService settingsService
     @Autowired ProjectParticipationRepo participationRepo
     @Autowired UserAchievementExpirationService expirationService
+    @Autowired SkillAttributeService skillAttributeService
     @Autowired LockingService lockingService
     @Autowired PlatformTransactionManager transactionManager
     @Autowired JdbcTemplate jdbcTemplate
@@ -52,14 +56,15 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         settingsService.deleteGlobalSetting(ExpireUserAchievementsTaskExecutor.SKILL_EXPIRATION_LAST_RUN_DATE)
     }
 
-    def "daily expiration waits for Remove User before moving the learner's achievement"() {
+    def "#expirationType expiration waits for Remove User before moving the learner's achievement"() {
         String projectId = 'TestProject1'
         Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
         skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [skill])
         String userId = getRandomUsers(1)[0]
         SkillsService learner = createService(userId)
         assert skillsService.addSkill(skill, userId, new Date() - 10).body.skillApplied
-        skillsService.saveSkillExpirationAttributes(projectId, skill.skillId, [expirationType: ExpirationAttrs.DAILY, every: 7])
+        skillAttributeService.saveAttrs(projectId, skill.skillId, SkillAttributesDef.SkillAttributesType.AchievementExpiration,
+                new ExpirationAttrs(expirationType: expirationType, every: 7, nextExpirationDate: new Date() - 1))
         SkillAttributesDef attributes = expirationService.getSkillAttributesForExpirationCheck().first()
         ExecutorService callers = Executors.newFixedThreadPool(2)
         Future<Map> removal
@@ -99,6 +104,70 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         cleanup:
         callers?.shutdown()
         assert callers == null || callers.awaitTermination(30, TimeUnit.SECONDS)
+
+        where:
+        expirationType << [ExpirationAttrs.DAILY, ExpirationAttrs.MONTHLY, ExpirationAttrs.YEARLY]
+    }
+
+    def "daily expiration preserves credit renewed while it waits for the reporting lock"() {
+        String projectId = 'TestProject1'
+        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [skill])
+        String userId = getRandomUsers(1)[0]
+        SkillsService learner = createService(userId)
+        assert skillsService.addSkill(skill, userId, new Date() - 10).body.skillApplied
+        skillsService.saveSkillExpirationAttributes(projectId, skill.skillId, [expirationType: ExpirationAttrs.DAILY, every: 7])
+        SkillAttributesDef attributes = expirationService.getSkillAttributesForExpirationCheck().first()
+        ExecutorService caller = Executors.newSingleThreadExecutor()
+        Future<?> expiration
+
+        when:
+        new TransactionTemplate(transactionManager).executeWithoutResult {
+            lockingService.lockForSkillReporting(userId, projectId)
+            int barrierPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
+            expiration = caller.submit({ expirationService.checkAndExpireIfNecessary(attributes) } as Runnable)
+            new PollingConditions(timeout: 15).eventually {
+                assert jdbcTemplate.queryForObject('''select count(*) from pg_locks
+                    where not granted and ? = any(pg_blocking_pids(pid))''', Integer, barrierPid) > 0
+            }
+            // Apply the timestamp change made by renewal in the lock-owning transaction.
+            assert jdbcTemplate.update('''update user_performed_skill set performed_on = now()
+                where project_id = ? and user_id = ? and skill_id = ?''', projectId, userId, skill.skillId) == 1
+        }
+        expiration.get(20, TimeUnit.SECONDS)
+
+        then:
+        learner.getSkillsSummaryForCurrentUser(projectId).points == 100
+        skillsService.getPerformedSkills(userId, projectId).totalCount == 1
+        skillsService.getExpiredSkills(projectId, '', '').totalCount == 0
+
+        cleanup:
+        caller?.shutdown()
+        assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
+    }
+
+    def "scheduled expiration removes quiz credit and the passed attempt without an audit actor"() {
+        Map quiz = QuizDefFactory.createQuiz(1)
+        skillsService.createQuizDef(quiz)
+        skillsService.createQuizQuestionDefs(QuizDefFactory.createChoiceQuestions(1, 1, 2))
+        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100) + [selfReportingType: SelfReportingType.Quiz, quizId: quiz.quizId]
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [skill])
+        SkillsService learner = createService(getRandomUsers(1)[0])
+        Map attempt = learner.startQuizAttempt(quiz.quizId).body
+        learner.reportQuizAnswer(quiz.quizId, attempt.id, attempt.questions[0].answerOptions[0].id)
+        assert learner.completeQuizAttempt(quiz.quizId, attempt.id).body.passed
+        assert learner.getSkillsSummaryForCurrentUser('TestProject1').points == 100
+        skillAttributeService.saveAttrs('TestProject1', skill.skillId, SkillAttributesDef.SkillAttributesType.AchievementExpiration,
+                new ExpirationAttrs(expirationType: ExpirationAttrs.MONTHLY, every: 1, nextExpirationDate: new Date() - 1))
+
+        when:
+        expirationExecutor.removeExpiredUserAchievements()
+        waitForAsyncTasksCompletion.waitForAllScheduleTasks()
+
+        then:
+        learner.getSkillsSummaryForCurrentUser('TestProject1').points == 0
+        skillsService.getQuizRuns(quiz.quizId).totalCount == 0
+        skillsService.getExpiredSkills('TestProject1', '', '').data*.skillId == [skill.skillId]
     }
 
     def "#operation clears all expired history and summaries only for the project user, including after initialization"() {

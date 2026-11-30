@@ -214,11 +214,16 @@ class UserAchievementExpirationService {
     }
 
     private void expireAchievementsForSkill(Integer skillRefId) {
-        // move user_achievements for skillRefId to expired_user_achievements
-        expiredUserAchievementRepo.expireAchievementsForSkill(skillRefId)
-
-        // remove all skill events for this skill
-        skillEventAdminService.deleteAllSkillEventsForSkill(skillRefId)
+        List<String> userIds = expiredUserAchievementRepo.findUsersWithAchievementsOrEvents(skillRefId)
+        if (!userIds) {
+            return
+        }
+        String projectId = skillDefRepo.findSkillDefMinById(skillRefId).projectId
+        userIds.sort().each { String userId ->
+            lockingService.lockForSkillReporting(userId, projectId)
+            expiredUserAchievementRepo.expireAchievementsForSkillAndUser(skillRefId, userId)
+            skillEventAdminService.deleteAllSkillEventsForSkillAndUser(skillRefId, userId)
+        }
     }
 
     private void expireAchievementsForSkillAchievedBefore(Integer skillRefId, Date expirationDate) {
@@ -229,7 +234,8 @@ class UserAchievementExpirationService {
         expiredUserAchievements.sort { it.userId }.each { UserAchievement ua ->
             // Match Remove User: take the reporting lock before touching the achievement.
             lockingService.lockForSkillReporting(ua.userId, ua.projectId)
-            if (expiredUserAchievementRepo.expireAchievementById(ua.id) > 0) {
+            Date latestPerformedOn = userPerformedSkillRepo.findLatestPerformedOn(skillRefId, ua.userId).orElse(null)
+            if (latestPerformedOn?.before(expirationDate) && expiredUserAchievementRepo.expireAchievementById(ua.id) > 0) {
                 skillEventAdminService.deleteAllSkillEventsForSkillAndUser(skillRefId, ua.userId)
             }
         }
