@@ -161,12 +161,19 @@ export const useInstructionGenerator = () => {
       `\n\n## Existing Question\n        \n### Question:\n${existingQuestionInfo.question}\n   \n### Answers:\n${JSON.stringify(answersJson)}\n\n`;
 
     const template = aiPrompts.aiPromptSettings[`singleQuestionInstructions${questionType.id}`].value
-    let res = template
-      .replace(/\{\{\s*intro\s*\}\}/g, intro)
-      .replace(/\{\{\s*existingQuestionInfoString\s*\}\}/g, existingQuestionInfoString)
-      .replace(/\{\{\s*usersRequestWord\s*\}\}/g, usersRequestWord)
-      .replace(/\{\{\s*userInput\s*\}\}/g, userInput)
-      .replace(/\{\{\s*additionalInstructions\s*\}\}/g, additionalInstructionsForPrompt);
+    const replacements = {
+      intro,
+      existingQuestionInfoString,
+      usersRequestWord,
+      userInput,
+      additionalInstructions: additionalInstructionsForPrompt
+    }
+    // Insert content literally, without expanding dollar sequences or revisiting
+    // template tokens inside questions, answers, or user instructions.
+    const res = template.replace(
+      /\{\{\s*(intro|existingQuestionInfoString|usersRequestWord|userInput|additionalInstructions)\s*\}\}/g,
+      (_match, key) => replacements[key]
+    );
 
     log.debug(res);
     return res;

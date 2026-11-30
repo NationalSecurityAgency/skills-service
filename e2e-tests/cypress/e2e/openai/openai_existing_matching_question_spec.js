@@ -16,18 +16,35 @@
 import { completedMsg, existingQuestionWelcomeMsg } from './openai_helper_commands'
 
 describe('AI editing of existing matching questions', () => {
-    it('sends existing pairs to the assistant and preserves them when applying and saving proofreading', () => {
-        const pairs = [
-            { term: 'SSH', value: '22' },
-            { term: 'HTTPS', value: '443' }
-        ]
-        const generatedQuestion = 'Match each protocol to its default port.'
+    const scenarios = [
+        {
+            name: 'existing pairs',
+            pairs: [
+                { term: 'SSH', value: '22' },
+                { term: 'HTTPS', value: '443' }
+            ],
+            question: 'Match each protocol to its default port',
+            generatedQuestion: 'Match each protocol to its default port.',
+            instructions: 'AI existing matching pairs regression - proofread while keeping its answers'
+        },
+        {
+            name: 'literal dollar sequences and template tokens',
+            pairs: [
+                { term: '$& $$', value: '{{ userInput }} {{ additionalInstructions }}' },
+                { term: "$` $'", value: '{{ intro }} {{ existingQuestionInfoString }} {{ usersRequestWord }}' }
+            ],
+            question: 'Match each literal replacement token; preserve {{ userInput }} and $$.',
+            generatedQuestion: 'Match each literal replacement token.',
+            instructions: "AI literal matching pairs regression - keep $& $$ $` $' and {{ intro }} {{ additionalInstructions }} unchanged"
+        }
+    ]
+    scenarios.forEach(({ name, pairs, question, generatedQuestion, instructions }) => it(`sends ${name} to the assistant and preserves them when applying and saving proofreading`, () => {
         const assertEditorPairs = () => {
             pairs.forEach((pair, index) => {
                 cy.get(`[data-cy="termText-${index}"]`).should('have.value', pair.term)
                 cy.get(`[data-cy="answerText-${index}"]`).should('have.value', pair.value)
             })
-            cy.get('[data-cy="answer-2"]').should('not.exist')
+            cy.get(`[data-cy="answer-${pairs.length}"]`).should('not.exist')
         }
         const assertSavedPairs = () => {
             pairs.forEach((pair, index) => {
@@ -36,7 +53,7 @@ describe('AI editing of existing matching questions', () => {
                 cy.get(`[data-cy="questionDisplayCard-1"] [data-cy="question-1-answer-${index}-value"]`)
                     .should('have.text', pair.value)
             })
-            cy.get('[data-cy="question-1-answer-2-term"]').should('not.exist')
+            cy.get(`[data-cy="question-1-answer-${pairs.length}-term"]`).should('not.exist')
         }
         cy.intercept('GET', '/public/config', (req) => {
             req.reply((res) => {
@@ -46,7 +63,7 @@ describe('AI editing of existing matching questions', () => {
         })
         cy.createQuizDef(1)
         cy.createQuizMatchingQuestionDef(1, 1, {
-            question: 'Match each protocol to its default port',
+            question,
             answers: pairs.map((multiPartAnswer) => ({ answer: '', isCorrect: true, multiPartAnswer }))
         })
         cy.visit('/administrator/quizzes/quiz1')
@@ -59,7 +76,7 @@ describe('AI editing of existing matching questions', () => {
         // WireMock requires both original pairs in the existing-question section.
         // An empty answer array or missing multiPartAnswer cannot match the fixture.
         cy.get('[data-cy="instructionsInput"]')
-            .type('AI existing matching pairs regression - proofread while keeping its answers{enter}')
+            .type(instructions, { parseSpecialCharSequences: false }).type('{enter}')
         cy.get('[data-cy="aiMsg-2"] [data-cy="finalSegment"]').should('contain.text', completedMsg)
         cy.get('[data-cy="aiMsg-2"] [data-cy="generatedSegment"]').should('contain.text', generatedQuestion)
         pairs.forEach((pair, index) => {
@@ -88,5 +105,5 @@ describe('AI editing of existing matching questions', () => {
         assertSavedPairs()
         cy.get('[data-cy="editQuestionButton_1"]').click()
         assertEditorPairs()
-    })
+    }))
 })
