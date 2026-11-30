@@ -338,7 +338,25 @@ class SkillEventAdminService {
         List<String> quizStatuses = cancelPendingQuizGrading ? ['PASSED', 'NEEDS_GRADING'] : ['PASSED']
         // Deleting quiz attempts removes their answer records, not uploaded attachments.
         // Existing attachment links may remain usable. Asynchronous cleanup is planned.
-        return attemptIds ? userQuizAttemptRepo.deleteAttemptsForProjectAndUser(projectId, userId, quizStatuses, attemptIds) : []
+        List<UserQuizAttemptRepo.DeletedProjectCleanupAttempt> deletedAttempts = attemptIds ?
+                userQuizAttemptRepo.deleteAttemptsForProjectAndUser(projectId, userId, quizStatuses, attemptIds) : []
+        recordQuizAttemptDeletions(deletedAttempts, projectId, cancelPendingQuizGrading ? 'Remove User' : 'Delete All Skill Events')
+        return deletedAttempts.findAll { it.status == 'PASSED' }.collect { it.quizRefId }.unique()
+    }
+
+    private void recordQuizAttemptDeletions(List<UserQuizAttemptRepo.DeletedProjectCleanupAttempt> attempts, String projectId, String source) {
+        if (attempts) {
+            userActionsHistoryService.saveUserActions(attempts.collect { UserQuizAttemptRepo.DeletedProjectCleanupAttempt attempt ->
+                new UserActionInfo(
+                        action: DashboardAction.Delete,
+                        item: DashboardItem.QuizAttempt,
+                        itemId: attempt.quizId,
+                        quizId: attempt.quizId,
+                        actionAttributes: [attemptId: attempt.attemptId, status: attempt.status,
+                                           originatingProjectId: projectId, deletionSource: source],
+                )
+            })
+        }
     }
 
     private void recordUserProgressDeletion(String projectId, String userId, boolean removedFromProject) {
@@ -540,22 +558,14 @@ class SkillEventAdminService {
         List<Integer> quizRefIds = quizToSkillDefRepo.getQuizRefIdsBySkillRefId(performedSkill.skillRefId)
         if (quizRefIds) {
             quizRefIds.each {Integer quizRefId ->
-                List<UserQuizAttempt> attempts = userQuizAttemptRepo.findByUserIdAndQuizDefinitionRefIdAndStatus(performedSkill.userId, quizRefId, UserQuizAttempt.QuizAttemptStatus.PASSED)
+                List<UserQuizAttemptRepo.DeletedProjectCleanupAttempt> attempts = userQuizAttemptRepo.deletePassedAttemptsForQuizAndUser(quizRefId, performedSkill.userId)
                 if (attempts) {
-                    attempts.each { UserQuizAttempt userQuizAttempt ->
-                        userQuizAttemptRepo.delete(userQuizAttempt)
-                        log.info("Removed [{}]", userQuizAttempt.toString())
-
-                        List<QuizToSkillDefRepo.ProjectIdAndSkillId> linkedSkills = quizToSkillDefRepo.getSkillsForQuiz(quizRefId)
-                        linkedSkills.each {
-                            List<UserPerformedSkill> userPerformedSkills = performedSkillRepository.findAllBySkillRefIdAndUserId(it.skillRefId, userQuizAttempt.userId)
-                            if (userPerformedSkills) {
-                                List<UserQuizAttempt> attemptsWithInititalRecordRemoved = userPerformedSkills.findAll { it.id != performedSkill.id}
-                                // since this is a quiz-based skill should never be more than 1
-                                attemptsWithInititalRecordRemoved.each {
-                                    removePerformedSkillEvent(it)
-                                }
-                            }
+                    recordQuizAttemptDeletions(attempts, performedSkill.projectId, 'Delete Skill Event')
+                    List<QuizToSkillDefRepo.ProjectIdAndSkillId> linkedSkills = quizToSkillDefRepo.getSkillsForQuiz(quizRefId)
+                    linkedSkills.each {
+                        List<UserPerformedSkill> userPerformedSkills = performedSkillRepository.findAllBySkillRefIdAndUserId(it.skillRefId, performedSkill.userId)
+                        userPerformedSkills.findAll { it.id != performedSkill.id }.each {
+                            removePerformedSkillEvent(it)
                         }
                     }
                 }

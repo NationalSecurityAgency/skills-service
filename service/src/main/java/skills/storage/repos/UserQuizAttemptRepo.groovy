@@ -305,6 +305,13 @@ interface UserQuizAttemptRepo extends JpaRepository<UserQuizAttempt, Long> {
                       order by attempt.id''', nativeQuery = true)
     List<ProjectCleanupAttempt> findAttemptsForProjectCleanup(String projectId, String userId)
 
+    interface DeletedProjectCleanupAttempt {
+        Integer getAttemptId()
+        Integer getQuizRefId()
+        String getQuizId()
+        String getStatus()
+    }
+
     @Query(value = '''with deleted_attempts as (
                           delete from user_quiz_attempt attempt
                           where attempt.user_id = ?2 and attempt.status in ?3 and attempt.id in ?4
@@ -314,11 +321,22 @@ interface UserQuizAttemptRepo extends JpaRepository<UserQuizAttempt, Long> {
                                 where q.quiz_ref_id = attempt.quiz_definition_ref_id
                                   and s.project_id = ?1 and s.self_reporting_type = 'Quiz'
                             )
-                           returning attempt.quiz_definition_ref_id, attempt.status
+                           returning attempt.id, attempt.quiz_definition_ref_id, attempt.status
                        )
-                       select distinct quiz_definition_ref_id from deleted_attempts
-                       where status = 'PASSED' ''', nativeQuery = true)
-    List<Integer> deleteAttemptsForProjectAndUser(String projectId, String userId, List<String> statuses, List<Integer> attemptIds)
+                       select d.id as "attemptId", d.quiz_definition_ref_id as "quizRefId",
+                              q.quiz_id as "quizId", d.status
+                       from deleted_attempts d join quiz_definition q on q.id = d.quiz_definition_ref_id''', nativeQuery = true)
+    List<DeletedProjectCleanupAttempt> deleteAttemptsForProjectAndUser(String projectId, String userId, List<String> statuses, List<Integer> attemptIds)
+
+    @Query(value = '''with deleted_attempts as (
+                          delete from user_quiz_attempt
+                          where quiz_definition_ref_id = ?1 and user_id = ?2 and status = 'PASSED'
+                          returning id, quiz_definition_ref_id, status
+                       )
+                       select d.id as "attemptId", d.quiz_definition_ref_id as "quizRefId",
+                              q.quiz_id as "quizId", d.status
+                       from deleted_attempts d join quiz_definition q on q.id = d.quiz_definition_ref_id''', nativeQuery = true)
+    List<DeletedProjectCleanupAttempt> deletePassedAttemptsForQuizAndUser(Integer quizRefId, String userId)
 
     static interface TagValueCount {
         String getTagValue()
