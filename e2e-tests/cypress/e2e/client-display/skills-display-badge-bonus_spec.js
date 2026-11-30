@@ -17,7 +17,7 @@ import { matchSkillsDisplaySnapshot, visitSkillsDisplaySnapshotPage } from '../.
 describe('Skills Display Badge Bonus Tests', () => {
 
   beforeEach(() => {
-    Cypress.env('disabledUILoginProp', true);
+    Cypress.expose('disabledUILoginProp', true);
     cy.request('POST', '/app/projects/proj1', {
       projectId: 'proj1',
       name: 'proj1'
@@ -115,20 +115,20 @@ describe('Skills Display Badge Bonus Tests', () => {
     cy.request('POST', `/admin/projects/proj1/skill4/prerequisite/proj1/skill2`);
 
     cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-      userId: Cypress.env('proxyUser'),
+      userId: Cypress.expose('proxyUser'),
       timestamp: new Date().getTime()
     });
     cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-      userId: Cypress.env('proxyUser'),
+      userId: Cypress.expose('proxyUser'),
       timestamp: new Date().getTime() - 1000 * 60 * 60 * 24
     });
 
     cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-      userId: Cypress.env('proxyUser'),
+      userId: Cypress.expose('proxyUser'),
       timestamp: new Date().getTime()
     });
     cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-      userId: Cypress.env('proxyUser'),
+      userId: Cypress.expose('proxyUser'),
       timestamp: new Date().getTime() - 1000 * 60 * 60 * 24
     });
 
@@ -148,7 +148,7 @@ describe('Skills Display Badge Bonus Tests', () => {
     cy.createBadge(1, 2, { enabled: true})
     cy.reportSkill(1, 5, 'user5', '2019-09-14 11:00');
     cy.reportSkill(1, 5, 'user6', '2019-09-17 11:00');
-    cy.reportSkill(1, 5, Cypress.env('proxyUser')); // achieve badge 2
+    cy.reportSkill(1, 5, Cypress.expose('proxyUser')); // achieve badge 2
 
     cy.reportSkill(1, 1, 'user5', '2019-09-14 11:00');
     cy.reportSkill(1, 1, 'user5', '2019-09-15 11:00');
@@ -175,7 +175,7 @@ describe('Skills Display Badge Bonus Tests', () => {
     cy.createBadge(1, 2, { enabled: true})
 
     cy.reportSkill(1, 5, 'user5', '2019-09-14 11:00');
-    cy.reportSkill(1, 5, Cypress.env('proxyUser'), '2019-09-15 11:00'); // achieve badge 2
+    cy.reportSkill(1, 5, Cypress.expose('proxyUser'), '2019-09-15 11:00'); // achieve badge 2
     cy.reportSkill(1, 5, 'user6', '2019-09-17 11:00');
 
     cy.reportSkill(1, 1, 'user5', '2019-09-14 11:00');
@@ -213,7 +213,7 @@ describe('Skills Display Badge Bonus Tests', () => {
     cy.assignSkillToBadge(1, 2, 1);
     cy.createBadge(1, 2, { enabled: true, awardAttrs: {'iconClass': 'fas fa-car', 'name': 'Test Badge Award', 'numMinutes': twoDays}})
 
-    cy.reportSkill(1, 5, Cypress.env('proxyUser'), anHourAgo); // achieve badge 2
+    cy.reportSkill(1, 5, Cypress.expose('proxyUser'), anHourAgo); // achieve badge 2
 
     cy.cdVisit('/', true);
     cy.cdClickBadges();
@@ -238,7 +238,7 @@ describe('Skills Display Badge Bonus Tests', () => {
     cy.assignSkillToBadge(1, 2, 5);
     cy.createBadge(1, 2, { enabled: true, awardAttrs: {'iconClass': 'fas fa-car', 'name': 'Test Badge Award', 'numMinutes': twoDays}})
 
-    cy.reportSkill(1, 5, Cypress.env('proxyUser'), anHourAgo); // achieve badge 2
+    cy.reportSkill(1, 5, Cypress.expose('proxyUser'), anHourAgo); // achieve badge 2
 
     cy.cdVisit('/', true);
     cy.cdClickBadges();
@@ -266,7 +266,7 @@ describe('Skills Display Badge Bonus Tests', () => {
     cy.assignSkillToBadge(1, 3, 5);
     cy.createBadge(1, 3, { enabled: true })
 
-    cy.reportSkill(1, 5, Cypress.env('proxyUser'), anHourAgo); // achieve badge 2
+    cy.reportSkill(1, 5, Cypress.expose('proxyUser'), anHourAgo); // achieve badge 2
 
     visitSkillsDisplaySnapshotPage('/', true);
     cy.cdClickBadges();
@@ -294,7 +294,7 @@ describe('Skills Display Badge Bonus Tests', () => {
       cy.createBadge(1, i, { enabled: true })
     }
 
-    cy.reportSkill(1, 5, Cypress.env('proxyUser'), anHourAgo); // achieve badge 2
+    cy.reportSkill(1, 5, Cypress.expose('proxyUser'), anHourAgo); // achieve badge 2
 
     visitSkillsDisplaySnapshotPage('/', true);
     cy.cdClickBadges();

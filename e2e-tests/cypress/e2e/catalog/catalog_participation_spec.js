@@ -25,7 +25,7 @@ describe('Learner catalog participation', () => {
         cy.createSubject(2, 1);
         cy.createSkill(2, 1, 1);
         if (withSourceCredit) {
-            cy.reportSkill(2, 1, Cypress.env('proxyUser'), 'now');
+            cy.reportSkill(2, 1, Cypress.expose('proxyUser'), 'now');
         }
         cy.exportSkillToCatalog(2, 1, 1);
         cy.importSkillFromCatalog(1, 1, 2, 1);

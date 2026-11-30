@@ -21,7 +21,7 @@ describe('Dashboard User Actions Tests', () => {
         cy.fixture('vars.json')
           .then((vars) => {
               adminUserIdForDisplay = vars.defaultUser;
-              if (Cypress.env('oauthMode')) {
+              if (Cypress.expose('oauthMode')) {
                   const projAdminUser = vars.oauthUser;
                   adminUserIdForDisplay = vars.oauthUser.substring(0, projAdminUser.indexOf('@'));
               }

@@ -399,7 +399,7 @@ describe('Users Tests', () => {
         cy.logout();
         cy.fixture('vars.json')
           .then((vars) => {
-              if (!Cypress.env('oauthMode')) {
+              if (!Cypress.expose('oauthMode')) {
                   cy.log('NOT in oauthMode, using form login');
                   cy.login(vars.defaultUser, vars.defaultPass);
               } else {
@@ -529,7 +529,7 @@ describe('Users Tests', () => {
         cy.visit('/administrator/projects/proj1/');
         cy.clickNav('Users');
         cy.wait('@getUsers')
-        if (!Cypress.env('oauthMode')) {
+        if (!Cypress.expose('oauthMode')) {
             cy.validateTable(tableSelector, [
                 [{colIndex: 1, value: 'skills@evoforge.org'}],
                 [{colIndex: 1, value: 'skills@evo-forge.org'}],
@@ -1080,7 +1080,7 @@ describe('Users Tests', () => {
       cy.logout();
       cy.fixture('vars.json')
         .then((vars) => {
-            if (!Cypress.env('oauthMode')) {
+            if (!Cypress.expose('oauthMode')) {
                 cy.log('NOT in oauthMode, using form login');
                 cy.login(vars.defaultUser, vars.defaultPass);
             } else {

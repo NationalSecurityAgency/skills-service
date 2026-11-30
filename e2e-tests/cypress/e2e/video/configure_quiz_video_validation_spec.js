@@ -17,7 +17,7 @@
 describe('Configure Video Validation Tests', () => {
 
     const testVideo = '/static/videos/create-quiz.mp4'
-    const defaultCaption = Cypress.env("defaultCaptions")
+    const defaultCaption = Cypress.expose("defaultCaptions")
     beforeEach(() => {
         cy.intercept('GET', '/admin/projects/proj1/skills/skill1/video').as('getVideoProps')
         cy.intercept('GET', '/admin/projects/proj1/subjects/subj1/skills/skill1').as('getSkillInfo')

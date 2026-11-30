@@ -763,7 +763,7 @@ describe('Self Report Approval History Tests', () => {
         ], 10, true, 7);
     });
 
-    if (!Cypress.env('oauthMode')) {
+    if (!Cypress.expose('oauthMode')) {
         it('filter fields - by pressing filter button', () => {
             cy.createSkill(1, 1, 1, { selfReportingType: 'Approval' });
             cy.createSkill(1, 1, 2, { selfReportingType: 'Approval' });

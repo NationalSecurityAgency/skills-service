@@ -21,7 +21,7 @@ const dateFormatter = value => moment.utc(value)
 
 describe('Client Display Markdown Tests', () => {
     beforeEach(() => {
-        Cypress.env('disabledUILoginProp', true);
+        Cypress.expose('disabledUILoginProp', true);
         cy.request('POST', '/app/projects/proj1', {
             projectId: 'proj1',
             name: 'proj1'

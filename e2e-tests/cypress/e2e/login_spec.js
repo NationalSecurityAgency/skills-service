@@ -55,7 +55,7 @@ describe('Login Tests', () => {
     it('form: successful dashboard login from link', () => {
         cy.fixture('vars.json')
             .then((vars) => {
-                if (!Cypress.env('oauthMode')) {
+                if (!Cypress.expose('oauthMode')) {
                     cy.log('NOT in oauthMode, using form login');
                     cy.login(vars.defaultUser, vars.defaultPass);
                 } else {
@@ -234,7 +234,7 @@ describe('Login Tests', () => {
             .should('not.exist');
     });
 
-    if (!Cypress.env('oauthMode')) {
+    if (!Cypress.expose('oauthMode')) {
         it('OAuth login is not enabled', () => {
             cy.visit('/administrator/');
             cy.get('[data-cy=login]')
@@ -280,7 +280,7 @@ describe('Login Tests', () => {
     it('already logged in will redirect to the landing page', () => {
         cy.fixture('vars.json')
           .then((vars) => {
-              if (!Cypress.env('oauthMode')) {
+              if (!Cypress.expose('oauthMode')) {
                   cy.log('NOT in oauthMode, using form login');
                   cy.login(vars.defaultUser, vars.defaultPass);
               } else {
@@ -298,7 +298,7 @@ describe('Login Tests', () => {
   it('already logged in will redirect to the redirect param when present', () => {
     cy.fixture('vars.json')
       .then((vars) => {
-        if (!Cypress.env('oauthMode')) {
+        if (!Cypress.expose('oauthMode')) {
           cy.log('NOT in oauthMode, using form login');
           cy.login(vars.defaultUser, vars.defaultPass);
         } else {

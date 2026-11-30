@@ -37,8 +37,8 @@ describe('Transcript export tests', () => {
       'nickname': 'Joe Doe'
     }
     cy.request('POST', '/app/userInfo', userInfo)
-    user = Cypress.env('proxyUser')
-    const userIdInFileName = Cypress.env('oauthMode') ? 'foo' : user
+    user = Cypress.expose('proxyUser')
+    const userIdInFileName = Cypress.expose('oauthMode') ? 'foo' : user
     const buildPath = (projName) => {
       const cleanUpRegex = /[^a-zA-Z0-9@.()\s]/g
       return `cypress/downloads/${projName.replace(cleanUpRegex, '')} - ${userInfo.nickname} (${userIdInFileName}) - Transcript.pdf`
@@ -88,8 +88,8 @@ describe('Transcript export tests', () => {
     cy.cdVisit('/')
     cy.get('[data-cy="downloadTranscriptCard"]').contains('You have Completed 0 out of 3 skills!')
 
-    cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now')
-    cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now')
+    cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now')
+    cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now')
     cy.cdVisit('/')
     cy.get('[data-cy="downloadTranscriptCard"]').contains('You have Completed 2 out of 3 skills!')
   })
@@ -138,7 +138,7 @@ describe('Transcript export tests', () => {
     createSubjectAndSkills(3, 8)
     cy.createSubject(1, 4)
 
-    const user = Cypress.env('proxyUser')
+    const user = Cypress.expose('proxyUser')
     cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: user, date: 'now' })
     cy.doReportSkill({ project: 1, skill: 3, subjNum: 1, userId: user, date: 'now' })
     cy.doReportSkill({ project: 1, skill: 3, subjNum: 3, userId: user, date: 'now' })
@@ -184,7 +184,7 @@ describe('Transcript export tests', () => {
     createSubjectAndSkills(2, 6)
     createSubjectAndSkills(3, 8)
 
-    const user = Cypress.env('proxyUser')
+    const user = Cypress.expose('proxyUser')
     cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: user, date: 'now' })
     cy.doReportSkill({ project: 1, skill: 3, subjNum: 1, userId: user, date: 'now' })
     cy.doReportSkill({ project: 1, skill: 3, subjNum: 3, userId: user, date: 'now' })
@@ -239,7 +239,7 @@ describe('Transcript export tests', () => {
     cy.assignSkillToBadge(1, 1, 1)
     cy.enableBadge(1, 1)
 
-    const user = Cypress.env('proxyUser')
+    const user = Cypress.expose('proxyUser')
     cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: user, date: 'now' })
     cy.doReportSkill({ project: 1, skill: 3, subjNum: 1, userId: user, date: 'now' })
     cy.doReportSkill({ project: 1, skill: 3, subjNum: 3, userId: user, date: 'now' })
@@ -261,7 +261,7 @@ describe('Transcript export tests', () => {
     })
   })
 
-  if (!Cypress.env('oauthMode')) {
+  if (!Cypress.expose('oauthMode')) {
     it('ability to configure footer and header text - community protected', () => {
       cy.intercept('GET', '/public/config', (req) => {
         req.reply((res) => {
@@ -342,7 +342,7 @@ describe('Transcript export tests', () => {
       for (let i = 1; i <= 16; i++) {
         createSubjectAndSkills(i, 1)
       }
-      const user = Cypress.env('proxyUser')
+      const user = Cypress.expose('proxyUser')
       cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: user, date: 'now' })
       cy.createBadge(1)
       cy.assignSkillToBadge(1, 1, 1)
@@ -385,7 +385,7 @@ describe('Transcript export tests', () => {
     createSubjectAndSkills(2, 30)
     createSubjectAndSkills(3, 100)
 
-    const user = Cypress.env('proxyUser')
+    const user = Cypress.expose('proxyUser')
     cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: user, date: 'now' })
     cy.doReportSkill({ project: 1, skill: 3, subjNum: 1, userId: user, date: 'now' })
     cy.doReportSkill({ project: 1, skill: 3, subjNum: 3, userId: user, date: 'now' })
@@ -481,7 +481,7 @@ describe('Transcript export tests', () => {
 
     cy.createSubject(1, 2, { name: 'Very long but yet respectful Subject # 2; how far?'})
 
-    const user = Cypress.env('proxyUser')
+    const user = Cypress.expose('proxyUser')
     cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: user, date: 'now' })
     cy.doReportSkill({ project: 1, skill: 3, subjNum: 1, userId: user, date: 'now' })
 
@@ -551,7 +551,7 @@ describe('Transcript export tests', () => {
 
     cy.createSubject(1, 2, { name: 'Very long but yet respectful Subject # 2; how far?'})
 
-    const user = Cypress.env('proxyUser')
+    const user = Cypress.expose('proxyUser')
     cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: user, date: 'now' })
     cy.doReportSkill({ project: 1, skill: 3, subjNum: 1, userId: user, date: 'now' })
 
@@ -682,7 +682,7 @@ describe('Transcript export tests', () => {
     createSubjectAndSkills(1, 4)
     cy.createSubject(1, 4)
 
-    const user = Cypress.env('proxyUser')
+    const user = Cypress.expose('proxyUser')
     const today = moment.utc().format('YYYY-MM-DD')
     cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: user, date: 'now' })
     cy.doReportSkill({ project: 1, skill: 3, subjNum: 1, userId: user, date: 'now' })
@@ -711,8 +711,8 @@ describe('Transcript export tests', () => {
       cy.createSkill(1, 1, i, { numPerformToCompletion: 1, selfReportingType: 'Approval' })
     }
 
-    const user = Cypress.env('proxyUser')
-    const defaultUser = Cypress.env('oauthMode') ? 'foo' : user
+    const user = Cypress.expose('proxyUser')
+    const defaultUser = Cypress.expose('oauthMode') ? 'foo' : user
     const today = moment.utc().format('YYYY-MM-DD')
     cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: user, date: 'now' })
     cy.doReportSkill({ project: 1, skill: 3, subjNum: 1, userId: user, date: 'now' })
@@ -743,7 +743,7 @@ describe('Transcript export tests', () => {
       cy.createSkill(1, 1, i, { numPerformToCompletion: 1, selfReportingType: 'Approval' })
     }
 
-    const user = Cypress.env('proxyUser')
+    const user = Cypress.expose('proxyUser')
     const today = moment.utc().format('YYYY-MM-DD')
     cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: user, date: 'now' })
     cy.doReportSkill({ project: 1, skill: 3, subjNum: 1, userId: user, date: 'now' })

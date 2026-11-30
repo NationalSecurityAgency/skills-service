@@ -19,7 +19,7 @@ describe('Custom Label with Reused Data Tests', () => {
 
 
     before(() => {
-        Cypress.env('disableResetDb', true);
+        Cypress.expose('disableResetDb', true);
         cy.resetDb();
         cy.loginAsDefaultUser()
 
@@ -102,11 +102,11 @@ describe('Custom Label with Reused Data Tests', () => {
             },
         ]);
 
-        const proxyUser = Cypress.env('proxyUser');
+        const proxyUser = Cypress.expose('proxyUser');
         cy.reportSkill(1, 'expertise1', proxyUser, '2021-02-24 10:00');
     });
     after(() => {
-        Cypress.env('disableResetDb', false);
+        Cypress.expose('disableResetDb', false);
     });
 
     it('verify custom labels - project page in dashboard', () => {

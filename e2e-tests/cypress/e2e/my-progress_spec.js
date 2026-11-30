@@ -77,20 +77,20 @@ describe('My Progress Tests', () => {
         cy.enableBadge(1, 'gem', gemBadge);
 
         cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: yesterday
         });
         cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: testTime
         });
 
         cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: yesterday
         });
         cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: testTime
         });
 
@@ -117,7 +117,7 @@ describe('My Progress Tests', () => {
         cy.fixture('vars.json')
             .then((vars) => {
                 cy.request('POST', '/logout');
-                cy.register(Cypress.env('proxyUser'), vars.defaultPass, false);
+                cy.register(Cypress.expose('proxyUser'), vars.defaultPass, false);
                 cy.loginAsProxyUser();
             });
         cy.loginAsProxyUser();
@@ -291,20 +291,20 @@ describe('My Progress Tests', () => {
 
         cy.loginAsRootUser();
         cy.request('POST', `/api/projects/proj1/skills/skill2`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: yesterday
         });
         cy.request('POST', `/api/projects/proj1/skills/skill2`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: testTime
         });
 
         cy.request('POST', `/api/projects/proj1/skills/skill4`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: yesterday
         });
         cy.request('POST', `/api/projects/proj1/skills/skill4`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: testTime
         });
 
@@ -326,7 +326,7 @@ describe('My Progress Tests', () => {
         // // add a skill to Inception to have contributed to all projects
         cy.loginAsRootUser();
         cy.request('POST', `/api/projects/proj2/skills/skill1`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: new Date().getTime()
         });
 
@@ -740,7 +740,7 @@ describe('My Progress Tests', () => {
         cy.get('[data-cy="info-snap-card"] [data-cy="radialChartPercent"]').contains('0%');
     });
 
-    if (!Cypress.env('oauthMode')) {
+    if (!Cypress.expose('oauthMode')) {
         it('Progress view is refreshed on login', function() {
             const user2 = 'user2@skills.org'
 

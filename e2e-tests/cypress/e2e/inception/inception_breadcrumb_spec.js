@@ -40,20 +40,20 @@ describe('My Progress Breadcrumb Tests', () => {
         cy.request('POST', `/admin/projects/proj1/skill4/prerequisite/proj1/skill2`);
 
         cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: yesterday
         });
         cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: testTime
         });
 
         cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: yesterday
         });
         cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: testTime
         });
 

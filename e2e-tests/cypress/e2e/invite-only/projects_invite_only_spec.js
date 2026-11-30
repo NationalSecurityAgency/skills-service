@@ -158,7 +158,7 @@ describe('Projects Invite-Only Tests', () => {
 
                 cy.fixture('vars.json')
                     .then((vars) => {
-                        if (!Cypress.env('oauthMode')) {
+                        if (!Cypress.expose('oauthMode')) {
                             cy.log('NOT in oauthMode, using form login');
                             cy.login(vars.defaultUser, vars.defaultPass);
                         } else {
@@ -193,7 +193,7 @@ describe('Projects Invite-Only Tests', () => {
 
     });
 
-    if (!Cypress.env('oauthMode')) {
+    if (!Cypress.expose('oauthMode')) {
         it('revoke access should support paging when users exceed minimum page size', () => {
             cy.createInviteOnly();
             cy.intercept('GET', '/admin/projects/TestInviteOnlyProject1/settings')

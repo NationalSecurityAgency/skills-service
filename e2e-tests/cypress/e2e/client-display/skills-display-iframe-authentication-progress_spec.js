@@ -21,7 +21,7 @@ import {
 } from '../../support/iframe-tests';
 
 // Progress, project settings and identity fixtures require a fresh database per case.
-Cypress.env('iframeTestSetup', 'isolated');
+Cypress.expose('iframeTestSetup', 'isolated');
 
 describe('Embedded Skills Display progress and lifecycle recovery', () => {
   useIframeParentFixture();
@@ -88,7 +88,7 @@ describe('Embedded Skills Display progress and lifecycle recovery', () => {
       releases = [];
       // Leave room for more progress without replacing the counter with the completed UI.
       cy.createSkill(1, 1, 1, { pointIncrement: 100, numPerformToCompletion: 3 });
-      cy.doReportSkill({ userId: Cypress.env('proxyUser'), date: '2020-09-12 11:00' });
+      cy.doReportSkill({ userId: Cypress.expose('proxyUser'), date: '2020-09-12 11:00' });
       if (Cypress.browser.family === 'chromium') {
         cy.then(() => Cypress.automation('remote:debugger:protocol', {
           command: 'Network.setCacheDisabled', params: { cacheDisabled: true },
@@ -104,7 +104,7 @@ describe('Embedded Skills Display progress and lifecycle recovery', () => {
       }
     });
 
-    const addMoreProgress = () => cy.doReportSkill({ userId: Cypress.env('proxyUser'), date: '2020-09-13 11:00' });
+    const addMoreProgress = () => cy.doReportSkill({ userId: Cypress.expose('proxyUser'), date: '2020-09-13 11:00' });
     const assertFreshHome = () => {
       assertHome();
       cy.wrapIframe().find('[data-cy="earnedPoints"]').should('have.text', '200');

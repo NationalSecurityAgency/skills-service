@@ -16,7 +16,7 @@
 describe('Client Display Prerequisites Tests', () => {
 
     beforeEach(() => {
-        Cypress.env('disabledUILoginProp', true);
+        Cypress.expose('disabledUILoginProp', true);
         cy.createProject(1);
         cy.createSubject(1, 1);
 
@@ -440,10 +440,10 @@ describe('Client Display Prerequisites Tests', () => {
         cy.addLearningPathItem(1, 3, 7)
         cy.addLearningPathItem(1, 6, 7)
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday')
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now')
-        cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'yesterday')
-        cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'now')
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday')
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now')
+        cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'yesterday')
+        cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'now')
 
         cy.cdVisit('/subjects/subj1/skills/skill7');
 

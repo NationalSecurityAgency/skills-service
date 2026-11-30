@@ -17,7 +17,7 @@ import { clickPrerequisiteNode, matchSkillsDisplaySnapshot, visitSkillsDisplaySn
 describe('Prerequisite tests', () => {
 
   beforeEach(() => {
-    Cypress.env('disabledUILoginProp', true);
+    Cypress.expose('disabledUILoginProp', true);
     cy.request('POST', '/app/projects/proj1', {
       projectId: 'proj1',
       name: 'proj1'
@@ -115,20 +115,20 @@ describe('Prerequisite tests', () => {
     cy.request('POST', `/admin/projects/proj1/skill4/prerequisite/proj1/skill2`);
 
     cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-      userId: Cypress.env('proxyUser'),
+      userId: Cypress.expose('proxyUser'),
       timestamp: new Date().getTime()
     });
     cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-      userId: Cypress.env('proxyUser'),
+      userId: Cypress.expose('proxyUser'),
       timestamp: new Date().getTime() - 1000 * 60 * 60 * 24
     });
 
     cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-      userId: Cypress.env('proxyUser'),
+      userId: Cypress.expose('proxyUser'),
       timestamp: new Date().getTime()
     });
     cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-      userId: Cypress.env('proxyUser'),
+      userId: Cypress.expose('proxyUser'),
       timestamp: new Date().getTime() - 1000 * 60 * 60 * 24
     });
 

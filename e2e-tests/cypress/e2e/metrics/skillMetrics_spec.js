@@ -664,7 +664,7 @@ describe('Metrics Tests - Skills', () => {
 
     });
 
-    if (!Cypress.env('oauthMode')) {
+    if (!Cypress.expose('oauthMode')) {
         it('number of users by tag', () => {
             cy
               .intercept('/admin/projects/proj1/metrics/skillAchievementsByTagBuilder**')

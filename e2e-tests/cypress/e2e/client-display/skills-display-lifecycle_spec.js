@@ -20,7 +20,7 @@ describe('Various Test to verify Skills Display creation lifecycle works properl
   })
 
 
-  if (!Cypress.env('oauthMode')) {
+  if (!Cypress.expose('oauthMode')) {
     it('overall progress data is loaded after page login', () => {
       cy.createProject(1)
       cy.createSubject(1)
@@ -28,7 +28,7 @@ describe('Various Test to verify Skills Display creation lifecycle works properl
       cy.createSkill(1, 1, 2)
       cy.createSkill(1, 1, 3)
 
-      cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
+      cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
 
       cy.cdVisit('/')
 
@@ -51,7 +51,7 @@ describe('Various Test to verify Skills Display creation lifecycle works properl
 
       cy.logout()
       cy.visit('/test-skills-display/proj1')
-      cy.get('#username').type(Cypress.env('proxyUser'));
+      cy.get('#username').type(Cypress.expose('proxyUser'));
       cy.get('#inputPassword').type('password');
       cy.get('[data-cy=login]').click();
 

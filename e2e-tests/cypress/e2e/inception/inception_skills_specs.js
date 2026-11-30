@@ -19,7 +19,7 @@ describe('Inception Skills Tests', () => {
     beforeEach(() => {
         cy.fixture('vars.json')
             .then((vars) => {
-                defaultUser = Cypress.env('oauthMode') ? 'foo-hydra' : vars.defaultUser
+                defaultUser = Cypress.expose('oauthMode') ? 'foo-hydra' : vars.defaultUser
             })
 
 
@@ -408,7 +408,7 @@ describe('Inception Skills Tests', () => {
         cy.register('user1', pass);
         cy.fixture('vars.json')
             .then((vars) => {
-                if (!Cypress.env('oauthMode')) {
+                if (!Cypress.expose('oauthMode')) {
                     cy.log('NOT in oauthMode, using form login');
                     cy.login(vars.defaultUser, vars.defaultPass);
                 } else {
@@ -436,7 +436,7 @@ describe('Inception Skills Tests', () => {
         cy.register('user1', pass);
         cy.fixture('vars.json')
             .then((vars) => {
-                if (!Cypress.env('oauthMode')) {
+                if (!Cypress.expose('oauthMode')) {
                     cy.log('NOT in oauthMode, using form login');
                     cy.login(vars.defaultUser, vars.defaultPass);
                 } else {
@@ -474,7 +474,7 @@ describe('Inception Skills Tests', () => {
         cy.register('user1', pass);
         cy.fixture('vars.json')
             .then((vars) => {
-                if (!Cypress.env('oauthMode')) {
+                if (!Cypress.expose('oauthMode')) {
                     cy.log('NOT in oauthMode, using form login');
                     cy.login(vars.defaultUser, vars.defaultPass);
                 } else {
@@ -514,7 +514,7 @@ describe('Inception Skills Tests', () => {
         cy.register('user1', pass);
         cy.fixture('vars.json')
             .then((vars) => {
-                if (!Cypress.env('oauthMode')) {
+                if (!Cypress.expose('oauthMode')) {
                     cy.log('NOT in oauthMode, using form login');
                     cy.login(vars.defaultUser, vars.defaultPass);
                 } else {

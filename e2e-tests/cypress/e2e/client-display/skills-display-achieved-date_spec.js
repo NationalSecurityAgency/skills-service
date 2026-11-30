@@ -29,7 +29,7 @@ describe('Last Achieved date tests', () => {
   };
 
   beforeEach(() => {
-    Cypress.env('disabledUILoginProp', true);
+    Cypress.expose('disabledUILoginProp', true);
     cy.request('POST', '/app/projects/proj1', {
       projectId: 'proj1',
       name: 'proj1'
@@ -127,20 +127,20 @@ describe('Last Achieved date tests', () => {
     cy.request('POST', `/admin/projects/proj1/skill4/prerequisite/proj1/skill2`);
 
     cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-      userId: Cypress.env('proxyUser'),
+      userId: Cypress.expose('proxyUser'),
       timestamp: new Date().getTime()
     });
     cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-      userId: Cypress.env('proxyUser'),
+      userId: Cypress.expose('proxyUser'),
       timestamp: new Date().getTime() - 1000 * 60 * 60 * 24
     });
 
     cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-      userId: Cypress.env('proxyUser'),
+      userId: Cypress.expose('proxyUser'),
       timestamp: new Date().getTime()
     });
     cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-      userId: Cypress.env('proxyUser'),
+      userId: Cypress.expose('proxyUser'),
       timestamp: new Date().getTime() - 1000 * 60 * 60 * 24
     });
 
@@ -160,7 +160,7 @@ describe('Last Achieved date tests', () => {
 
     for(let i = 0; i < 5; i++) {
       cy.request('POST', `/api/projects/proj1/skills/skill2`, {
-        userId: Cypress.env('proxyUser'),
+        userId: Cypress.expose('proxyUser'),
         timestamp: m.subtract(i, 'day').format('x')
       });
     }
@@ -185,7 +185,7 @@ describe('Last Achieved date tests', () => {
 
     for(let i = 0; i < 5; i++) {
       cy.request('POST', `/api/projects/proj1/skills/skill2`, {
-        userId: Cypress.env('proxyUser'),
+        userId: Cypress.expose('proxyUser'),
         timestamp: m.subtract(i, 'day').format('x')
       });
     }
@@ -214,7 +214,7 @@ describe('Last Achieved date tests', () => {
 
     for(let i = 0; i < 5; i++) {
       cy.request('POST', `/api/projects/proj1/skills/skill2`, {
-        userId: Cypress.env('proxyUser'),
+        userId: Cypress.expose('proxyUser'),
         timestamp: m.subtract(i, 'day').format('x')
       });
     }
@@ -246,7 +246,7 @@ describe('Last Achieved date tests', () => {
 
     for(let i = 0; i < 5; i++) {
       cy.request('POST', `/api/projects/proj1/skills/skill2`, {
-        userId: Cypress.env('proxyUser'),
+        userId: Cypress.expose('proxyUser'),
         timestamp: m.subtract(i, 'day').format('x')
       });
     }
@@ -274,26 +274,26 @@ describe('Last Achieved date tests', () => {
     const m = dayjs('2020-09-12 11', 'YYYY-MM-DD HH');
     const orig = m.clone();
     cy.request('POST', `/api/projects/proj1/skills/skill2`, {
-      userId: Cypress.env('proxyUser'),
+      userId: Cypress.expose('proxyUser'),
       timestamp: m.format('x')
     });
     cy.request('POST', `/api/projects/proj1/skills/skill2`, {
-      userId: Cypress.env('proxyUser'),
+      userId: Cypress.expose('proxyUser'),
       timestamp: m.subtract(4, 'day')
         .format('x')
     });
     cy.request('POST', `/api/projects/proj1/skills/skill2`, {
-      userId: Cypress.env('proxyUser'),
+      userId: Cypress.expose('proxyUser'),
       timestamp: m.subtract(3, 'day')
         .format('x')
     });
     cy.request('POST', `/api/projects/proj1/skills/skill2`, {
-      userId: Cypress.env('proxyUser'),
+      userId: Cypress.expose('proxyUser'),
       timestamp: m.subtract(2, 'day')
         .format('x')
     });
     cy.request('POST', `/api/projects/proj1/skills/skill2`, {
-      userId: Cypress.env('proxyUser'),
+      userId: Cypress.expose('proxyUser'),
       timestamp: m.subtract(1, 'day')
         .format('x')
     });

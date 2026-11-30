@@ -215,7 +215,7 @@ describe('Accessibility Quiz Tests', () => {
             cy.createQuizMultipleChoiceQuestionDef(1, 2, { question: 'This is a Multiple Choice Question example for metrics.'});
             cy.createTextInputQuestionDef(1, 3);
             cy.createQuizMatchingQuestionDef(1, 4)
-            cy.runQuizForUser(1, Cypress.env('proxyUser'), [{ selectedIndex: [1] }, { selectedIndex: [0] }, { selectedIndex: [0] }, {selectedIndex: [0, 2, 1]}])
+            cy.runQuizForUser(1, Cypress.expose('proxyUser'), [{ selectedIndex: [1] }, { selectedIndex: [0] }, { selectedIndex: [0] }, {selectedIndex: [0, 2, 1]}])
             cy.gradeQuizAttempt(1, false, 'Wrong answer', false)
             cy.visit('/administrator/quizzes/quiz1/results')
             cy.get('[data-cy="metrics-q1"] [data-p-index="1"] [data-pc-section="rowtogglebutton"]').should('be.enabled')

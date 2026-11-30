@@ -311,7 +311,7 @@ describe('Metrics Tests - Subject', () => {
         matchMetricsSnapshot('[data-cy=distinctNumUsersOverTime]', { errorThreshold: 0.07 });
     });
 
-    if (!Cypress.env('oauthMode')) {
+    if (!Cypress.expose('oauthMode')) {
         it('number of users by tag', () => {
             cy
               .intercept('/admin/projects/proj1/metrics/achievementsByTagPerLevelMetricsBuilder**')

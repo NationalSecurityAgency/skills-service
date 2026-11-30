@@ -49,20 +49,20 @@ describe('My Progress Breadcrumb Tests', () => {
         cy.request('POST', `/admin/projects/proj1/skill4/prerequisite/proj1/skill2`);
 
         cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: yesterday
         });
         cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: testTime
         });
 
         cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: yesterday
         });
         cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: testTime
         });
 
@@ -137,7 +137,7 @@ describe('My Progress Breadcrumb Tests', () => {
         cy.fixture('vars.json')
             .then((vars) => {
                 cy.request('POST', '/logout');
-                cy.register(Cypress.env('proxyUser'), vars.defaultPass, false);
+                cy.register(Cypress.expose('proxyUser'), vars.defaultPass, false);
                 cy.loginAsProxyUser();
             });
         cy.loginAsProxyUser();
@@ -557,7 +557,7 @@ describe('My Progress Breadcrumb Tests', () => {
         cy.fixture('vars.json')
             .then((vars) => {
                 cy.logout();
-                if (!Cypress.env('oauthMode')) {
+                if (!Cypress.expose('oauthMode')) {
                     cy.log('NOT in oauthMode, using form login');
                     cy.login(vars.defaultUser, vars.defaultPass);
                 } else {
@@ -597,7 +597,7 @@ describe('My Progress Breadcrumb Tests', () => {
         cy.fixture('vars.json')
             .then((vars) => {
                 cy.request('POST', '/logout');
-                cy.register(Cypress.env('proxyUser'), vars.defaultPass, false);
+                cy.register(Cypress.expose('proxyUser'), vars.defaultPass, false);
                 cy.loginAsProxyUser();
             });
 

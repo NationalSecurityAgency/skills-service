@@ -59,7 +59,7 @@ describe('Client Display Point History Tests', () => {
   }
 
   beforeEach(() => {
-    Cypress.env('disabledUILoginProp', true)
+    Cypress.expose('disabledUILoginProp', true)
     cy.request('POST', '/app/projects/proj1', {
       projectId: 'proj1',
       name: 'proj1'
@@ -225,7 +225,7 @@ describe('Client Display Point History Tests', () => {
       timestamp: m.subtract(2, 'day')
         .format('x')
     })
-    cy.log(`proxy user ${Cypress.env('proxyUser')}`)
+    cy.log(`proxy user ${Cypress.expose('proxyUser')}`)
     cy.request('POST', `/api/projects/proj1/skills/skill2`, {
       timestamp: m.subtract(1, 'day')
         .format('x')
@@ -640,7 +640,7 @@ describe('Client Display Point History Tests', () => {
         cy.createSkill(1, 1, 1);
         cy.createSkill(1, 1, 2);
         cy.createSkill(1, 1, 3, {pointIncrement: 500});
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), '2025-11-21 11:00')
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), '2025-11-21 11:00')
         visitPointHistoryPage()
         cy.get('[data-cy="pointHistoryChartWithData"]').should('be.visible')
         matchPointHistorySnapshot()

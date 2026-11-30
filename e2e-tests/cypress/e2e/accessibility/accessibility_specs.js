@@ -204,8 +204,8 @@ describe('Accessibility Tests', () => {
             cy.configureExpiration(1, 0, 1, 'DAILY');
             let yesterday = moment.utc().subtract(1, 'day')
             let twoDaysAgo = moment.utc().subtract(2, 'day')
-            cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.env('proxyUser'), date: yesterday.format('YYYY-MM-DD HH:mm') });
-            cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.env('proxyUser'), date: twoDaysAgo.format('YYYY-MM-DD HH:mm') });
+            cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.expose('proxyUser'), date: yesterday.format('YYYY-MM-DD HH:mm') });
+            cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.expose('proxyUser'), date: twoDaysAgo.format('YYYY-MM-DD HH:mm') });
             cy.expireSkills();
 
             cy.visit('/administrator/projects/proj1/expirationHistory');
@@ -282,7 +282,7 @@ describe('Accessibility Tests', () => {
             cy.customA11y();
         });
 
-        if (!Cypress.env('oauthMode')) {
+        if (!Cypress.expose('oauthMode')) {
             it(`user tags on the metrics page${darkMode}`, () => {
                 cy.setDarkModeIfNeeded(darkMode)
                 const userTagsTableSelector = '[data-cy="userTagsTable-dutyOrganization"]';
@@ -410,7 +410,7 @@ describe('Accessibility Tests', () => {
             cy.register('user3', pass);
             cy.fixture('vars.json')
                 .then((vars) => {
-                    if (!Cypress.env('oauthMode')) {
+                    if (!Cypress.expose('oauthMode')) {
                         cy.log('NOT in oauthMode, using form login');
                         cy.login(vars.defaultUser, vars.defaultPass);
                     } else {

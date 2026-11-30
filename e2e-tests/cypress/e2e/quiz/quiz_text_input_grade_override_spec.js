@@ -19,7 +19,7 @@ describe('Text Input question grading override', () => {
     const otherUser = 'user1@skills.net'
     let defaultUser
     beforeEach(() => {
-        defaultUser = Cypress.env('oauthMode') ? 'foo': Cypress.env('proxyUser')
+        defaultUser = Cypress.expose('oauthMode') ? 'foo': Cypress.expose('proxyUser')
     })
 
     it('override correct status for ai-graded question', () => {

@@ -15,7 +15,7 @@
  */
 describe('Skills Display Global Badges Tests', () => {
   beforeEach(() => {
-    Cypress.env('disabledUILoginProp', true);
+    Cypress.expose('disabledUILoginProp', true);
     cy.request('POST', '/app/projects/proj1', {
       projectId: 'proj1',
       name: 'proj1'
@@ -113,20 +113,20 @@ describe('Skills Display Global Badges Tests', () => {
     cy.request('POST', `/admin/projects/proj1/skill4/prerequisite/proj1/skill2`);
 
     cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-      userId: Cypress.env('proxyUser'),
+      userId: Cypress.expose('proxyUser'),
       timestamp: new Date().getTime()
     });
     cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-      userId: Cypress.env('proxyUser'),
+      userId: Cypress.expose('proxyUser'),
       timestamp: new Date().getTime() - 1000 * 60 * 60 * 24
     });
 
     cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-      userId: Cypress.env('proxyUser'),
+      userId: Cypress.expose('proxyUser'),
       timestamp: new Date().getTime()
     });
     cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-      userId: Cypress.env('proxyUser'),
+      userId: Cypress.expose('proxyUser'),
       timestamp: new Date().getTime() - 1000 * 60 * 60 * 24
     });
 
@@ -144,8 +144,8 @@ describe('Skills Display Global Badges Tests', () => {
     cy.resetDb();
     cy.fixture('vars.json')
       .then((vars) => {
-        if (!Cypress.env('oauthMode')) {
-          cy.register(Cypress.env('proxyUser'), vars.defaultPass, false);
+        if (!Cypress.expose('oauthMode')) {
+          cy.register(Cypress.expose('proxyUser'), vars.defaultPass, false);
         }
       });
     cy.loginAsProxyUser();
@@ -164,14 +164,14 @@ describe('Skills Display Global Badges Tests', () => {
 
     cy.loginAsProxyUser();
 
-    cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday');
-    cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-    cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'yesterday');
-    cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-    cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'yesterday');
-    cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
-    cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'yesterday');
-    cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'now');
+    cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday');
+    cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+    cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'yesterday');
+    cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+    cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'yesterday');
+    cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
+    cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'yesterday');
+    cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'now');
 
     cy.cdVisit('/', true);
     cy.cdClickBadges();
@@ -188,8 +188,8 @@ describe('Skills Display Global Badges Tests', () => {
     cy.resetDb();
     cy.fixture('vars.json')
       .then((vars) => {
-        if (!Cypress.env('oauthMode')) {
-          cy.register(Cypress.env('proxyUser'), vars.defaultPass, false);
+        if (!Cypress.expose('oauthMode')) {
+          cy.register(Cypress.expose('proxyUser'), vars.defaultPass, false);
         }
       });
     cy.loginAsProxyUser();
@@ -233,8 +233,8 @@ describe('Skills Display Global Badges Tests', () => {
     cy.resetDb();
     cy.fixture('vars.json')
       .then((vars) => {
-        if (!Cypress.env('oauthMode')) {
-          cy.register(Cypress.env('proxyUser'), vars.defaultPass, false);
+        if (!Cypress.expose('oauthMode')) {
+          cy.register(Cypress.expose('proxyUser'), vars.defaultPass, false);
         }
       });
     cy.loginAsProxyUser();
@@ -259,8 +259,8 @@ describe('Skills Display Global Badges Tests', () => {
     cy.assignSkillToGlobalBadge(1, 1, 2);
     cy.enableGlobalBadge(1);
 
-    cy.reportSkill(2, 1, Cypress.env('proxyUser'));
-    cy.reportSkill(2, 2, Cypress.env('proxyUser'));
+    cy.reportSkill(2, 1, Cypress.expose('proxyUser'));
+    cy.reportSkill(2, 2, Cypress.expose('proxyUser'));
 
     cy.createGlobalBadge(2);
     cy.assignSkillToGlobalBadge(2, 1, 2);
@@ -277,8 +277,8 @@ describe('Skills Display Global Badges Tests', () => {
     cy.resetDb();
     cy.fixture('vars.json')
       .then((vars) => {
-        if (!Cypress.env('oauthMode')) {
-          cy.register(Cypress.env('proxyUser'), vars.defaultPass, false);
+        if (!Cypress.expose('oauthMode')) {
+          cy.register(Cypress.expose('proxyUser'), vars.defaultPass, false);
         }
       });
     cy.loginAsProxyUser();
@@ -317,8 +317,8 @@ describe('Skills Display Global Badges Tests', () => {
     cy.resetDb();
     cy.fixture('vars.json')
       .then((vars) => {
-        if (!Cypress.env('oauthMode')) {
-          cy.register(Cypress.env('proxyUser'), vars.defaultPass, false);
+        if (!Cypress.expose('oauthMode')) {
+          cy.register(Cypress.expose('proxyUser'), vars.defaultPass, false);
         }
       });
     cy.loginAsProxyUser();
@@ -365,8 +365,8 @@ describe('Skills Display Global Badges Tests', () => {
     cy.resetDb();
     cy.fixture('vars.json')
       .then((vars) => {
-        if (!Cypress.env('oauthMode')) {
-          cy.register(Cypress.env('proxyUser'), vars.defaultPass, false);
+        if (!Cypress.expose('oauthMode')) {
+          cy.register(Cypress.expose('proxyUser'), vars.defaultPass, false);
         }
       });
     cy.loginAsProxyUser();
@@ -392,16 +392,16 @@ describe('Skills Display Global Badges Tests', () => {
 
     cy.loginAsProxyUser();
 
-    cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday');
-    cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-    cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'yesterday');
-    cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-    cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'yesterday');
-    cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
-    cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'yesterday');
-    cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'now');
+    cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday');
+    cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+    cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'yesterday');
+    cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+    cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'yesterday');
+    cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
+    cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'yesterday');
+    cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'now');
 
-    cy.reportSkill(2, 1, Cypress.env('proxyUser'), 'yesterday');
+    cy.reportSkill(2, 1, Cypress.expose('proxyUser'), 'yesterday');
 
     cy.cdVisit('/', true);
     cy.cdClickBadges();
@@ -422,8 +422,8 @@ describe('Skills Display Global Badges Tests', () => {
     cy.resetDb();
     cy.fixture('vars.json')
       .then((vars) => {
-        if (!Cypress.env('oauthMode')) {
-          cy.register(Cypress.env('proxyUser'), vars.defaultPass, false);
+        if (!Cypress.expose('oauthMode')) {
+          cy.register(Cypress.expose('proxyUser'), vars.defaultPass, false);
         }
       });
     cy.loginAsProxyUser();
@@ -469,8 +469,8 @@ describe('Skills Display Global Badges Tests', () => {
     cy.resetDb();
     cy.fixture('vars.json')
       .then((vars) => {
-        if (!Cypress.env('oauthMode')) {
-          cy.register(Cypress.env('proxyUser'), vars.defaultPass, false);
+        if (!Cypress.expose('oauthMode')) {
+          cy.register(Cypress.expose('proxyUser'), vars.defaultPass, false);
         }
       });
     cy.loginAsProxyUser();
@@ -500,8 +500,8 @@ describe('Skills Display Global Badges Tests', () => {
     // skill1 earns 1 of its 2 occurrences, skill2 none, so 1 of the 4 skill
     // occurrences is earned. proj2 gets some progress but the project level
     // contributes no skill occurrences to the badge.
-    cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-    cy.reportSkill(2, 1, Cypress.env('proxyUser'), 'now');
+    cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+    cy.reportSkill(2, 1, Cypress.expose('proxyUser'), 'now');
 
     cy.cdVisit('/', true);
     cy.cdClickBadges();

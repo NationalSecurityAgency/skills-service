@@ -26,8 +26,8 @@ describe('Display Single Quiz Attempt Tests', () => {
     let defaultUser
     let defaultUserDisplay
     beforeEach(() => {
-        defaultUser = Cypress.env('proxyUser')
-        defaultUserDisplay = Cypress.env('oauthMode') ? 'foo' : Cypress.env('proxyUser')
+        defaultUser = Cypress.expose('proxyUser')
+        defaultUserDisplay = Cypress.expose('oauthMode') ? 'foo' : Cypress.expose('proxyUser')
     })
 
     it('passed quiz show its correct answers ', () => {

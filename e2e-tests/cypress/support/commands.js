@@ -530,7 +530,7 @@ Cypress.Commands.add("runQuizForUser", (quizNum = 1, userIdOrUserNumber, quizAtt
 
     cy.fixture('vars.json').then((vars) => {
         cy.logout()
-        if (!Cypress.env('oauthMode')) {
+        if (!Cypress.expose('oauthMode')) {
             cy.log('NOT in oauthMode, using form login')
             cy.login(vars.defaultUser, vars.defaultPass);
         } else {
@@ -542,7 +542,7 @@ Cypress.Commands.add("runQuizForUser", (quizNum = 1, userIdOrUserNumber, quizAtt
 });
 
 Cypress.Commands.add('runQuizForTheCurrentUser', (quizNum = 1, quizAttemptInfo, userAnswerTxt = null) => {
-    const userId = Cypress.env('proxyUser')
+    const userId = Cypress.expose('proxyUser')
     cy.runQuiz(quizNum, userId, quizAttemptInfo, true, userAnswerTxt)
 });
 
@@ -1047,7 +1047,7 @@ Cypress.Commands.add("addCrossProjectLearningPathItem", (projNum, fromSkillNum, 
     cy.request('POST', `/admin/projects/${projectId}/${skill}/prerequisite/${prerequisiteProj}/${prerequisiteSkill}`);
 });
 
-Cypress.Commands.add("doReportSkill", ({project = 1, skill = 1, subjNum = 1, userId = Cypress.env('proxyUser'), date = '2020-09-12 11:00', failOnError=true, approvalRequestedMsg=null} = {}) => {
+Cypress.Commands.add("doReportSkill", ({project = 1, skill = 1, subjNum = 1, userId = Cypress.expose('proxyUser'), date = '2020-09-12 11:00', failOnError=true, approvalRequestedMsg=null} = {}) => {
     let timestamp = null
     if (Number.isInteger(date)) {
         timestamp = date;
@@ -1173,7 +1173,7 @@ Cypress.Commands.add("getEmails", (expectAtLeastNumEmails = 1) => {
 });
 
 Cypress.Commands.add('customLighthouse', () => {
-    if (Cypress.env('enableLighthouse')) {
+    if (Cypress.expose('enableLighthouse')) {
         cy.closeToasts();
         cy.wait(500);
 
@@ -1332,23 +1332,16 @@ Cypress.Commands.add('get$', (selector) => {
 });
 
 Cypress.Commands.add('resetDb', () => {
-    // TODO: hopefully `npm version` is not needed anymore and can be removed
-    // first call to npm fails, looks like this may be the bug: https://github.com/cypress-io/cypress/issues/6081
-    // cy.exec('npm version', {failOnNonZeroExit: false})
-    cy.exec('npm run backend:resetDb')
+    cy.task('resetDb')
     cy.log('reset postgres db')
 });
 
 Cypress.Commands.add('clearDb', () => {
-    // first call to npm fails, looks like this may be the bug: https://github.com/cypress-io/cypress/issues/6081
-    cy.exec('npm version', {failOnNonZeroExit: false})
-    cy.exec('npm run backend:clearDb')
+    return cy.task('clearDb')
 });
 
 Cypress.Commands.add('createInviteOnly', () => {
-    // first call to npm fails, looks like this may be the bug: https://github.com/cypress-io/cypress/issues/6081
-    cy.exec('npm version', {failOnNonZeroExit: false})
-    cy.exec('npm run backend:setupInviteOnly', {failOnNonZeroExit: false}).then((res) => {
+    return cy.task('createInviteOnly').then((res) => {
         cy.log(res.stdout);
         cy.log(res.stderr);
         cy.log(res.code);
@@ -1365,17 +1358,7 @@ Cypress.Commands.add('waitForBackendAsyncTasksToComplete', () => {
 });
 
 Cypress.Commands.add('execSql', (sql, isUpdate = false) => {
-    // first call to npm fails, looks like this may be the bug: https://github.com/cypress-io/cypress/issues/6081
-    cy.exec('npm version', {failOnNonZeroExit: false})
-    const sqlToExecute = !isUpdate ? `SELECT json_agg(t) FROM (${sql}) t` : sql
-    const command = `npm run backend:execSql "${sqlToExecute}"`
-    return cy.exec(command).then((result) => {
-        if (isUpdate){
-            return true
-        }
-        const cleanJsonString = result.stdout.split(sqlToExecute)[1];
-        return JSON.parse(cleanJsonString)
-    });
+    return cy.task('execSql', { sql, isUpdate });
 });
 
 Cypress.Commands.add('clickNav', (navName) => {
@@ -1429,7 +1412,7 @@ Cypress.Commands.add('loginBySingleSignOn', (projId = 'proj1') => {
                     const authenticityToken = $html.find('input[name=_csrf]').val()
                     const challenge = $html.find('input[name=challenge]').val()
 
-                    if (Cypress.env('hydraAuthenticated')) {
+                    if (Cypress.expose('hydraAuthenticated')) {
                         cy.log('already authenticated with OAuth provider');
                     } else {
                         const options = {
@@ -1476,7 +1459,7 @@ Cypress.Commands.add('loginBySingleSignOn', (projId = 'proj1') => {
                                 })
                             }
                         })
-                        Cypress.env('hydraAuthenticated', true)
+                        Cypress.expose('hydraAuthenticated', true)
                     }
                 })
             } else {
@@ -1503,7 +1486,7 @@ Cypress.Commands.add("loginAsDefaultUser", () => {
 Cypress.Commands.add("loginAsAdminUser", () => {
     cy.fixture('vars.json').then((vars) => {
         cy.request('POST', '/logout');
-        if (!Cypress.env('oauthMode')) {
+        if (!Cypress.expose('oauthMode')) {
             cy.log('NOT in oauthMode, using form login')
             cy.login(vars.defaultUser, vars.defaultPass);
         } else {
@@ -1517,9 +1500,9 @@ Cypress.Commands.add("loginAsProxyUser", () => {
     cy.fixture('vars.json')
         .then((vars) => {
             cy.request('POST', '/logout');
-            if (!Cypress.env('oauthMode')) {
+            if (!Cypress.expose('oauthMode')) {
                 cy.log('NOT in oauthMode, using form login')
-                cy.login(Cypress.env('proxyUser'), vars.defaultPass);
+                cy.login(Cypress.expose('proxyUser'), vars.defaultPass);
             } else {
                 cy.log('oauthMode, using loginBySingleSignOn')
                 cy.loginBySingleSignOn()
@@ -1815,14 +1798,14 @@ Cypress.Commands.add('moveSkillIntoAnotherGroup', (projNum, skillNum, toSubjNum,
 });
 
 Cypress.Commands.add('beforeTestSuiteThatReusesData', () => {
-    Cypress.env('disableResetDb', true);
+    Cypress.expose('disableResetDb', true);
     cy.resetDb();
     cy.resetEmail();
 
     cy.logout();
     cy.fixture('vars.json')
         .then((vars) => {
-            if (!Cypress.env('oauthMode')) {
+            if (!Cypress.expose('oauthMode')) {
                 cy.log('NOT in oauthMode, using form login');
                 cy.login(vars.defaultUser, vars.defaultPass);
             } else {
@@ -1833,7 +1816,7 @@ Cypress.Commands.add('beforeTestSuiteThatReusesData', () => {
 });
 
 Cypress.Commands.add('afterTestSuiteThatReusesData', () => {
-    Cypress.env('disableResetDb', false);
+    Cypress.expose('disableResetDb', false);
 });
 
 Cypress.Commands.add('configureExpiration', (skillNum = '1', numDays = 30, every=1, expirationType='YEARLY') => {

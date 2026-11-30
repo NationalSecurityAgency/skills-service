@@ -43,7 +43,7 @@ module.exports = defineConfig({
     },
     baseUrl: 'http://localhost:8080',
     specPattern: 'cypress/e2e/**/*.{js,jsx,ts,tsx}',
-    env: {
+    expose: {
       visualRegressionType: 'regression',
       visualRegressionBaseDirectory: 'cypress/visualRegression/base',
       visualRegressionDiffDirectory: 'cypress/visualRegression/diff',

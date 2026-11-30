@@ -24,11 +24,11 @@ describe('Client Display Breadcrumb Tests', () => {
 
     beforeEach(() => {
         cy.logout();
-        Cypress.env('disabledUILoginProp', true);
+        Cypress.expose('disabledUILoginProp', true);
         cy.fixture('vars.json')
             .then((vars) => {
-                if (!Cypress.env('oauthMode')) {
-                    cy.register(Cypress.env('proxyUser'), vars.defaultPass, false);
+                if (!Cypress.expose('oauthMode')) {
+                    cy.register(Cypress.expose('proxyUser'), vars.defaultPass, false);
                 }
                 // log back in as the project owner
                 cy.loginAsProxyUser();
@@ -39,13 +39,13 @@ describe('Client Display Breadcrumb Tests', () => {
     });
 
     before(() => {
-        Cypress.env('disableResetDb', true);
+        Cypress.expose('disableResetDb', true);
         cy.resetDb();
-        Cypress.env('disabledUILoginProp', true);
+        Cypress.expose('disabledUILoginProp', true);
         cy.fixture('vars.json')
             .then((vars) => {
-                if (!Cypress.env('oauthMode')) {
-                    cy.register(Cypress.env('proxyUser'), vars.defaultPass, false);
+                if (!Cypress.expose('oauthMode')) {
+                    cy.register(Cypress.expose('proxyUser'), vars.defaultPass, false);
                 }
             });
         cy.loginAsProxyUser();
@@ -132,20 +132,20 @@ describe('Client Display Breadcrumb Tests', () => {
         cy.request('POST', `/admin/projects/proj1/skill4/prerequisite/proj1/skill2`);
 
         cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: new Date().getTime()
         });
         cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: new Date().getTime() - 1000 * 60 * 60 * 24
         });
 
         cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: new Date().getTime()
         });
         cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: new Date().getTime() - 1000 * 60 * 60 * 24
         });
 
@@ -188,7 +188,7 @@ describe('Client Display Breadcrumb Tests', () => {
     });
 
     after(() => {
-        Cypress.env('disableResetDb', false);
+        Cypress.expose('disableResetDb', false);
     });
 
     it('test breadcrumbs starting on Overview page', () => {

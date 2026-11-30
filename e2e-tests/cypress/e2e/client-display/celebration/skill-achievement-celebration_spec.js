@@ -21,7 +21,7 @@ describe('Skill Achievement Celebration Tests', () => {
         cy.createSkill(1, 1, 1, {numPerformToCompletion: 1, pointIncrement: 100})
         cy.createSkill(1, 1, 2, {numPerformToCompletion: 1, pointIncrement: 100})
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
 
         cy.cdVisit('/subjects/subj1/skills/skill1')
         cy.get('[data-cy="skillProgressTitle"]').contains('Very Great Skill 1')
@@ -42,8 +42,8 @@ describe('Skill Achievement Celebration Tests', () => {
         cy.createSkill(1, 1, 1, {numPerformToCompletion: 1, pointIncrement: 100})
         cy.createSkill(1, 1, 2, {numPerformToCompletion: 1, pointIncrement: 100})
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), '6 days ago');
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), '8 days ago');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), '6 days ago');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), '8 days ago');
 
         cy.cdVisit('/subjects/subj1/skills/skill1')
         cy.get('[data-cy="skillProgressTitle"]').contains('Very Great Skill 1')
@@ -64,15 +64,15 @@ describe('Skill Achievement Celebration Tests', () => {
         cy.createSkill(1, 1, 1, {numPerformToCompletion: 1, pointIncrement: 100})
         cy.createSkill(1, 1, 2, {numPerformToCompletion: 1, pointIncrement: 100})
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
 
         cy.createProject(2)
         cy.createSubject(2)
         cy.createSkill(2, 1, 1, {numPerformToCompletion: 1, pointIncrement: 100})
         cy.createSkill(1, 1, 2, {numPerformToCompletion: 1, pointIncrement: 100})
 
-        cy.reportSkill(2, 1, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(2, 1, Cypress.expose('proxyUser'), 'now');
 
         cy.visit('/progress-and-rankings/projects/proj1/subjects/subj1/skills/skill1')
         cy.get('[data-cy="skillProgressTitle"]').contains('Very Great Skill 1')

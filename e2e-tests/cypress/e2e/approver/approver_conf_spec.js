@@ -48,7 +48,7 @@ describe('Approver Config Tests', () => {
 
         cy.fixture('vars.json')
             .then((vars) => {
-                if (!Cypress.env('oauthMode')) {
+                if (!Cypress.expose('oauthMode')) {
                     cy.log('NOT in oauthMode, using form login');
                     cy.login(vars.defaultUser, vars.defaultPass);
                 } else {
@@ -77,7 +77,7 @@ describe('Approver Config Tests', () => {
             cy.get(`[data-cy="workloadCell_${user1}"]`).contains('Default Fallback - All Unmatched Requests')
             cy.get(`[data-cy="workloadCell_${user1}"] [data-cy="editApprovalBtn"]`).should('be.enabled')
 
-            const defaultUser = Cypress.env('oauthMode') ? 'foo-hydra': vars.defaultUser
+            const defaultUser = Cypress.expose('oauthMode') ? 'foo-hydra': vars.defaultUser
             cy.get(`[data-cy="workloadCell_${defaultUser}"]`).contains('Default Fallback - All Unmatched Requests')
             cy.get(`[data-cy="workloadCell_${defaultUser}"] [data-cy="editApprovalBtn"]`).should('be.enabled')
 
@@ -120,7 +120,7 @@ describe('Approver Config Tests', () => {
 
             cy.configureApproverForSkillId(1, 'user2', 1)
 
-            const defaultUser = Cypress.env('oauthMode') ? 'foo-hydra': vars.defaultUser
+            const defaultUser = Cypress.expose('oauthMode') ? 'foo-hydra': vars.defaultUser
             const user1 = 'user1'
 
             cy.visit('/administrator/projects/proj1/self-report/configure');
@@ -158,7 +158,7 @@ describe('Approver Config Tests', () => {
             cy.configureApproverForSkillId(1, 'user1', 1)
             cy.configureApproverForSkillId(1, 'user2', 1)
 
-            const defaultUser = Cypress.env('oauthMode') ? 'foo-hydra': vars.defaultUser
+            const defaultUser = Cypress.expose('oauthMode') ? 'foo-hydra': vars.defaultUser
             const user1 = 'user1'
 
             cy.visit('/administrator/projects/proj1/self-report/configure');
@@ -193,7 +193,7 @@ describe('Approver Config Tests', () => {
 
             cy.get('[data-pc-section="page"]').contains('1').click();
 
-            const defaultUser = Cypress.env('oauthMode') ? 'foo': vars.defaultUser
+            const defaultUser = Cypress.expose('oauthMode') ? 'foo': vars.defaultUser
 
             const tableSelector = '[data-cy="skillApprovalConfTable"]'
             cy.validateTable(tableSelector, [
@@ -258,7 +258,7 @@ describe('Approver Config Tests', () => {
 
             cy.get('[data-pc-section="page"]').contains('1').click();
 
-            const defaultUser = Cypress.env('oauthMode') ? 'foo': vars.defaultUser
+            const defaultUser = Cypress.expose('oauthMode') ? 'foo': vars.defaultUser
 
             const tableSelector = '[data-cy="skillApprovalConfTable"]'
             cy.validateTable(tableSelector, [
@@ -324,7 +324,7 @@ describe('Approver Config Tests', () => {
 
             cy.visit('/administrator/projects/proj1/self-report/configure');
 
-            const defaultUser = Cypress.env('oauthMode') ? 'foo': vars.defaultUser
+            const defaultUser = Cypress.expose('oauthMode') ? 'foo': vars.defaultUser
 
             const tableSelector = '[data-cy="skillApprovalConfTable"]'
             cy.validateTable(tableSelector, [
@@ -390,7 +390,7 @@ describe('Approver Config Tests', () => {
 
             cy.get('[data-pc-section="page"]').contains('1').click();
 
-            const defaultUser = Cypress.env('oauthMode') ? 'foo': vars.defaultUser
+            const defaultUser = Cypress.expose('oauthMode') ? 'foo': vars.defaultUser
 
             const tableSelector = '[data-cy="skillApprovalConfTable"]'
             cy.validateTable(tableSelector, [
@@ -450,13 +450,13 @@ describe('Approver Config Tests', () => {
             cy.request('POST', `/admin/projects/proj1/users/user4/roles/ROLE_PROJECT_APPROVER`);
             cy.request('POST', `/admin/projects/proj1/users/user5/roles/ROLE_PROJECT_APPROVER`);
 
-            const defaultUser = Cypress.env('oauthMode') ? 'foo': vars.defaultUser
+            const defaultUser = Cypress.expose('oauthMode') ? 'foo': vars.defaultUser
 
             cy.configureApproverForSkillId(1, 'user5', 1)
             cy.configureApproverForSkillId(1, 'user2', 1)
             cy.configureApproverForSkillId(1, 'user3', 1)
             cy.configureApproverForSkillId(1, 'user4', 1)
-            cy.configureApproverForSkillId(1, Cypress.env('proxyUser'), 1)
+            cy.configureApproverForSkillId(1, Cypress.expose('proxyUser'), 1)
 
             cy.visit('/administrator/projects/proj1/self-report/configure');
 
@@ -541,7 +541,7 @@ describe('Approver Config Tests', () => {
 
             cy.get('[data-pc-section="page"]').contains('1').click();
 
-            const defaultUser = Cypress.env('oauthMode') ? 'foo': vars.defaultUser
+            const defaultUser = Cypress.expose('oauthMode') ? 'foo': vars.defaultUser
 
             const tableSelector = '[data-cy="skillApprovalConfTable"]'
             cy.validateTable(tableSelector, [
@@ -606,7 +606,7 @@ describe('Approver Config Tests', () => {
 
             cy.visit('/administrator/projects/proj1/self-report/configure');
 
-            const defaultUser = Cypress.env('oauthMode') ? 'foo': vars.defaultUser
+            const defaultUser = Cypress.expose('oauthMode') ? 'foo': vars.defaultUser
             cy.get('[data-pc-section="columnheadercontent"]').contains('Approver').click();
 
             const tableSelector = '[data-cy="skillApprovalConfTable"]'

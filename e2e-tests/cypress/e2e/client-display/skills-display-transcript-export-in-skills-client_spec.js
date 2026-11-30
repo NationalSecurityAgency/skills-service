@@ -36,8 +36,8 @@ describe('Transcript export in skills-client tests', () => {
       'nickname': 'Joe Doe'
     }
     cy.request('POST', '/app/userInfo', userInfo)
-    user = Cypress.env('proxyUser')
-    const userIdInFileName = Cypress.env('oauthMode') ? 'foo' : user
+    user = Cypress.expose('proxyUser')
+    const userIdInFileName = Cypress.expose('oauthMode') ? 'foo' : user
     const buildPath = (projName) => {
       const cleanUpRegex = /[^a-zA-Z0-9@.()\s]/g
       return `cypress/downloads/${projName.replace(cleanUpRegex, '')} - ${userInfo.nickname} (${userIdInFileName}) - Transcript.pdf`
@@ -123,7 +123,7 @@ describe('Transcript export in skills-client tests', () => {
     })
   })
 
-  if (!Cypress.env('oauthMode')) {
+  if (!Cypress.expose('oauthMode')) {
     it('ability to configure footer and header text - community protected', () => {
       cy.intercept('GET', '/public/config', (req) => {
         req.reply((res) => {

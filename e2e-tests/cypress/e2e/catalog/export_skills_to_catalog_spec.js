@@ -19,7 +19,7 @@ describe('Export Skills to the Catalog Tests', () => {
 
     beforeEach(() => {
         // bootstrap-vue tooltip in a table warns erroneously
-        Cypress.env('ignoreConsoleWarnings', true);
+        Cypress.expose('ignoreConsoleWarnings', true);
 
         cy.createProject(1);
         cy.createSubject(1, 1);

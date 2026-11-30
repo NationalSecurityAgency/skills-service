@@ -38,16 +38,16 @@ describe('Accessibility forProgress and Rankings Pages Tests', () => {
       cy.createSkill(1, 1, 2)
       cy.createSkill(1, 1, 3)
       cy.createSkill(1, 1, 4, { selfReportingType: 'Approval' })
-      cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-      cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'yesterday');
-      cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
+      cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+      cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'yesterday');
+      cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
 
       cy.createSubject(1, 2)
 
       cy.createSubject(1, 3)
       cy.createSkill(1, 3, 4, { selfReportingType: 'HonorSystem' })
-      cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.env('proxyUser'), date: 'yesterday' })
-      cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.env('proxyUser'), date: 'now' })
+      cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.expose('proxyUser'), date: 'yesterday' })
+      cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.expose('proxyUser'), date: 'now' })
 
       cy.createBadge(1, 1);
       cy.assignSkillToBadge(1, 1, 1);
@@ -70,9 +70,9 @@ describe('Accessibility forProgress and Rankings Pages Tests', () => {
       cy.createSkill(1, 1, 2)
       cy.createSkill(1, 1, 3)
       cy.createSkill(1, 1, 4)
-      cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-      cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'yesterday');
-      cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
+      cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+      cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'yesterday');
+      cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
 
       cy.reportSkill(1, 1, 'user1', 'now');
       cy.reportSkill(1, 2, 'user1', 'now');
@@ -87,8 +87,8 @@ describe('Accessibility forProgress and Rankings Pages Tests', () => {
 
       cy.createSubject(1, 3)
       cy.createSkill(1, 3, 4)
-      cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.env('proxyUser'), date: 'yesterday' })
-      cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.env('proxyUser'), date: 'now' })
+      cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.expose('proxyUser'), date: 'yesterday' })
+      cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.expose('proxyUser'), date: 'now' })
 
 
       cy.visit('/progress-and-rankings/projects/proj1/rank')
@@ -106,16 +106,16 @@ describe('Accessibility forProgress and Rankings Pages Tests', () => {
       cy.createSkill(1, 1, 2)
       cy.createSkill(1, 1, 3)
       cy.createSkill(1, 1, 4, { selfReportingType: 'Approval' })
-      cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-      cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'yesterday');
-      cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
+      cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+      cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'yesterday');
+      cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
 
       cy.createSubject(1, 2)
 
       cy.createSubject(1, 3)
       cy.createSkill(1, 3, 4, { selfReportingType: 'HonorSystem' })
-      cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.env('proxyUser'), date: 'yesterday' })
-      cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.env('proxyUser'), date: 'now' })
+      cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.expose('proxyUser'), date: 'yesterday' })
+      cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.expose('proxyUser'), date: 'now' })
 
       cy.createBadge(1, 1);
       cy.assignSkillToBadge(1, 1, 1);
@@ -145,16 +145,16 @@ describe('Accessibility forProgress and Rankings Pages Tests', () => {
       cy.createSkill(1, 1, 2)
       cy.createSkill(1, 1, 3)
       cy.createSkill(1, 1, 4, { selfReportingType: 'Approval' })
-      cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-      cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'yesterday');
-      cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
+      cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+      cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'yesterday');
+      cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
 
       cy.createSubject(1, 2)
 
       cy.createSubject(1, 3)
       cy.createSkill(1, 3, 4, { selfReportingType: 'HonorSystem' })
-      cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.env('proxyUser'), date: 'yesterday' })
-      cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.env('proxyUser'), date: 'now' })
+      cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.expose('proxyUser'), date: 'yesterday' })
+      cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.expose('proxyUser'), date: 'now' })
 
       cy.createBadge(1, 1);
       cy.assignSkillToBadge(1, 1, 1);
@@ -178,9 +178,9 @@ describe('Accessibility forProgress and Rankings Pages Tests', () => {
       cy.createSkill(1, 1, 2)
       cy.createSkill(1, 1, 3)
       cy.createSkill(1, 1, 4, { selfReportingType: 'Approval' })
-      cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-      cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'yesterday');
-      cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
+      cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+      cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'yesterday');
+      cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
 
       cy.visit('/progress-and-rankings/projects/proj1/subjects/subj1')
       cy.injectAxe();
@@ -195,8 +195,8 @@ describe('Accessibility forProgress and Rankings Pages Tests', () => {
       cy.setDarkModeIfNeeded(darkMode)
       cy.createSubject(1, 1)
       cy.createSkill(1, 1, 1)
-      cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday');
-      cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
+      cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday');
+      cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
 
       cy.visit('/progress-and-rankings/projects/proj1/subjects/subj1/skills/skill1')
       cy.injectAxe();
@@ -251,7 +251,7 @@ describe('Accessibility forProgress and Rankings Pages Tests', () => {
 
         cy.createSubject(i, 1);
         cy.createSkill(i, 1, 100, { numPerformToCompletion: 1 });
-        cy.reportSkill(i, 100, Cypress.env('proxyUser'), 'now')
+        cy.reportSkill(i, 100, Cypress.expose('proxyUser'), 'now')
 
         cy.createBadge(i, 1);
         cy.assignSkillToBadge(i, 1, 100);
@@ -264,7 +264,7 @@ describe('Accessibility forProgress and Rankings Pages Tests', () => {
         cy.createSkill(1, 1, i, { numPerformToCompletion: 1 });
       }
       for (let i = 0; i < numSkills; i++) {
-        cy.reportSkill(1, i, Cypress.env('proxyUser'), 'now')
+        cy.reportSkill(1, i, Cypress.expose('proxyUser'), 'now')
       }
 
       cy.visit('/progress-and-rankings');
@@ -302,16 +302,16 @@ describe('Accessibility forProgress and Rankings Pages Tests', () => {
       cy.createSkill(1, 1, 2)
       cy.createSkill(1, 1, 3)
       cy.createSkill(1, 1, 4, { selfReportingType: 'Approval' })
-      cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-      cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'yesterday');
-      cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
+      cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+      cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'yesterday');
+      cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
 
       cy.createSubject(1, 2)
 
       cy.createSubject(1, 3)
       cy.createSkill(1, 3, 4, { selfReportingType: 'HonorSystem' })
-      cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.env('proxyUser'), date: 'yesterday' })
-      cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.env('proxyUser'), date: 'now' })
+      cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.expose('proxyUser'), date: 'yesterday' })
+      cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.expose('proxyUser'), date: 'now' })
 
       cy.createBadge(1, 1);
       cy.assignSkillToBadge(1, 1, 1);
@@ -336,16 +336,16 @@ describe('Accessibility forProgress and Rankings Pages Tests', () => {
         cy.createSkill(1, 1, 2)
         cy.createSkill(1, 1, 3)
         cy.createSkill(1, 1, 4, { selfReportingType: 'Approval' })
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
 
         cy.createSubject(1, 2)
 
         cy.createSubject(1, 3)
         cy.createSkill(1, 3, 4, { selfReportingType: 'HonorSystem' })
-        cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.env('proxyUser'), date: 'yesterday' })
-        cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.env('proxyUser'), date: 'now' })
+        cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.expose('proxyUser'), date: 'yesterday' })
+        cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.expose('proxyUser'), date: 'now' })
 
         cy.addTagToSkills(1, ['skill1', 'skill3'], 1)
         cy.addTagToSkills(1, ['skill2', 'skill3'], 2)
@@ -370,16 +370,16 @@ describe('Accessibility forProgress and Rankings Pages Tests', () => {
         cy.createSkill(1, 1, 2)
         cy.createSkill(1, 1, 3)
         cy.createSkill(1, 1, 4, { selfReportingType: 'Approval' })
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
 
         cy.createSubject(1, 2)
 
         cy.createSubject(1, 3)
         cy.createSkill(1, 3, 4, { selfReportingType: 'HonorSystem' })
-        cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.env('proxyUser'), date: 'yesterday' })
-        cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.env('proxyUser'), date: 'now' })
+        cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.expose('proxyUser'), date: 'yesterday' })
+        cy.doReportSkill({ project: 1, skill: 4, subjNum: 3, userId: Cypress.expose('proxyUser'), date: 'now' })
 
         cy.addTagToSkills(1, ['skill1', 'skill3'], 1)
         cy.addTagToSkills(1, ['skill2', 'skill3'], 2)

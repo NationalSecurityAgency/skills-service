@@ -16,7 +16,7 @@
 describe('Client Display Prerequisites Badges Tests', () => {
 
     beforeEach(() => {
-        Cypress.env('disabledUILoginProp', true);
+        Cypress.expose('disabledUILoginProp', true);
         cy.createProject(1);
         cy.createSubject(1, 1);
 
@@ -58,8 +58,8 @@ describe('Client Display Prerequisites Badges Tests', () => {
         cy.addLearningPathItem(1, 3, 2, false, true)
         cy.addLearningPathItem(1, 4, 3)
 
-        cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'yesterday')
-        cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'now')
+        cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'yesterday')
+        cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'now')
 
         cy.cdVisit('/subjects/subj1');
         cy.cdClickSkill(1);
@@ -165,10 +165,10 @@ describe('Client Display Prerequisites Badges Tests', () => {
         cy.addLearningPathItem(1, 2, 2, false, true)
         cy.addLearningPathItem(1, 3, 2)
 
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'yesterday')
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now')
-        cy.reportSkill(1, 13, Cypress.env('proxyUser'), 'yesterday')
-        cy.reportSkill(1, 13, Cypress.env('proxyUser'), 'now')
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'yesterday')
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now')
+        cy.reportSkill(1, 13, Cypress.expose('proxyUser'), 'yesterday')
+        cy.reportSkill(1, 13, Cypress.expose('proxyUser'), 'now')
 
         cy.cdVisit('/badges/badge1');
 

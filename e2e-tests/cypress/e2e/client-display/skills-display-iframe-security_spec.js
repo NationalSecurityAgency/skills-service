@@ -16,7 +16,7 @@
 
 import { useIframeParentFixture } from '../../support/iframe-tests';
 
-Cypress.env('iframeTestSetup', 'isolated');
+Cypress.expose('iframeTestSetup', 'isolated');
 
 describe('Skills Display iframe destination security', () => {
   useIframeParentFixture();
@@ -348,7 +348,7 @@ describe('Skills Display iframe destination security', () => {
     });
 
     it('does not restore stale ranking or point-history caches after a version refresh', () => {
-      cy.doReportSkill({ skill: 1, userId: Cypress.env('proxyUser'), date: '2020-09-12 11:00' });
+      cy.doReportSkill({ skill: 1, userId: Cypress.expose('proxyUser'), date: '2020-09-12 11:00' });
       const oldRank = holdResponse('**/api/projects/proj1/rank*', 'oldVersionRank', (res) => { res.body.position = 99; });
       const oldHistory = holdResponse('**/api/projects/proj1/pointHistory*', 'oldVersionHistory', (res) => {
         res.body = { pointsHistory: [], achievements: [] };

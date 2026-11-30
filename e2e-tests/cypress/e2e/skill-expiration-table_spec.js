@@ -18,8 +18,8 @@ const moment = require("moment-timezone");
 describe('Expired Skill Table Tests', () => {
     let proxyUser, userToValidate;
     before(() => {
-        proxyUser = Cypress.env('proxyUser');
-        userToValidate = Cypress.env('oauthMode') ? 'foo' : proxyUser;
+        proxyUser = Cypress.expose('proxyUser');
+        userToValidate = Cypress.expose('oauthMode') ? 'foo' : proxyUser;
     })
     
     it('Expired skills show up in table', () => {

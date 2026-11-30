@@ -82,9 +82,9 @@ describe('Client Display Skills Groups Tests', () => {
         });
         cy.createSkillsGroup(1, 1, 1, { numSkillsRequired: 2 });
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
 
         cy.cdVisit('/subjects/subj1', true);
 
@@ -122,14 +122,14 @@ describe('Client Display Skills Groups Tests', () => {
         });
         cy.createSkillsGroup(1, 1, 1, { numSkillsRequired: 2 });
 
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), '2 days ago');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), '2 days ago');
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'yesterday');
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
 
         cy.cdVisit('/subjects/subj1');
 
@@ -169,10 +169,10 @@ describe('Client Display Skills Groups Tests', () => {
         });
         cy.createSkillsGroup(1, 1, 1, { numSkillsRequired: 2 });
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
 
         cy.cdVisit('/subjects/subj1');
 
@@ -210,12 +210,12 @@ describe('Client Display Skills Groups Tests', () => {
         });
         cy.createSkillsGroup(1, 1, 1, { numSkillsRequired: 2 });
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
 
         cy.cdVisit('/', true);
         cy.cdClickSubj(0, 'Subject 1', true);

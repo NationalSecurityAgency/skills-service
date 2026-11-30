@@ -25,8 +25,8 @@ describe('Client Display Quiz on a Skill Tests', () => {
     let defaultUser
     let defaultUserDisplay
     beforeEach(() => {
-        defaultUser = Cypress.env('proxyUser')
-        defaultUserDisplay = Cypress.env('oauthMode') ? 'foo' : Cypress.env('proxyUser')
+        defaultUser = Cypress.expose('proxyUser')
+        defaultUserDisplay = Cypress.expose('oauthMode') ? 'foo' : Cypress.expose('proxyUser')
     })
 
     it('display quiz tag and alert ', () => {
@@ -337,7 +337,7 @@ describe('Client Display Quiz on a Skill Tests', () => {
         cy.addLearningPathItem(1, 1, 3)
         cy.addLearningPathItem(1, 2, 4)
 
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'))
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'))
 
         cy.cdVisit('/subjects/subj1/skills/skill3');
         cy.get('[data-cy="skillProgressTitle"]').contains('Great Skill 3')
@@ -386,7 +386,7 @@ describe('Client Display Quiz on a Skill Tests', () => {
         cy.addLearningPathItem(1, 1, 3, true, true)
         cy.addLearningPathItem(1, 2, 4, true, true)
 
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'))
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'))
 
         cy.cdVisit('/subjects/subj1/skills/skill3');
         cy.get('[data-cy="skillProgressTitle"]').contains('Great Skill 3')

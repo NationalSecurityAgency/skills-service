@@ -22,7 +22,7 @@ import {
 } from '../../support/iframe-tests';
 
 // Cypress.env changes are local to this spec; browser test isolation stays enabled.
-Cypress.env('iframeTestSetup', 'shared');
+Cypress.expose('iframeTestSetup', 'shared');
 
 describe('Embedded Skills Display authentication recovery', () => {
   const recoveryFailedMessage = 'Unable to reconnect your session. Please refresh the page to try again.';

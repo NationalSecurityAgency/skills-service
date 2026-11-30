@@ -46,11 +46,11 @@ describe('Metrics Using User Tags Tests', () => {
     });
 
     after(() => {
-        Cypress.env('disableResetDb', false);
+        Cypress.expose('disableResetDb', false);
     });
 
     before(() => {
-        Cypress.env('disableResetDb', true);
+        Cypress.expose('disableResetDb', true);
         cy.resetDb();
 
         cy.logout();
@@ -113,7 +113,7 @@ describe('Metrics Using User Tags Tests', () => {
         cy.viewport(1200, 1000);
     });
 
-    if (!Cypress.env('oauthMode')) {
+    if (!Cypress.expose('oauthMode')) {
         it('user tag table', () => {
             cy.visit('/administrator/projects/proj1/');
             cy.wait('@getConfig');

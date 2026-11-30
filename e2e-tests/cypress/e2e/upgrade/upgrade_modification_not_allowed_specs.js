@@ -342,7 +342,7 @@ describe('Modifications not permitted when upgrade in progress is configured', (
     cy.register('user1', pass);
     cy.fixture('vars.json')
       .then((vars) => {
-        if (!Cypress.env('oauthMode')) {
+        if (!Cypress.expose('oauthMode')) {
           cy.log('NOT in oauthMode, using form login');
           cy.login(vars.defaultUser, vars.defaultPass);
         } else {
@@ -387,7 +387,7 @@ describe('Modifications not permitted when upgrade in progress is configured', (
     cy.url().should('include', '/upgrade-in-progress')
   })
 
-  if (!Cypress.env('oauthMode')) {
+  if (!Cypress.expose('oauthMode')) {
     it('redirect to upgrade in progress page - add admin', () => {
       cy.ignoreUpgradeError()
       cy.createBadge(1, 1)

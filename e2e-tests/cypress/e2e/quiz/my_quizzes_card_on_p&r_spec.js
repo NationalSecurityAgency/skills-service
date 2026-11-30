@@ -24,7 +24,7 @@ describe('Display Single Quiz Attempt Tests', () => {
 
     let defaultUser
     beforeEach(() => {
-        defaultUser = Cypress.env('proxyUser')
+        defaultUser = Cypress.expose('proxyUser')
 
         cy.createProject(1);
         cy.createSubject(1, 1)

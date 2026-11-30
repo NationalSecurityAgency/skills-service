@@ -28,16 +28,16 @@ describe('Accessibility for embedded skills-client-js Tests', () => {
         cy.createSkill(1, 1, 2)
         cy.createSkill(1, 1, 3)
         cy.createSkill(1, 1, 4, {selfReportingType: 'Approval'})
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
 
         cy.createSubject(1, 2)
 
         cy.createSubject(1, 3)
         cy.createSkill(1, 3, 4, {selfReportingType: 'HonorSystem'})
-        // cy.doReportSkill({project: 1, skill: 4, subjNum: 3, userId: Cypress.env('proxyUser'), date: 'yesterday'})
-        // cy.doReportSkill({project: 1, skill: 4, subjNum: 3, userId: Cypress.env('proxyUser'), date: 'now'})
+        // cy.doReportSkill({project: 1, skill: 4, subjNum: 3, userId: Cypress.expose('proxyUser'), date: 'yesterday'})
+        // cy.doReportSkill({project: 1, skill: 4, subjNum: 3, userId: Cypress.expose('proxyUser'), date: 'now'})
 
         cy.createBadge(1, 1);
         cy.assignSkillToBadge(1, 1, 1);

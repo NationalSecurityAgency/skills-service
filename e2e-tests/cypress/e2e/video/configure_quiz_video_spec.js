@@ -16,7 +16,7 @@
 
 describe('Configure Video Tests', () => {
 
-    const defaultCaption = Cypress.env("defaultCaptions")
+    const defaultCaption = Cypress.expose("defaultCaptions")
     const testVideo = '/static/videos/create-quiz.mp4'
     const videoFile = 'create-subject.webm';
     const audioFile = 'soundfile.wav';

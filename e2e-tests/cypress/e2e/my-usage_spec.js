@@ -16,14 +16,14 @@
 describe('My Usage Tests', () => {
 
     before(() => {
-        Cypress.env('disableResetDb', true);
+        Cypress.expose('disableResetDb', true);
         cy.resetDb();
 
         cy.fixture('vars.json')
             .then((vars) => {
                 cy.logout();
 
-                if (!Cypress.env('oauthMode')) {
+                if (!Cypress.expose('oauthMode')) {
                     cy.log('NOT in oauthMode, using form login');
                     cy.login(vars.defaultUser, vars.defaultPass);
                 } else {
@@ -40,7 +40,7 @@ describe('My Usage Tests', () => {
 
     });
     after(() => {
-        Cypress.env('disableResetDb', false);
+        Cypress.expose('disableResetDb', false);
     });
 
     it('point history chart - 4 projects are loaded by default', () => {

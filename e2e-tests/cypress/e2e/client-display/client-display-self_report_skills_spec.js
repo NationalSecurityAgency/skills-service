@@ -22,7 +22,7 @@ const dateFormatter = value => moment.utc(value)
 describe('Client Display Self Report Skills Tests', () => {
 
     beforeEach(() => {
-        Cypress.env('disabledUILoginProp', true);
+        Cypress.expose('disabledUILoginProp', true);
         cy.createProject(1);
         cy.createSubject(1, 1);
 
@@ -55,7 +55,7 @@ describe('Client Display Self Report Skills Tests', () => {
                     .format('x')
             }
             cy.request('POST', `/api/projects/proj1/skills/skill${skillNum}`, {
-                userId: Cypress.env('proxyUser'),
+                userId: Cypress.expose('proxyUser'),
                 approvalRequestedMsg,
                 timestamp
             });
@@ -119,8 +119,8 @@ describe('Client Display Self Report Skills Tests', () => {
     it('do not show report if skill is completed', () => {
         cy.createSkill(1, 1, 1, { selfReportingType: 'HonorSystem',  numPerformToCompletion: 1 });
         cy.createSkill(1, 1, 2, { selfReportingType: 'HonorSystem',  numPerformToCompletion: 1 });
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
         cy.createSkill(1, 1, 2, { selfReportingType: 'Approval',  numPerformToCompletion: 1 });
 
         cy.cdVisit('/');
@@ -145,7 +145,7 @@ describe('Client Display Self Report Skills Tests', () => {
         cy.createSkill(1, 1, 3, { selfReportingType: 'Approval', numPerformToCompletion: 1 });
         cy.request('POST', `/admin/projects/proj1/skill1/prerequisite/proj1/skill2`);
         cy.request('POST', `/admin/projects/proj1/skill3/prerequisite/proj1/skill2`);
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
         cy.cdVisit('/?internalBackButton=true');
         cy.get('[data-cy="subjectTile-subj1"]')
         cy.get('[data-cy="myRankPosition"]')
@@ -945,7 +945,7 @@ describe('Client Display Self Report Skills Tests', () => {
         cy.cdClickSubj(0);
         cy.cdClickSkill(0);
 
-        const expectedUserName = Cypress.env('oauthMode') ? 'foo' : 'skills@';
+        const expectedUserName = Cypress.expose('oauthMode') ? 'foo' : 'skills@';
 
         cy.get('[data-cy="approvalHistoryTimeline"]')
             .children('.p-timeline-event')
