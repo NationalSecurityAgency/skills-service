@@ -115,6 +115,14 @@ const projectRemoved = (project) => {
       announcer.polite(`Project ${project.name} has been deleted`)
     })
 }
+const approverRoleRemoved = (project) => {
+  loadProjects().then(() => {
+    announcer.polite(`Your Approver role for ${project.name} has been removed`)
+    nextTick(() => {
+      document.getElementById('newProjectBtn')?.focus()
+    })
+  })
+}
 const copyProject = (projectInfo) => {
   copyProgressModal.value.isComplete = false
   copyProgressModal.value.hasFailed = false
@@ -360,6 +368,7 @@ const createNewProject = () => {
                      :ref="(el) => (projRef[project.projectId] = el)"
                      @sort-changed-requested="updateSortAndReloadProjects"
                      @copy-project="copyProject"
+                     @approver-role-removed="approverRoleRemoved"
                      v-on:project-deleted="projectRemoved" v-on:pin-removed="projectUnpinned" />
         </BlockUI>
       </div>

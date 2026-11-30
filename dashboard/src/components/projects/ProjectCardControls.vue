@@ -21,8 +21,8 @@ import { useAdminProjectsState } from '@/stores/UseAdminProjectsState.js'
 const accessState = useAccessState()
 const projectsState = useAdminProjectsState()
 
-const props = defineProps(['project', 'readOnlyProject'])
-const emit = defineEmits(['edit-project', 'unpin-project', 'copy-project', 'delete-project'])
+const props = defineProps(['project', 'readOnlyProject', 'leavingProject'])
+const emit = defineEmits(['edit-project', 'unpin-project', 'copy-project', 'delete-project', 'leave-project'])
 
 const isRootUser = computed(() => accessState.isRoot)
 </script>
@@ -45,6 +45,20 @@ const isRootUser = computed(() => accessState.isRoot)
             :aria-label="'manage project ' + project.name">
         </SkillsButton>
       </router-link>
+      <SkillsButton
+        v-if="project.userRole === 'ROLE_PROJECT_APPROVER'"
+        :id="`leaveProjectBtn${project.projectId}`"
+        :track-for-focus="true"
+        :disabled="leavingProject"
+        :loading="leavingProject"
+        outlined
+        severity="warn"
+        size="small"
+        label="Leave Project"
+        icon="fas fa-sign-out-alt"
+        :aria-label="'Leave project ' + project.name + ' as Approver'"
+        data-cy="leaveProjectBtn"
+        @click="emit('leave-project')" />
       <SkillsButton
         v-if="isRootUser"
         outlined

@@ -101,6 +101,8 @@ class AuthUtils {
     // Example: /projects/{projectId}/approvalEmails/unsubscribe
     static final Pattern PROJECT_SELF_REPORT_EMAIL_UNSUB_CONF_PATTERN = Pattern.compile("^/admin/projects/[^/]+/approvalEmails/(?:unsubscribe|subscribe)\$")
 
+    static final Pattern PROJECT_APPROVER_SELF_REMOVAL_PATTERN = Pattern.compile("^/admin/projects/[^/]+/approverRole\$")
+
     // Example: /admin/projects/{projectId}/dashboardActions
     static final Pattern PROJECT_DASHBOARD_ACTIONS_PATTERN = Pattern.compile("^/admin/projects/[^/]+/dashboardActions.*\$")
 
@@ -258,6 +260,11 @@ class AuthUtils {
         boolean isSupportedHttpMethod() {
             boolean isGetApprovalConfEndpoint = isSelfReportApproverConfEndpoint()
             return httpMethod && httpMethod == HttpMethod.GET.toString() && !isGetApprovalConfEndpoint
+        }
+
+        boolean isApproverSelfRemovalAction() {
+            return httpMethod == HttpMethod.DELETE.toString() && requestPath &&
+                    PROJECT_APPROVER_SELF_REMOVAL_PATTERN.matcher(requestPath).matches()
         }
 
         boolean isSelfReportAction() {

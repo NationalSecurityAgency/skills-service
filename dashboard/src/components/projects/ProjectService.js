@@ -20,6 +20,10 @@ export default {
     const url = '/app/projects'
     return axios.get(url).then((response) => response.data)
   },
+  removeOwnApproverRole(projectId) {
+    return axios.delete(`/admin/projects/${encodeURIComponent(projectId)}/approverRole`, { handleError: false })
+      .then((response) => response.data)
+  },
   getAvailableForMyProjects() {
     const url = '/api/availableForMyProjects'
     return axios.get(url).then((response) => response.data)
