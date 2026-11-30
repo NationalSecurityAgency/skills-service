@@ -188,6 +188,11 @@ class ProjectUserRemovalQuizSpecs extends QuizSkillAchievementsBaseIntSpec {
         }
 
         then:
+        List deletions = skillsService.getUserActionsForQuiz(quiz.quizId).data.findAll { it.item == 'QuizAttempt' && it.action == 'Delete' }
+        deletions.size() == 1
+        skillsService.getQuizUserActionAttributes(quiz.quizId, deletions[0].id) == [
+                attemptId: attempt.id, status: 'NEEDS_GRADING', originatingProjectId: 'TestProject1', deletionSource: 'Remove User',
+        ]
         learner.getSkillsSummaryForCurrentUser('TestProject1').points == 0
         skillsService.getQuizRuns(quiz.quizId).totalCount == 0
         skillsService.getProjectUsers('TestProject1').count == 0
@@ -328,7 +333,7 @@ class ProjectUserRemovalQuizSpecs extends QuizSkillAchievementsBaseIntSpec {
         true       | -1       | 0
     }
 
-    def "project quiz association authorizes rolling removal without administering the shared quiz or other project"() {
+    def "#operation audits shared quiz attempt deletion without administering the shared quiz or other project"() {
         List<String> users = getRandomUsers(4)
         SkillsService projectAdmin = createService(users[0])
         SkillsService otherProjectAdmin = createService(users[1])
@@ -364,19 +369,42 @@ class ProjectUserRemovalQuizSpecs extends QuizSkillAchievementsBaseIntSpec {
         learner.getSkillsSummaryForCurrentUser('TestProject2').skillsAchieved == 3
 
         when:
-        Map result = projectAdmin.removeUserFromProject('TestProject1', learner.userName)
+        Map result
+        if (operation == 'Remove User') {
+            result = projectAdmin.removeUserFromProject('TestProject1', learner.userName)
+        } else if (operation == 'Delete All Skill Events') {
+            result = projectAdmin.deleteAllSkillEvents([projectId: 'TestProject1', userId: learner.userName])
+        } else {
+            Map event = projectAdmin.getPerformedSkills(learner.userName, 'TestProject1').data.first()
+            result = projectAdmin.deleteSkillEvent([projectId: 'TestProject1', skillId: sourceSkill.skillId,
+                                                    userId: learner.userName, timestamp: userPerformedSkillRepo.findById(event.id as Integer).orElseThrow().performedOn.time])
+        }
         waitForAsyncTasksCompletion.waitForAllScheduleTasks()
 
         then:
         result.success
         learner.getSkillsSummaryForCurrentUser('TestProject1').points == 0
         learner.getSkillsSummaryForCurrentUser('TestProject1').skillsAchieved == 0
-        projectAdmin.getProjectUsers('TestProject1').count == 0
+        operation != 'Remove User' || projectAdmin.getProjectUsers('TestProject1').count == 0
         learner.getSkillsSummaryForCurrentUser('TestProject2').points == 200
         learner.getSkillsSummaryForCurrentUser('TestProject2').skillsAchieved == 2
         otherProjectAdmin.getPerformedSkills(learner.userName, 'TestProject2').data*.skillId.sort() == [unrelatedSkill.skillId, unrelatedQuizSkill.skillId].sort()
         otherProjectAdmin.getProjectUsers('TestProject2').data*.userId == [learner.userName]
         quizAdmin.getQuizRuns(sharedQuiz.quizId).totalCount == 0
         quizAdmin.getQuizRuns(unrelatedQuiz.quizId).data*.attemptId == [unrelatedAttempt]
+
+        and: 'the quiz administrator can audit only the attempt that was deleted'
+        Map history = quizAdmin.getUserActionsForQuiz(sharedQuiz.quizId)
+        List deletions = history.data.findAll { it.item == 'QuizAttempt' && it.action == 'Delete' }
+        deletions.size() == 1
+        deletions[0].userId == projectAdmin.userName
+        deletions[0].quizId == sharedQuiz.quizId
+        quizAdmin.getQuizUserActionAttributes(sharedQuiz.quizId, deletions[0].id) == [
+                attemptId: sharedAttempt, status: 'PASSED', originatingProjectId: 'TestProject1', deletionSource: operation,
+        ]
+        !quizAdmin.getUserActionsForQuiz(unrelatedQuiz.quizId).data.any { it.item == 'QuizAttempt' && it.action == 'Delete' }
+
+        where:
+        operation << ['Remove User', 'Delete All Skill Events', 'Delete Skill Event']
     }
 }
