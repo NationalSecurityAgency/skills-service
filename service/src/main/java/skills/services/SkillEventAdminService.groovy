@@ -431,7 +431,7 @@ class SkillEventAdminService {
         // notify other projects
         projAndSkillIds.each {
             taskSchedulerService.removeSkillEventsForAUser(userId, it.key, it.value,
-                    quizBySkill.subMap(it.value), eventIdsBySkill.subMap(it.value))
+                    quizBySkill.subMap(it.value), eventIdsBySkill.subMap(it.value), !includeAllSourceImports)
         }
     }
 
@@ -549,15 +549,11 @@ class SkillEventAdminService {
                 if (attempts) {
                     if (auditDeletion) {
                         recordQuizAttemptDeletions(attempts, performedSkill.projectId, 'Delete Skill Event')
-                    } else {
-                        // Expiration holds the source reporting lock and the deleted attempt row lock.
-                        // Queue cross-project cleanup so it cannot wait on a concurrent Remove User.
-                        propagateUpdatesToQuizSkillsAndImportedSkills(performedSkill.projectId, performedSkill.userId, [quizRefId], false)
                     }
+                    // Do not acquire other projects' reporting locks while holding the deleted attempt row lock.
+                    propagateUpdatesToQuizSkillsAndImportedSkills(performedSkill.projectId, performedSkill.userId, [quizRefId], false)
                     List<QuizToSkillDefRepo.ProjectIdAndSkillId> linkedSkills = quizToSkillDefRepo.getSkillsForQuiz(quizRefId)
-                    if (!auditDeletion) {
-                        linkedSkills = linkedSkills.findAll { it.projectId.equalsIgnoreCase(performedSkill.projectId) }
-                    }
+                            .findAll { it.projectId.equalsIgnoreCase(performedSkill.projectId) }
                     linkedSkills.each {
                         List<UserPerformedSkill> userPerformedSkills = performedSkillRepository.findAllBySkillRefIdAndUserId(it.skillRefId, performedSkill.userId)
                         userPerformedSkills.findAll { it.id != performedSkill.id }.each {

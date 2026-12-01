@@ -60,13 +60,8 @@ class RemoveSkillEventsForAUserExecutor implements VoidExecutionHandler<RemoveSk
         List<SkillDefMin> skills = data.skillRefIds.collect { Integer id -> skillDefRepo.findSkillDefMinById(id) }.findAll { it != null }
         List<Integer> localIds = skills.findAll { SkillDefMin skill -> !skill.copiedFrom }.collect { SkillDefMin skill -> skill.id }
         if (localIds) {
-            // Preserve retakes committed before this check, not completions still in flight.
-            // Operational constraint: Remove User and Delete All are maintenance for inactive
-            // learners; keep quiz taking/grading inactive until their queued cleanup completes.
-            // A maximum-points quiz report can return without taking the reporting lock, so
-            // an overlapping completion may commit a new pass after this check while cleanup
-            // removes its shared-project credit/achievements. This rare race is accepted rather
-            // than adding reporting locks to every passed-quiz completion; inactivity is not enforced here.
+            // Passing quiz reports hold this lock through commit. A retake that reports after
+            // cleanup will see the removed credit and can award it again.
             Set<Integer> passedQuizSkillIds = userQuizAttemptRepo.findSkillRefIdsByUserIdAndStatus(
                     localIds, data.userId, QuizAttemptStatus.PASSED).toSet()
             localIds = localIds.findAll { Integer id ->
@@ -80,7 +75,8 @@ class RemoveSkillEventsForAUserExecutor implements VoidExecutionHandler<RemoveSk
         if (localIds) {
             // Revoke credit only for the skills directly affected by the shared quiz deletion.
             // Preserve credit already earned for learning-path dependents, even if they lose a prerequisite.
-            batchOperationsTransactionalAccessor.batchRemovePerformedSkillsForUserAndSpecificSkills(data.userId, data.projectId, localIds)
+            batchOperationsTransactionalAccessor.batchRemovePerformedSkillsForUserAndSpecificSkills(
+                    data.userId, data.projectId, localIds, data.preserveOtherActivity)
         }
         skills.findAll { SkillDefMin skill -> skill.copiedFrom != null }.each { SkillDefMin skill ->
             // An old deletion request must not erase newer source credit.

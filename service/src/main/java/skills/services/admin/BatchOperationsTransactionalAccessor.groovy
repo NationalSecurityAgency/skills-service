@@ -119,6 +119,7 @@ class BatchOperationsTransactionalAccessor {
     @Autowired
     UserPerformedSkillRepo userPerformedSkillRepo
 
+
     @Autowired
     UserCommunityService userCommunityService
 
@@ -490,10 +491,15 @@ class BatchOperationsTransactionalAccessor {
 
     @Transactional
     @Profile
-    void batchRemovePerformedSkillsForUserAndSpecificSkills(String userId, String projectId, List<Integer> skillRefIds) {
+    void batchRemovePerformedSkillsForUserAndSpecificSkills(String userId, String projectId, List<Integer> skillRefIds,
+                                                            boolean preserveOtherActivity = false) {
         lockingService.lockForSkillReporting(userId, projectId)
+        if (preserveOtherActivity) {
+            userEventsRepo.removePerformedSkillActivity(userId, skillRefIds)
+        } else {
+            userEventsRepo.deleteAllByUserIdAndSkillRefIdIn(userId, skillRefIds)
+        }
         userPerformedSkillRepo.deleteAllByUserIdAndSkillRefIdIn(userId, skillRefIds)
-        userEventsRepo.deleteAllByUserIdAndSkillRefIdIn(userId, skillRefIds)
         userPointsRepo.deleteAllByUserIdAndSkillRefIdIn(userId, skillRefIds)
         userAchievedLevelRepo.deleteAllBySkillRefIdInAndUserId(skillRefIds, userId)
 

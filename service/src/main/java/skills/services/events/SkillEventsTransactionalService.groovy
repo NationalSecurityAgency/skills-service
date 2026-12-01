@@ -226,7 +226,9 @@ class SkillEventsTransactionalService {
 
         long numExistingSkills = getNumExistingSkills(userId, projectId, skillId)
         AppliedCheckRes checkRes = checkIfSkillApplied(userId, numExistingSkills, skillDate.date, skillDefinition, isMotivationalSkill)
-        if (!checkRes.skillApplied) {
+        // A passing retake must keep the reporting lock through commit even at maximum points.
+        // Queued quiz cleanup checks for a replacement pass under this same lock.
+        if (!checkRes.skillApplied && !approvalParams.isFromPassingQuiz) {
             // record event should happen AFTER the lock OR if it does not need the lock;
             // otherwise there is a chance of a deadlock (although unlikely); this can happen because record event
             // mutates the row - so that row is locked in addition to the explicit lock

@@ -115,7 +115,8 @@ class TaskSchedulerService {
     }
 
     void removeSkillEventsForAUser(String userId, String projectId, List<Integer> skillRefIds,
-                                   Map<Integer, Integer> quizBySkill, Map<Integer, List<Integer>> eventIdsBySkill) {
+                                    Map<Integer, Integer> quizBySkill, Map<Integer, List<Integer>> eventIdsBySkill,
+                                    boolean preserveOtherActivity = false) {
         String id = "${userId}-${projectId}${UUID.randomUUID().toString()}}"
         log.info("removing skill events for specific skills for a single user [{}] using db-scheduler; skillIds={}", id, skillRefIds)
         scheduler.schedule(removeSkillEventsForAUser.instance(id,
@@ -124,7 +125,8 @@ class TaskSchedulerService {
                         userId: userId,
                          skillRefIds: skillRefIds,
                          quizBySkill: quizBySkill,
-                         eventIdsBySkill: eventIdsBySkill,
+                          eventIdsBySkill: eventIdsBySkill,
+                          preserveOtherActivity: preserveOtherActivity,
                 )), Instant.now().plusSeconds(schedulingDelaySeconds))
     }
 
