@@ -18,6 +18,7 @@ package skills.intTests.skillExpiration
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.transaction.support.TransactionTemplate
 import skills.SpringBootApp
 import skills.intTests.inviteOnly.InviteOnlyBaseSpec
 import skills.intTests.utils.EmailUtils
@@ -33,9 +34,15 @@ import skills.storage.model.UserAttrs
 import skills.tasks.config.TaskConfig
 import skills.tasks.executors.ExpireUserAchievementsTaskExecutor
 import skills.utils.WaitFor
+import spock.util.concurrent.PollingConditions
 
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 
 import static skills.services.admin.UserAchievementExpirationService.getEXPIRATION_WARNING_NOTIFICATION_SENT
@@ -58,6 +65,53 @@ class SkillExpirationEmailIT extends InviteOnlyBaseSpec {
 
     @Autowired
     JdbcTemplate jdbcTemplate
+
+    def "removing a warning candidate does not interrupt daily warnings for other learners"() {
+        Map project = SkillsFactory.createProject()
+        Map skill = SkillsFactory.createSkill(1, 1, 1, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(project, SkillsFactory.createSubject(), [skill])
+        skillsService.saveSkillExpirationAttributes(project.projectId, skill.skillId, [
+                expirationType: ExpirationAttrs.DAILY, every: 47, emailNotificationsEnabled: true])
+        List<String> users = getRandomUsers(2, true, ['skills@skills.org', DEFAULT_ROOT_USER_ID])
+        users.each { String userId -> assert skillsService.addSkill(skill, userId, new Date() - 45).body.skillApplied }
+        SkillAttributesDef attributes = userAchievementExpirationService.getSkillAttributesForExpirationCheck().first()
+        ExecutorService callers = Executors.newFixedThreadPool(2)
+        Future<Map> removal
+        Future<?> warnings
+
+        when:
+        new TransactionTemplate(transactionManager).executeWithoutResult {
+            lockingService.lockForSkillsCatalogFinalizationInit(project.projectId)
+            int barrierPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
+            PollingConditions conditions = new PollingConditions(timeout: 15)
+            removal = callers.submit({ skillsService.removeUserFromProject(project.projectId, users[0]) } as Callable<Map>)
+            conditions.eventually {
+                assert jdbcTemplate.queryForObject('''select count(*) from pg_locks
+                    where not granted and ? = any(pg_blocking_pids(pid))''', Integer, barrierPid) > 0
+            }
+            warnings = callers.submit({ userAchievementExpirationService.checkAndExpireIfNecessary(attributes) } as Runnable)
+            conditions.eventually {
+                assert jdbcTemplate.queryForObject('''select count(*) from pg_locks warning
+                    where not warning.granted and exists (
+                        select 1 from pg_locks removal where not removal.granted
+                        and ? = any(pg_blocking_pids(removal.pid))
+                        and removal.pid = any(pg_blocking_pids(warning.pid))
+                    )''', Integer, barrierPid) > 0
+            }
+        }
+        assert removal.get(20, TimeUnit.SECONDS).success
+        warnings.get(20, TimeUnit.SECONDS)
+        assert WaitFor.wait { greenMail.getReceivedMessages().size() == 1 }
+
+        then:
+        EmailUtils.getEmails(greenMail)*.recipients == [[userAttrsRepo.findByUserIdIgnoreCase(users[1]).email]]
+        userAchievedRepo.findAllByUserIdAndSkillId(users[0], skill.skillId).empty
+        userAchievedRepo.findAllByUserIdAndSkillId(users[1], skill.skillId).first().expirationNotificationState == EXPIRATION_WARNING_NOTIFICATION_SENT
+
+        cleanup:
+        callers?.shutdown()
+        assert callers == null || callers.awaitTermination(30, TimeUnit.SECONDS)
+    }
 
     def "send expiration warning email notifications for DAILY"() {
         Map settingRequest = [

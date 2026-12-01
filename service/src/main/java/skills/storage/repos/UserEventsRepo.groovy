@@ -17,6 +17,7 @@ package skills.storage.repos
 
 import groovy.transform.CompileStatic
 import org.springframework.data.domain.Pageable
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.jpa.repository.QueryHints
@@ -32,6 +33,7 @@ import skills.storage.model.UserMetrics
 import skills.storage.model.WeekCountItem
 import skills.storage.model.MonthlyCountItem
 
+import jakarta.persistence.LockModeType
 import jakarta.persistence.QueryHint
 
 import java.time.LocalDateTime
@@ -578,6 +580,10 @@ interface UserEventsRepo extends CrudRepository<UserEvent, Integer> {
 
     @Nullable
     UserEvent findByUserIdAndSkillRefIdAndEventTimeAndEventType(String userId, Integer skillRefId, Date eventTime, EventType type)
+
+    @Nullable
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    UserEvent findAndLockByUserIdAndSkillRefIdAndEventTimeAndEventType(String userId, Integer skillRefId, Date eventTime, EventType type)
 
     @Nullable
     @Query(value='''

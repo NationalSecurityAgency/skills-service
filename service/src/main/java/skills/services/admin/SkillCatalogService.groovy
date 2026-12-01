@@ -270,10 +270,15 @@ class SkillCatalogService {
         }
 
         ExportedSkill es = exportedSkillRepo.getCatalogSkill(projectId, skillId)
-        List<SkillDef> related = skillDefRepo.findSkillsCopiedFrom(es.skill.id)
-        related?.each {
-            skillsAdminService.deleteSkill(it.projectId, it.skillId, false)
+        Integer sourceRefId = es.skill.id
+        List<SkillDef> source = skillsAdminService.lockSkillsForDeletion {
+            SkillDef current = skillDefRepo.findByProjectIdAndSkillId(projectId, skillId)
+            current?.id == sourceRefId ? [current] : []
         }
+        if (!source || !isAvailableInCatalog(projectId, skillId)) {
+            return
+        }
+        skillsAdminService.removeCatalogImportedSkills(source.first())
         exportedSkillRepo.delete(es)
 
         userActionsHistoryService.saveUserAction(new UserActionInfo(
