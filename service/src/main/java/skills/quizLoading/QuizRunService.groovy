@@ -582,13 +582,13 @@ class QuizRunService {
         return quizSetting?.value?.toBoolean()
     }
 
-    boolean shouldQuizBeFailed(UserQuizAttempt attempt) {
+    boolean shouldQuizBeFailed(UserQuizAttempt attempt, LocalDateTime checkTime = LocalDateTime.now(ZoneOffset.UTC)) {
         List<QuizSetting> quizSettings = loadQuizSettings(attempt.quizDefinitionRefId)
         Integer quizTimeLimit = quizSettings?.find( { it.setting == QuizSettings.QuizTimeLimit.setting })?.value?.toInteger()
 
         if (quizTimeLimit > 0) {
             LocalDateTime deadlineLocal = calculateDeadline(attempt.started.toLocalDateTime(), quizTimeLimit)
-            if (hasQuizExpired(deadlineLocal)) {
+            if (checkTime.isAfter(deadlineLocal)) {
                 return true;
             }
         }
@@ -921,8 +921,10 @@ class QuizRunService {
     }
 
     QuizGradedResult completeQuizAttempt(String userId, String quizId, Integer quizAttemptId) {
+        // Check the deadline at the same instant on retry, even if rollback crosses it.
+        Closure<LocalDateTime> deadlineCheckTime = { LocalDateTime.now(ZoneOffset.UTC) }.memoize()
         return withQuizDeadlockRetry('completion', quizAttemptId) {
-            completeQuizAttemptInTransaction(userId, quizId, quizAttemptId)
+            completeQuizAttemptInTransaction(userId, quizId, quizAttemptId, deadlineCheckTime)
         }
     }
 
@@ -936,7 +938,7 @@ class QuizRunService {
         }
     }
 
-    private QuizGradedResult completeQuizAttemptInTransaction(String userId, String quizId, Integer quizAttemptId) {
+    private QuizGradedResult completeQuizAttemptInTransaction(String userId, String quizId, Integer quizAttemptId, Closure<LocalDateTime> deadlineCheckTime) {
         lockingService.lockUserQuizAttempt(quizAttemptId)
         QuizDef quizDef = getQuizDef(quizId)
         boolean isSurvey = quizDef.type == QuizDefParent.QuizType.Survey
@@ -948,7 +950,7 @@ class QuizRunService {
         UserQuizAttempt userQuizAttempt = getQuizAttempt(quizAttemptId)
         validateAttempt(userQuizAttempt, quizDef, quizAttemptId, quizId, userId)
 
-        if(shouldQuizBeFailed(userQuizAttempt)) {
+        if(shouldQuizBeFailed(userQuizAttempt, deadlineCheckTime.call())) {
             failQuizAttempt(userId, quizId, quizAttemptId)
             throw new SkillQuizException("Deadline for [${quizAttemptId}] has expired", ErrorCode.BadParam)
         }

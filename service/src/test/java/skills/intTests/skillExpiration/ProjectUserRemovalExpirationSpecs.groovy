@@ -22,7 +22,6 @@ import org.springframework.transaction.support.TransactionTemplate
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.QuizDefFactory
 import skills.intTests.utils.SkillsService
-import skills.quizLoading.QuizRunService
 import skills.quizLoading.QuizSettings
 import skills.services.LockingService
 import skills.services.UserEventService
@@ -50,7 +49,6 @@ import static skills.intTests.utils.SkillsFactory.*
 
 class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
 
-    @Autowired QuizRunService quizRunService
     @Autowired BatchOperationsTransactionalAccessor batchOperationsTransactionalAccessor
 
     @Autowired ExpireUserAchievementsTaskExecutor expirationExecutor
@@ -407,6 +405,49 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         'final manual grade'  | true
     }
 
+    def "a timely quiz submission can retry a deadlock after the deadline"() {
+        Map quiz = QuizDefFactory.createQuiz(1)
+        skillsService.createQuizDef(quiz)
+        skillsService.createQuizQuestionDefs(QuizDefFactory.createChoiceQuestions(1, 1, 2))
+        int timeLimit = 5
+        skillsService.saveQuizSettings(quiz.quizId, [[setting: QuizSettings.QuizTimeLimit.setting, value: timeLimit]])
+        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100) + [selfReportingType: SelfReportingType.Quiz, quizId: quiz.quizId]
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [skill])
+        String userId = getRandomUsers(1)[0]
+        SkillsService learner = createService(userId)
+        String username = skillsService.getUsername(userId)
+        Map attempt = learner.startQuizAttempt(quiz.quizId).body
+        learner.reportQuizAnswer(quiz.quizId, attempt.id, attempt.questions[0].answerOptions[0].id)
+        jdbcTemplate.execute('create sequence quiz_deadline_retry_test_attempts')
+        jdbcTemplate.execute("""create function quiz_deadline_retry_test_failure() returns trigger language plpgsql as \$\$
+            begin
+                if new.user_id = '${username}' and new.project_id = '${skill.projectId}' then
+                    if nextval('quiz_deadline_retry_test_attempts') = 1 then
+                        perform pg_sleep_until((select started + interval '${timeLimit + 1} seconds'
+                            from user_quiz_attempt where id = ${attempt.id}));
+                        raise exception 'injected deadlock after quiz deadline' using errcode = '40P01';
+                    end if;
+                end if;
+                return new;
+            end;
+            \$\$""")
+        jdbcTemplate.execute('''create trigger quiz_deadline_retry_test_failure before insert on user_performed_skill
+            for each row execute function quiz_deadline_retry_test_failure()''')
+
+        when:
+        Map result = learner.completeQuizAttempt(quiz.quizId, attempt.id).body
+
+        then:
+        result.passed
+        jdbcTemplate.queryForObject('select last_value from quiz_deadline_retry_test_attempts', Long) == 2L
+        learner.getSkillsSummaryForCurrentUser(skill.projectId).points == 100
+
+        cleanup:
+        jdbcTemplate.execute('drop trigger if exists quiz_deadline_retry_test_failure on user_performed_skill')
+        jdbcTemplate.execute('drop function if exists quiz_deadline_retry_test_failure()')
+        jdbcTemplate.execute('drop sequence if exists quiz_deadline_retry_test_attempts')
+    }
+
     def "bulk reporting retries the deadlocked prerequisite award without replaying earlier awards"() {
         Map quiz = QuizDefFactory.createQuiz(1)
         skillsService.createQuizDef(quiz)
@@ -426,34 +467,39 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         learner.reportQuizAnswer(quiz.quizId, firstAttempt.id, firstAttempt.questions[0].answerOptions[0].id)
         assert learner.completeQuizAttempt(quiz.quizId, firstAttempt.id).body.passed
         assert learner.getSkillsSummaryForCurrentUser(dependent.projectId).points == 0
-        Map retake = learner.startQuizAttempt(quiz.quizId).body
-        learner.reportQuizAnswer(quiz.quizId, retake.id, retake.questions[0].answerOptions[0].id)
         Date reportDate = new Date()
-        ExecutorService caller = Executors.newSingleThreadExecutor()
-        Future<Map> bulkReport
+        String username = skillsService.getUsername(users[1])
+        // Sequence increments survive rollback, so only the first dependent award fails.
+        jdbcTemplate.execute('create sequence bulk_retry_test_attempts')
+        jdbcTemplate.execute("""create function bulk_retry_test_failure() returns trigger language plpgsql as \$\$
+            begin
+                if new.user_id = '${username}' and new.project_id = '${dependent.projectId}' then
+                    if nextval('bulk_retry_test_attempts') = 1 then
+                        raise exception 'injected dependent award deadlock' using errcode = '40P01';
+                    end if;
+                end if;
+                return new;
+            end;
+            \$\$""")
+        jdbcTemplate.execute('''create trigger bulk_retry_test_failure before insert on user_performed_skill
+            for each row execute function bulk_retry_test_failure()''')
 
         when:
-        new TransactionTemplate(transactionManager).executeWithoutResult {
-            lockingService.lockForSkillReporting(learner.userName, dependent.projectId)
-            int barrierPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
-            bulkReport = caller.submit({ skillsService.bulkAddSkill(prerequisite, users, reportDate).body } as Callable<Map>)
-            new PollingConditions(timeout: 15).eventually {
-                assert jdbcTemplate.queryForObject('''select count(*) from pg_locks
-                    where not granted and ? = any(pg_blocking_pids(pid))''', Integer, barrierPid) > 0
-            }
-            // Start the retake's wait second so the bulk transaction detects the deadlock first.
-            assert quizRunService.completeQuizAttempt(learner.userName, quiz.quizId, retake.id).passed
-        }
+        Map bulkReport = skillsService.bulkAddSkill(prerequisite, users, reportDate).body
 
         then:
-        bulkReport.get(20, TimeUnit.SECONDS).userIdsAppliedCount == 2
+        bulkReport.userIdsAppliedCount == 2
+        bulkReport.userIdsNotAppliedCount == 0
+        bulkReport.userIdsErrored == []
+        jdbcTemplate.queryForObject('select last_value from bulk_retry_test_attempts', Long) == 2L
         learner.getSkillsSummaryForCurrentUser(dependent.projectId).points == 100
         learner.getSkillsSummaryForCurrentUser(shared.projectId).points == 200
         userEventService.getUserEventCountsForSkillId(prerequisite.projectId, prerequisite.skillId, reportDate - 1)*.count.sum(0) == 2
 
         cleanup:
-        caller?.shutdown()
-        assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
+        jdbcTemplate.execute('drop trigger if exists bulk_retry_test_failure on user_performed_skill')
+        jdbcTemplate.execute('drop function if exists bulk_retry_test_failure()')
+        jdbcTemplate.execute('drop sequence if exists bulk_retry_test_attempts')
     }
 
     def "#operation clears all expired history and summaries only for the project user, including after initialization"() {
