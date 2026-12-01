@@ -188,7 +188,7 @@ class SkillEventsTransactionalService {
 
     @Profile
     @Transactional
-    SkillEventResult reportSkillInternal(String projectId, String skillId, String userId, Date incomingSkillDateParam, SkillApprovalParams approvalParams = SkillEventsService.getDefaultSkillApprovalParams()) {
+    SkillEventResult reportSkillInternal(String projectId, String skillId, String userId, Date incomingSkillDateParam, SkillApprovalParams approvalParams = new SkillApprovalParams()) {
         assert projectId
         assert skillId
 
