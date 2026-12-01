@@ -101,6 +101,8 @@ class ImportedSkillsAchievementsHandler {
     @Profile
     private void lockTransaction(String userId, String project) {
         log.debug("locking user [{}]-[{}]", userId, project)
+        // Badge completion during reconciliation can award dependent quiz credit.
+        lockingService.lockForLearnerProgress(userId)
         lockingService.lockForSkillReporting(userId, project)
     }
 }

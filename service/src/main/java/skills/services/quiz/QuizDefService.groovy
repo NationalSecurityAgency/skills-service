@@ -1005,6 +1005,11 @@ class QuizDefService {
 
     @Transactional
     void deleteQuizRun(String quizId, Integer attemptId) {
+        lockingService.lockUserQuizAttempt(attemptId)
+        String userId = userQuizAttemptRepo.findUserIdByAttemptId(attemptId)
+        if (userId != null) {
+            lockingService.lockForLearnerProgress(userId)
+        }
         Optional<UserQuizAttempt> optionalUserQuizAttempt = userQuizAttemptRepo.findById(attemptId)
         if (!optionalUserQuizAttempt.isPresent()) {
             throw new SkillQuizException("Quiz attempt with id [${attemptId}] does not exist", ErrorCode.BadParam)

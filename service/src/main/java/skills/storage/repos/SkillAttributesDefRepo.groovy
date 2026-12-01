@@ -15,12 +15,19 @@
  */
 package skills.storage.repos
 
+import jakarta.persistence.LockModeType
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.CrudRepository
 import org.springframework.lang.Nullable
 import skills.storage.model.SkillAttributesDef
 
 interface SkillAttributesDefRepo extends CrudRepository<SkillAttributesDef, Long> {
+
+    @Nullable
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query('select attrs from SkillAttributesDef attrs where attrs.id = ?1')
+    SkillAttributesDef findAndLockById(Integer id)
 
     @Nullable
     List<SkillAttributesDef> findAllByType(SkillAttributesDef.SkillAttributesType type)

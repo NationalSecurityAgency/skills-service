@@ -33,6 +33,14 @@ import skills.storage.model.SkillRelDef.RelationshipType
 
 interface SkillDefRepo extends CrudRepository<SkillDef, Integer>, PagingAndSortingRepository<SkillDef, Integer> {
 
+    @Nullable
+    @Query(value = 'select id from skill_definition where id = ?1 for no key update', nativeQuery = true)
+    Integer lockForSelfReportingEdit(Integer skillRefId)
+
+    @Nullable
+    @Query(value = 'select self_reporting_type from skill_definition where id = ?1 for share', nativeQuery = true)
+    String readAndLockSelfReportingType(Integer skillRefId)
+
     @Query(value = '''select exists(select 1 from skill_definition where project_id = ?1
         and enabled = 'true' and copied_from_project_id is not null
         and copied_from_project_id <> project_id)''', nativeQuery = true)

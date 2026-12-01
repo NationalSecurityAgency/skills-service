@@ -73,9 +73,6 @@ class SkillEventAdminService {
     ExpiredUserAchievementRepo expiredUserAchievementRepo
 
     @Autowired
-    RuleSetDefGraphService ruleSetDefGraphService
-
-    @Autowired
     SkillRelDefRepo skillRelDefRepo
 
     @Autowired
@@ -262,6 +259,7 @@ class SkillEventAdminService {
     @Transactional
     RequestResult bulkDeleteSkillEventsForUser(String projectId, String userId) {
         List<Integer> attemptIds = lockQuizAttemptsForProgressDeletion(projectId, userId)
+        lockingService.lockForLearnerProgress(userId)
         lockingService.lockForSkillReporting(userId, projectId)
         boolean hadLocalEvents = performedSkillRepository.existsLocalEventByProjectIdAndUserId(projectId, userId)
         if (!hasProjectUserData(projectId, userId, hadLocalEvents)) {
@@ -283,6 +281,7 @@ class SkillEventAdminService {
         String canonicalProjectId = projDefAccessor.getProjDef(projectId).projectId
         String canonicalUserId = userId.toLowerCase(Locale.ROOT)
         List<Integer> attemptIds = lockQuizAttemptsForProgressDeletion(canonicalProjectId, canonicalUserId)
+        lockingService.lockForLearnerProgress(canonicalUserId)
         // Match qualification/delivery lock order. Hold init through commit so a new
         // finalization cannot start between the state check and the removal.
         lockingService.lockForSkillReporting(canonicalUserId, canonicalProjectId)
@@ -301,6 +300,8 @@ class SkillEventAdminService {
             archivedUsersRepo.delete(archivedUser)
         }
         if (!hasProjectUserData(canonicalProjectId, canonicalUserId, hadLocalEvents)) {
+            // A pending request can predate all project progress and still authorize queued conversion credit.
+            skillApprovalRepo.deleteAllByProjectIdAndUserId(canonicalProjectId, canonicalUserId)
             if (archivedUser) {
                 recordUserProgressDeletion(canonicalProjectId, canonicalUserId, true)
             }
@@ -461,6 +462,7 @@ class SkillEventAdminService {
     @Transactional
     @Profile
     RequestResult deleteSkillEvent(String projectId, String skillId, String userId, Long timestamp) {
+        lockingService.lockForLearnerProgress(userId)
         if (skillCatalogService.isSkillImportedFromCatalog(projectId, skillId)) {
             throw new SkillException("Cannot delete skill events on skills imported from the catalog", projectId, skillId)
         }
@@ -508,7 +510,7 @@ class SkillEventAdminService {
     @Transactional
     @Profile
     RequestResult deleteSkillEventBatch(String projectId, String userId, List<Integer> ids) {
-
+        lockingService.lockForLearnerProgress(userId)
         List<UserPerformedSkill> performedSkills = performedSkillRepository.findAllByProjectIdAndUserIdAndIdList(projectId, userId, ids)
         if (!performedSkills) {
             throw new SkillException("These skill events do not exist", ErrorCode.BadParam)
@@ -551,7 +553,8 @@ class SkillEventAdminService {
 
     @Transactional
     @Profile
-    void deleteAllSkillEventsForSkillAndUser(Integer skillRefId, String userId) {
+    boolean deleteAllSkillEventsForSkillAndUser(Integer skillRefId, String userId) {
+        lockingService.lockForLearnerProgress(userId)
         SkillDefMin skillDef = skillEventsSupportRepo.findBySkillRefId(skillRefId)
         String projectId = skillDef.projectId
         String skillId = skillDef.skillId
@@ -561,6 +564,7 @@ class SkillEventAdminService {
 
         List<UserPerformedSkill> performedSkills = performedSkillRepository.findAllBySkillRefIdAndUserId(skillRefId, userId)
         removePerformedSkillEvents(performedSkills)
+        return !performedSkills.isEmpty()
     }
 
     @Profile
@@ -640,29 +644,19 @@ class SkillEventAdminService {
         log.info("Updating points and achievements after skill was removed for userId=[{}], projectId=[{}], skillId=[{}], numExistingPerformedSkills=[{}]",
                 userId, skillDefinitionMin.projectId, skillDefinitionMin.skillId, numExistingPerformedSkills)
         updateUserPoints(userId, skillDefinitionMin, skillDefinitionMin.skillId)
-        boolean requestedSkillCompleted = hasReachedMaxPoints(numExistingPerformedSkills, skillDefinitionMin)
-        if (requestedSkillCompleted) {
+        if (hasReachedMaxPoints(numExistingPerformedSkills, skillDefinitionMin) &&
+                !hasReachedMaxPoints(numExistingPerformedSkills - 1, skillDefinitionMin)) {
             checkForBadgesAchieved(userId, skillDefinitionMin)
             //this removes the skill achievements
             achievedLevelRepo.deleteByProjectIdAndSkillIdAndUserIdAndLevel(skillDefinitionMin.projectId, skillDefinitionMin.skillId, userId, null)
         }
-        removeGroupAchievementIfNeeded(skillDefinitionMin)
+        if (skillDefinitionMin.groupId) {
+            batchOperationsTransactionalAccessor.removeGroupAchievementsForSkillsForASpecificUser([skillDefinitionMin.id], userId)
+        }
         SkillEventResult skillEventResult = new SkillEventResult(projectId: skillDefinitionMin.projectId, skillId: skillDefinitionMin.skillId, name: skillDefinitionMin.name)
         checkParentGraph(skillEventResult, userId, skillDefinitionMin)
         deleteProjectLevelIfNecessary(skillDefinitionMin.projectId, userId, numExistingPerformedSkills.toInteger())
         return skillEventResult
-    }
-
-    @Profile
-    private void removeGroupAchievementIfNeeded(SkillDefMin skillDefinitionMin) {
-        log.info("removeGroupAchievementIfNeeded: ${skillDefinitionMin.projectId} - ${skillDefinitionMin.skillId} - ${skillDefinitionMin.groupId}")
-        if (skillDefinitionMin.groupId) {
-            SkillDef group = ruleSetDefGraphService.getMyGroupParent(skillDefinitionMin.id)
-            if (group) {
-                long userAchievementNumRemoved = achievedLevelRepo.deleteAllBySkillRefId(group.id)
-                log.info("Removed [{}] UserAchievement records for group.id=[{}({})]", userAchievementNumRemoved, group.skillId, group.id)
-            }
-        }
     }
 
     @Profile

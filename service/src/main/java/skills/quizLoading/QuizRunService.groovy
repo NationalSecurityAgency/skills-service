@@ -776,6 +776,7 @@ class QuizRunService {
         }
         log.debug("Obtaining lock for quizAttemptId [${quizAttemptId}], grader [${graderUserId}]")
         lockingService.lockUserQuizAttempt(quizAttemptId)
+        lockingService.lockForLearnerProgress(userId)
         if (aiAssistantGrader && !quizAttemptRepo.existsById(quizAttemptId)) {
             // AI responses can arrive after project removal cancelled the pending attempt.
             log.info('Discarding AI grade for deleted quiz attempt [{}]', quizAttemptId)
@@ -930,9 +931,6 @@ class QuizRunService {
 
     private <T> T withQuizDeadlockRetry(String operation, Integer quizAttemptId, Closure<T> work) {
         TransactionTemplate transaction = new TransactionTemplate(transactionManager)
-        // Completing or finally grading a shared quiz can lock project A while waiting for B. A prerequisite
-        // reported in B can award credit from an earlier quiz pass in A and take the locks in reverse.
-        // PostgreSQL aborts one transaction, so retry the whole quiz operation after rollback.
         return RetryUtil.retryPostgresDeadlockOnce("${operation} of quiz attempt [${quizAttemptId}]") {
             transaction.execute { work.call() }
         }
@@ -940,6 +938,7 @@ class QuizRunService {
 
     private QuizGradedResult completeQuizAttemptInTransaction(String userId, String quizId, Integer quizAttemptId, Closure<LocalDateTime> deadlineCheckTime) {
         lockingService.lockUserQuizAttempt(quizAttemptId)
+        lockingService.lockForLearnerProgress(userId)
         QuizDef quizDef = getQuizDef(quizId)
         boolean isSurvey = quizDef.type == QuizDefParent.QuizType.Survey
 
@@ -1176,6 +1175,8 @@ class QuizRunService {
             }
         }
         dependantQuizSkillIds.each { quizSkill ->
+            // The prerequisite award holds the learner lock through commit, so a
+            // removal in any linked project cannot revoke this pass mid-award.
             UserQuizAttempt passedQuizAttempt = findPassedUserQuizAttemptForSkillAndUser(quizSkill.skillRefId, userId)
             if (passedQuizAttempt) {
                 try {

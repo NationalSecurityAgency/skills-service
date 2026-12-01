@@ -169,6 +169,16 @@ class LockingService {
         return res
     }
 
+    // Cross-project awards and revocation take this before any project reporting lock.
+    // When an operation also locks a quiz attempt, the attempt lock comes first.
+    SkillsDBLock lockForLearnerProgress(String userId) {
+        String key = 'learnerProgress_' + userId.toLowerCase(Locale.ROOT)
+        long started = logLockRequest('lockForLearnerProgress', key)
+        SkillsDBLock lock = postgresQlNativeRepo.insertLockOrSelectExisting(key)
+        logLockResult('lockForLearnerProgress', key, started, lock)
+        return lock
+    }
+
     SkillsDBLock lockForSkillReporting(String userId, String projectId) {
         String key = "reportSkill_" + userId + projectId
         long started = logLockRequest('lockForSkillReporting', key)

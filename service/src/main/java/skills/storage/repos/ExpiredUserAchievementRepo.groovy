@@ -44,6 +44,17 @@ interface ExpiredUserAchievementRepo extends CrudRepository<ExpiredUserAchieveme
     ''', nativeQuery = true)
     void expireAchievementsForSkillAndUser(@Param("skillRefId") Integer skillRefId, @Param("userId") String userId)
 
+    @Query(value = '''select exists (
+        select 1 from user_performed_skill where skill_ref_id = :skillRefId and user_id = :userId
+            and (created >= :cutoff or updated >= :cutoff)
+        union all
+        select 1 from user_achievement where skill_ref_id = :skillRefId and user_id = :userId and created >= :cutoff
+        union all
+        select 1 from user_quiz_attempt attempt join quiz_to_skill_definition q on q.quiz_ref_id = attempt.quiz_definition_ref_id
+            where q.skill_ref_id = :skillRefId and attempt.user_id = :userId and attempt.status = 'PASSED' and attempt.completed >= :cutoff
+    )''', nativeQuery = true)
+    boolean hasCalendarCreditSince(@Param('skillRefId') Integer skillRefId, @Param('userId') String userId, @Param('cutoff') Date cutoff)
+
     @Query(value = '''
         SELECT user_id FROM user_achievement WHERE skill_ref_id = :skillRefId
         UNION
@@ -121,14 +132,6 @@ interface ExpiredUserAchievementRepo extends CrudRepository<ExpiredUserAchieveme
     ''')
     @Nullable
     List<ExpiredUserAchievement> findMostRecentExpirationForAllSkills(@Param("projectId") String projectId, @Param("userId") String userId, @Param("skills") List<String> skills)
-
-    @Query(value = '''
-        SELECT DISTINCT ups.userId
-        FROM UserPerformedSkill ups
-        WHERE ups.skillRefId = :skillRefId
-    ''')
-    List<String> findUserIdsWithSkillRefId(@Param("skillRefId") Integer skillRefId)
-
 
     @Modifying
     @Query('''update UserAchievement set expirationNotificationState = 'NONE' where skillRefId = :skillRefId and userId = :userId''')

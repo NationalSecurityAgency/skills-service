@@ -23,7 +23,10 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
 import skills.UIConfigProperties
 import skills.auth.UserInfo
 import skills.auth.UserInfoService
@@ -50,8 +53,6 @@ import skills.storage.model.auth.RoleName
 import skills.storage.repos.*
 import skills.utils.InputSanitizer
 
-import java.util.stream.Stream
-
 @Service
 @Slf4j
 class SkillApprovalService {
@@ -67,6 +68,12 @@ class SkillApprovalService {
 
     @Autowired
     SkillEventsService skillEventsService
+
+    @Autowired
+    LockingService lockingService
+
+    @Autowired
+    PlatformTransactionManager transactionManager
 
     @Autowired
     SkillDefRepo skillDefRepo
@@ -283,49 +290,44 @@ class SkillApprovalService {
     }
 
     void approve(String projectId, List<Integer> approvalRequestIds, String approvalMsg) {
-        List<SkillApproval> toApprove = skillApprovalRepo.findAllById(approvalRequestIds)
-        toApprove.each {
-            validateProjId(it, projectId)
-
-            Optional<SkillDef> optional = skillDefRepo.findById(it.skillRefId)
-            if (optional.isPresent()) {
-                SkillDef skillDef = optional.get()
-                // enter SkillEventResult for all copies
-                SkillEventResult res = skillEventsService.reportSkill(projectId, skillDef.skillId, it.userId, false, it.requestedOn,
-                        new SkillEventsService.SkillApprovalParams(disableChecks: true))
-
-                if (log.isDebugEnabled()) {
-                    log.debug("Approval for ${it} yielded:\n${res}")
-                }
-
-                it.message = approvalMsg
-                it.approverActionTakenOn = new Date()
-                it.approverUserId = userInfoService.currentUser.username
-                skillApprovalRepo.save(it)
-
-                // send email
-                sendApprovalNotifications(it, skillDef, true)
-            }
+        processApprovalRequests(projectId, approvalRequestIds) { SkillApproval approval, SkillDef skillDef ->
+            SkillEventResult res = skillEventsService.reportSkill(projectId, skillDef.skillId, approval.userId, false, approval.requestedOn,
+                    new SkillEventsService.SkillApprovalParams(disableChecks: true))
+            log.debug('Approval for [{}] yielded: {}', approval.id, res)
+            approval.message = approvalMsg
+            approval.approverActionTakenOn = new Date()
+            approval.approverUserId = userInfoService.currentUser.username
+            sendApprovalNotifications(approval, skillDef, true)
         }
     }
 
     void reject(String projectId, List<Integer> approvalRequestIds, String rejectionMsg) {
-        List<SkillApproval> toReject = skillApprovalRepo.findAllById(approvalRequestIds)
-        toReject.each {
-            validateProjId(it, projectId)
-
+        processApprovalRequests(projectId, approvalRequestIds) { SkillApproval approval, SkillDef skillDef ->
             Date now = new Date()
-            it.message = rejectionMsg
-            it.rejectedOn = now
-            it.approverActionTakenOn = now
-            it.approverUserId = userInfoService.currentUser.username
+            approval.message = rejectionMsg
+            approval.rejectedOn = now
+            approval.approverActionTakenOn = now
+            approval.approverUserId = userInfoService.currentUser.username
+            sendApprovalNotifications(approval, skillDef, false)
+        }
+    }
 
-            skillApprovalRepo.save(it)
-
-            // send email
-            Optional<SkillDef> optional = skillDefRepo.findById(it.skillRefId)
-            SkillDef skillDef = optional.get()
-            sendApprovalNotifications(it, skillDef, false)
+    private void processApprovalRequests(String projectId, List<Integer> ids, Closure action) {
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager)
+        transaction.propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
+        skillApprovalRepo.findAllById(ids).each { SkillApproval candidate ->
+            validateProjId(candidate, projectId)
+            transaction.executeWithoutResult {
+                // A conversion edit or removal may have won while this action was waiting.
+                if (skillDefRepo.readAndLockSelfReportingType(candidate.skillRefId) == SkillDef.SelfReportingType.Approval.name()) {
+                    lockingService.lockForLearnerProgress(candidate.userId)
+                    lockingService.lockForSkillReporting(candidate.userId, projectId)
+                    SkillApproval current = skillApprovalRepo.findById(candidate.id).orElse(null)
+                    if (current && !current.approverActionTakenOn) {
+                        action.call(current, skillDefRepo.findById(current.skillRefId).orElseThrow())
+                    }
+                }
+            }
         }
     }
 
@@ -354,25 +356,39 @@ class SkillApprovalService {
         ]
     }
 
+    Map<Integer, List<SkillApproval>> prepareApprovalConversions(List<Integer> skillRefIds) {
+        if (!skillRefIds) {
+            return [:]
+        }
+        // Block new approval requests before taking learner locks. For a batch, acquire
+        // all definition locks and all affected learner locks before reporting any credit.
+        skillRefIds.sort(false).each { Integer skillRefId -> skillDefRepo.lockForSelfReportingEdit(skillRefId) }
+        List<SkillApprovalRepo.PendingConversionApproval> pending = skillApprovalRepo.findPendingConversionApprovals(skillRefIds)
+        pending.collect { it.userId.toLowerCase(Locale.ROOT) }.unique().sort().each { String userId ->
+            lockingService.lockForLearnerProgress(userId)
+        }
+        // Remove User may have deleted a request before we acquired its learner lock.
+        return skillApprovalRepo.findAllById(pending*.id).groupBy { it.skillRefId }
+    }
+
     @Profile
-    void modifyApprovalsWhenSelfReportingTypeChanged(SkillDefParent existing, SkillDef.SelfReportingType incomingType) {
-        if (existing.selfReportingType == incomingType) {
-            return;
+    void modifyApprovalsWhenSelfReportingTypeChanged(SkillDefParent existing, SkillDef.SelfReportingType incomingType,
+                                                     List<SkillApproval> preparedApprovals = null) {
+        if (existing.selfReportingType != SkillDef.SelfReportingType.Approval || existing.selfReportingType == incomingType) {
+            return
         }
 
-        if (existing.selfReportingType == SkillDef.SelfReportingType.Approval && (!incomingType || incomingType == SkillDef.SelfReportingType.Quiz || incomingType == SkillDef.SelfReportingType.Video)) {
+        if (!incomingType || incomingType == SkillDef.SelfReportingType.Quiz || incomingType == SkillDef.SelfReportingType.Video) {
+            skillDefRepo.lockForSelfReportingEdit(existing.id)
             skillApprovalRepo.deleteByProjectIdAndSkillRefId(existing.projectId, existing.id)
-        } else if (existing.selfReportingType == SkillDef.SelfReportingType.Approval && incomingType == SkillDef.SelfReportingType.HonorSystem) {
-            skillApprovalRepo.findAllBySkillRefIdAndRejectedOnIsNull(existing.id).withCloseable { Stream<SkillApproval> existingApprovals ->
-                existingApprovals.forEach({ SkillApproval skillApproval ->
-                    SkillEventResult res = skillEventsService.reportSkill(existing.projectId, existing.skillId, skillApproval.userId, false,
-                            skillApproval.requestedOn, new SkillEventsService.SkillApprovalParams(disableChecks: true))
-                    if (log.isDebugEnabled()) {
-                        log.debug("Approval for ${skillApproval} yielded:\n${res}")
-                    }
-                })
+        } else if (incomingType == SkillDef.SelfReportingType.HonorSystem) {
+            List<SkillApproval> approvals = preparedApprovals == null ?
+                    (prepareApprovalConversions([existing.id])[existing.id] ?: []) : preparedApprovals
+            approvals.sort { it.requestedOn }.each { SkillApproval approval ->
+                skillEventsService.reportSkill(existing.projectId, existing.skillId, approval.userId, false, approval.requestedOn,
+                        new SkillEventsService.SkillApprovalParams(disableChecks: true))
             }
-            skillApprovalRepo.deleteByProjectIdAndSkillRefId(existing.projectId, existing.id)
+            skillApprovalRepo.deleteConversionApprovals(existing.id)
         }
     }
 

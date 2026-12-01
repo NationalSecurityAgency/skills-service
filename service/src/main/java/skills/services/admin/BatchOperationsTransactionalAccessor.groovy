@@ -558,7 +558,7 @@ class BatchOperationsTransactionalAccessor {
     }
 
     @Profile
-    private void removeGroupAchievementsForSkillsForASpecificUser(List<Integer> skillRefIds, String userId) {
+    void removeGroupAchievementsForSkillsForASpecificUser(List<Integer> skillRefIds, String userId) {
         List<SkillDef> groups = skillRefIds.collect {
             ruleSetDefGraphService.getMyGroupParent(it)
         }.findAll { it != null }.unique { it.id }

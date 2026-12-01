@@ -28,8 +28,6 @@ import skills.storage.model.SkillDef
 import skills.storage.model.SkillRelDef
 import skills.storage.model.SkillRequestApprovalStats
 
-import java.util.stream.Stream
-
 @CompileStatic
 interface SkillApprovalRepo extends CrudRepository<SkillApproval, Integer> {
 
@@ -269,7 +267,18 @@ where request.id in :approvalRequestIds
     Long deleteByProjectIdAndSkillRefId(String projectId, Integer skillRefId)
     void deleteAllByProjectIdAndUserId(String projectId, String userId)
 
-    Stream<SkillApproval> findAllBySkillRefIdAndRejectedOnIsNull(Integer skillRefId)
+    interface PendingConversionApproval {
+        Integer getId()
+        String getUserId()
+    }
+
+    @Query('''select s.id as id, s.userId as userId from SkillApproval s
+              where s.skillRefId in ?1 and s.approverActionTakenOn is null and s.rejectedOn is null''')
+    List<PendingConversionApproval> findPendingConversionApprovals(List<Integer> skillRefIds)
+
+    @Modifying
+    @Query('delete from SkillApproval s where s.skillRefId = ?1')
+    void deleteConversionApprovals(Integer skillRefId)
 
     @Nullable
     @Query('''select s 

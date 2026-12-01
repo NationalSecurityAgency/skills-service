@@ -243,12 +243,21 @@ class SkillEventsTransactionalService {
          * Check if skill needs to be applied, if so then we'll need to db-lock to enforce cross-service lock;
          * once transaction is locked must redo all of the checks
          */
+        boolean requiresApproval = !approvalParams.disableChecks && !approvalParams.doNotRequireApproval &&
+                skillDefinition.getSelfReportingType() == SkillDef.SelfReportingType.Approval
+        SkillDefMin approvalSkill = null
+        if (requiresApproval) {
+            // Match the edit's definition-before-learner lock order and use the original
+            // skill for imported approvals so copies do not create duplicate requests.
+            approvalSkill = skillDefinition.copiedFrom ? skillDefRepo.findSkillDefMinById(skillDefinition.copiedFrom) : skillDefinition
+            if (skillDefRepo.readAndLockSelfReportingType(approvalSkill.id) != SkillDef.SelfReportingType.Approval.name()) {
+                throw new SkillException('The skill self-reporting type changed. Please report the skill again.',
+                        projectId, skillId, ErrorCode.BadParam)
+            }
+        }
         lockTransaction(userId, projectId)
 
-        final boolean isApprovalRequest = approvalParams && !approvalParams.disableChecks &&
-                skillDefinition.getSelfReportingType() == SkillDef.SelfReportingType.Approval
-
-        if (!isApprovalRequest || approvalParams?.doNotRequireApproval) {
+        if (!requiresApproval) {
             // record event should happen AFTER the lock OR if it does not need the lock;
             // otherwise there is a chance of a deadlock (although unlikely); this can happen because record event
             // mutates the row - so that row is locked in addition to the explicit lock
@@ -262,19 +271,11 @@ class SkillEventsTransactionalService {
             return res
         }
 
-        if (isApprovalRequest) {
-            // if this skill was imported from the catalog, request approval using the original OG
-            // skill id to prevent duplicated approval requests for what is effectively the same skill
-            if (skillDefinition.copiedFrom) {
-                skillDefinition = skillDefRepo.findSkillDefMinById(skillDefinition.copiedFrom)
-            }
-
-            if (!approvalParams?.doNotRequireApproval) {
-                checkRes = selfReportingService.requestApproval(userId, skillDefinition, skillDate.date, approvalParams?.approvalRequestedMsg)
-                res.skillApplied = checkRes.skillApplied
-                res.explanation = checkRes.explanation
-                return res
-            }
+        if (requiresApproval) {
+            checkRes = selfReportingService.requestApproval(userId, approvalSkill, skillDate.date, approvalParams.approvalRequestedMsg)
+            res.skillApplied = checkRes.skillApplied
+            res.explanation = checkRes.explanation
+            return res
         }
 
         if (isMotivationalSkill && hasReachedMaxPoints(numExistingSkills, skillDefinition)) {
@@ -354,6 +355,7 @@ class SkillEventsTransactionalService {
     @Profile
     private void lockTransaction(String userId, String projectId) {
         log.debug("locking user-project [{}-{}]", userId, projectId)
+        lockingService.lockForLearnerProgress(userId)
         lockingService.lockForSkillReporting(userId, projectId)
     }
 
