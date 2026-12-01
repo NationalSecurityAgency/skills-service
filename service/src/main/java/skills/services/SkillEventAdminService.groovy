@@ -190,10 +190,15 @@ class SkillEventAdminService {
     @Profile
     private Map<String, SkillEventResult> bulkReportSkillsInternal(String projectId, String skillId, List<Map.Entry<String, String>> users, Date incomingSkillDate, List<String> userIdsErrored) {
         Map<String, SkillEventResult> results = [:]
+        Set<String> processedUsers = new HashSet<>()
         for (Map.Entry<String, String> user : users) {
             String userId = user.value
             if (!userId) {
                 userIdsErrored.add(user.key)
+                continue
+            }
+            // Multiple request IDs can resolve to the same learner. Keep the first for any retry.
+            if (!processedUsers.add(userId)) {
                 continue
             }
             // A prerequisite award can deadlock with a shared quiz. Each learner has a separate
@@ -205,10 +210,7 @@ class SkillEventAdminService {
                 results.put(userId, result)
             } catch (RuntimeException failure) {
                 // Preserve request-wide validation errors when no learner outcome has committed.
-                if (!results && failure instanceof SkillException && projectId.equalsIgnoreCase(failure.projectId) &&
-                        (!failure.skillId || skillId.equalsIgnoreCase(failure.skillId)) &&
-                        (failure.errorCode in [ErrorCode.InsufficientProjectPoints, ErrorCode.InsufficientSubjectPoints,
-                                               ErrorCode.SkillNotFound, ErrorCode.ReadOnlySkill, ErrorCode.SkillEventForQuizSkillIsNotAllowed])) {
+                if (!results && failure instanceof SkillException && isBulkRequestValidationError(failure, projectId, skillId)) {
                     throw failure
                 }
                 log.warn('Failed bulk skill report for user [{}], project [{}], skill [{}]', userId, projectId, skillId, failure)
@@ -216,6 +218,21 @@ class SkillEventAdminService {
             }
         }
         return results
+    }
+
+    private static boolean isBulkRequestValidationError(SkillException failure, String projectId, String skillId) {
+        // Only a direct report can hit this check; quiz awards triggered by a prerequisite bypass it.
+        if (failure.errorCode == ErrorCode.SkillEventForQuizSkillIsNotAllowed) {
+            return true
+        }
+        if (!projectId.equalsIgnoreCase(failure.projectId)) {
+            return false
+        }
+        // Subject validation puts the subject ID in the exception's skillId field.
+        if (failure.errorCode in [ErrorCode.InsufficientProjectPoints, ErrorCode.InsufficientSubjectPoints]) {
+            return true
+        }
+        return skillId.equalsIgnoreCase(failure.skillId) && failure.errorCode in [ErrorCode.SkillNotFound, ErrorCode.ReadOnlySkill]
     }
 
     @Profile

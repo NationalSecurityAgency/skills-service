@@ -17,6 +17,7 @@ package skills.intTests.reportSkills
 
 import groovy.util.logging.Slf4j
 import skills.intTests.utils.DefaultIntSpec
+import skills.intTests.utils.QuizDefFactory
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsFactory
 import skills.intTests.utils.SkillsService
@@ -75,7 +76,7 @@ class BulkReportSkillsSpecs extends DefaultIntSpec {
             for each row execute function bulk_award_test_failure()''')
 
         when:
-        Map result = skillsService.bulkAddSkill(skill, users, reportDate).body
+        Map result = skillsService.bulkAddSkill(skill, users + users[1], reportDate).body
 
         then:
         result.userIdsAppliedCount == 2
@@ -97,6 +98,58 @@ class BulkReportSkillsSpecs extends DefaultIntSpec {
         cleanup:
         jdbcTemplate.execute('drop trigger if exists bulk_award_test_failure on user_performed_skill')
         jdbcTemplate.execute('drop function if exists bulk_award_test_failure()')
+    }
+
+    def "bulk reporting awards a repeated learner only once on a multi-occurrence skill"() {
+        Map skill = SkillsFactory.createSkill(1, 1, 1, 0, 3, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(SkillsFactory.createProject(), SkillsFactory.createSubject(), [skill])
+        String userId = getRandomUsers(1)[0]
+        SkillsService learner = createService(userId)
+
+        when:
+        Map result = skillsService.bulkAddSkill(skill, [userId, userId], new Date()).body
+
+        then:
+        result.userIdsAppliedCount == 1
+        result.userIdsNotAppliedCount == 0
+        result.userIdsErrored == []
+        learner.getSkillsSummaryForCurrentUser(skill.projectId).points == 100
+    }
+
+    def "bulk reporting a quiz skill returns a structured validation error"() {
+        Map quiz = QuizDefFactory.createQuiz(1)
+        skillsService.createQuizDef(quiz)
+        Map skill = SkillsFactory.createSkill(1, 1, 1, 0, 1, 0, 100) + [selfReportingType: 'Quiz', quizId: quiz.quizId]
+        skillsService.createProjectAndSubjectAndSkills(SkillsFactory.createProject(), SkillsFactory.createSubject(), [skill])
+        List<String> users = getRandomUsers(2)
+
+        when:
+        skillsService.bulkAddSkill(skill, users, new Date())
+
+        then:
+        SkillsClientException exception = thrown(SkillsClientException)
+        exception.message.contains('errorCode:SkillEventForQuizSkillIsNotAllowed')
+        exception.message.contains('success:false')
+    }
+
+    def "bulk reporting with insufficient subject points returns the subject validation error"() {
+        Map project = SkillsFactory.createProject(1)
+        Map firstSubject = SkillsFactory.createSubject(1, 1)
+        Map secondSubject = SkillsFactory.createSubject(1, 2)
+        Map skill = SkillsFactory.createSkill(1, 2, 26, 0, 1, 0, 10)
+        skillsService.createProjectAndSubjectAndSkills(project, firstSubject, SkillsFactory.createSkills(25, 1, 1))
+        skillsService.createSubject(secondSubject)
+        skillsService.createSkill(skill)
+        List<String> users = getRandomUsers(2)
+
+        when:
+        skillsService.bulkAddSkill(skill, users, new Date())
+
+        then:
+        SkillsClientException exception = thrown(SkillsClientException)
+        exception.message.contains('errorCode:InsufficientSubjectPoints')
+        exception.message.contains("skillId:${secondSubject.subjectId}")
+        exception.message.contains('success:false')
     }
 
     @Requires({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
