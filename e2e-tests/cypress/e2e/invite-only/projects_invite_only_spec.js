@@ -194,6 +194,40 @@ describe('Projects Invite-Only Tests', () => {
     });
 
     if (!Cypress.expose('oauthMode')) {
+        it('keeps the latest revoke-access filter results when responses arrive out of order', () => {
+            cy.createInviteOnly();
+            const tableSelector = '[data-cy="privateProjectUsersTable"]';
+            const filterSelector = '[data-cy="privateProjectUsers-userIdFilter"]';
+            let releasePreviousFilter;
+            let previousFilterRequested = false;
+            const previousFilterGate = new Cypress.Promise((resolve) => {
+                releasePreviousFilter = resolve;
+            });
+            cy.intercept('GET', '/admin/projects/TestInviteOnlyProject1/userRoles/ROLE_PRIVATE_PROJECT_USER*', (req) => {
+                if (req.query.query === 'user') {
+                    previousFilterRequested = true;
+                    req.alias = 'previousFilter';
+                    req.continue(() => previousFilterGate);
+                }
+            });
+
+            cy.visit('/administrator/projects/TestInviteOnlyProject1/access');
+            cy.get(`${tableSelector} [data-cy="skillsBTableTotalRows"]`).should('have.text', '9');
+            cy.get(filterSelector).type('user2');
+            cy.wrap(null).should(() => {
+                expect(previousFilterRequested).to.equal(true);
+            });
+            const expectedUsers = [
+                [{ colIndex: 0, value: 'user2@skills.org' }],
+                [{ colIndex: 0, value: 'user22@skills.org' }],
+            ];
+            cy.validateTable(tableSelector, expectedUsers);
+            cy.then(() => releasePreviousFilter());
+            cy.wait('@previousFilter');
+            cy.get(filterSelector).should('have.value', 'user2');
+            cy.validateTable(tableSelector, expectedUsers);
+        });
+
         it('revoke access should support paging when users exceed minimum page size', () => {
             cy.createInviteOnly();
             cy.intercept('GET', '/admin/projects/TestInviteOnlyProject1/settings')

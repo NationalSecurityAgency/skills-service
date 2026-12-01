@@ -232,6 +232,59 @@ describe('Achievement Celebration Messages Tests', () => {
         cy.get('[data-cy="skillsDisplayHome"] [data-cy="levelAchievementCelebrationMsg"]').should('not.exist')
     })
 
+    it('can close subject kudos and navigate while point history is still loading', () => {
+        cy.createProject(1)
+        cy.createSubject(1)
+        cy.createSkill(1, 1, 1)
+        cy.createSkill(1, 1, 2)
+        cy.createSkill(1, 1, 3)
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now')
+
+        let releaseSubjectHistory;
+        let subjectHistoryRequested = false;
+        const subjectHistoryGate = new Cypress.Promise((resolve) => {
+            releaseSubjectHistory = resolve;
+        });
+        cy.intercept('GET', '**/api/projects/proj1/subjects/subj1/pointHistory*', (req) => {
+            subjectHistoryRequested = true;
+            req.continue(() => subjectHistoryGate);
+        }).as('subjectHistory');
+
+        let releaseProjectHistory;
+        let projectHistoryRequested = false;
+        const projectHistoryGate = new Cypress.Promise((resolve) => {
+            releaseProjectHistory = resolve;
+        });
+        cy.intercept('GET', '**/api/projects/proj1/pointHistory*', (req) => {
+            projectHistoryRequested = true;
+            req.continue(() => projectHistoryGate);
+        });
+
+        cy.visit('/progress-and-rankings/projects/proj1/subjects/subj1')
+        cy.get('[data-cy="levelAchievementCelebrationMsg"]').should('contain', 'Subject Level 1')
+        cy.wrap(null).should(() => {
+            expect(subjectHistoryRequested).to.equal(true);
+        });
+        cy.get('[data-cy="closeCelebrationMsgBtn"]').click()
+        cy.get('[data-cy="levelAchievementCelebrationMsg"]').should('not.exist')
+        cy.get('[data-cy="breadcrumbItemValue"]').contains('proj1').click()
+        cy.get('[data-cy="subjectTile-subj1"]').should('be.visible')
+        cy.wrap(null).should(() => {
+            expect(projectHistoryRequested).to.equal(true);
+        }).then(() => {
+            releaseSubjectHistory();
+        });
+        cy.wait('@subjectHistory');
+        cy.get('[data-cy="pointHistoryChartNoData"]').should('have.attr', 'aria-busy', 'true').then(() => {
+            releaseProjectHistory();
+        });
+        cy.get('[data-cy="pointHistoryChartWithData"]').should('have.attr', 'aria-busy', 'false')
+        cy.get('[data-cy="subjectTile-subj1"] [data-cy="subjectTileBtn"]').click()
+        cy.get('[data-cy="overallLevelDesc"]').should('have.text', 'Level 1 out of 5')
+        cy.get('[data-cy="levelAchievementCelebrationMsg"]').should('not.exist')
+        cy.get('[data-cy="pointHistoryChartWithData"]').should('have.attr', 'aria-busy', 'false')
+    })
+
     it('honor skill will achieve a level and show celebration msg', () => {
         cy.createProject(1)
         cy.createSubject(1)
@@ -253,8 +306,5 @@ describe('Achievement Celebration Messages Tests', () => {
     })
 
 })
-
-
-
 
 

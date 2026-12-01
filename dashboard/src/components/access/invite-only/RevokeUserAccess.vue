@@ -58,9 +58,11 @@ const possiblePageSizes = [5, 10, 15, 20]
 const sortInfo = ref({ sortOrder: -1, sortBy: 'userId' })
 const totalRows = ref(0)
 const currentPage = ref(1)
+let usersRequestId = 0
 
 
 const loadData = () => {
+  const requestId = ++usersRequestId
   tableIsBusy.value = true
   const pageParams = {
     query: tableFilters.value.userId.value || '',
@@ -71,9 +73,15 @@ const loadData = () => {
   }
 
   return AccessService.getUserRolesForProject(route.params.projectId, 'ROLE_PRIVATE_PROJECT_USER', pageParams).then((res) => {
+    if (requestId !== usersRequestId) {
+      return
+    }
     data.value = res.data
     totalRows.value = res.totalCount
-    tableIsBusy.value = false
+  }).finally(() => {
+    if (requestId === usersRequestId) {
+      tableIsBusy.value = false
+    }
   })
 }
 
@@ -114,9 +122,10 @@ const revokeAccess = (userId, userIdForDisplay) => {
     accept: (val) => {
       tableIsBusy.value = true;
       AccessService.deleteUserRole(route.params.projectId, userId, 'ROLE_PRIVATE_PROJECT_USER').then(() => {
-        loadData();
-        nextTick(() => {
-          announcer.polite(`Revoked project access for user ${userIdForDisplay}`);
+        return loadData().then(() => {
+          nextTick(() => {
+            announcer.polite(`Revoked project access for user ${userIdForDisplay}`);
+          });
         });
       }).finally(() => {
         tableIsBusy.value = false;
@@ -168,7 +177,7 @@ const tableFilters = ref({
           <div v-if="hasData">
             <SkillsDataTable
               v-if="hasData"
-              :is-busy="tableIsBusy"
+              :loading="tableIsBusy"
               tableStoredStateId="revokeInvitesTable"
               :value="data"
               data-cy="privateProjectUsersTable"
