@@ -737,6 +737,8 @@ class SkillsAdminService {
     }
 
     List<SkillDef> lockSkillsForDeletion(Closure<List<SkillDef>> findRoots) {
+        // Compaction locks activity buckets and their referenced skill rows while writing weekly events.
+        lockingService.lockEventCompaction()
         // Groups can contain each other's catalog copies. Gather the entire cascade before locking any skill.
         Set<Integer> skillRefIds = collectDeletionSkillRefs(findRoots.call())
         skillRefIds.each { Integer skillRefId ->
