@@ -287,4 +287,24 @@ class DashboardUserActions_ProjectsEndpointSpec extends DefaultIntSpec {
         0     | 1    | "Limit must be greater than 0, provided=[0]"
     }
 
+    def "project user actions reject unsupported filter value - #filterName: #filterValue"() {
+        def p1 = createProject(1)
+        skillsService.createProject(p1)
+
+        when:
+        skillsService.wsHelper.adminGet("/projects/${p1.projectId}/dashboardActions?limit=10&page=1&orderBy=created&ascending=true&${filterName}=${filterValue}".toString())
+
+        then:
+        SkillsClientException e = thrown(SkillsClientException)
+        e.httpStatus == HttpStatus.BAD_REQUEST
+        e.resBody.contains('"errorCode":"BadParam"')
+        e.resBody.contains(expectedMessage)
+
+        where:
+        filterName     | filterValue | expectedMessage
+        "itemFilter"   | "NotAnItem" | "Unsupported itemFilter value, provided=[NotAnItem]"
+        "itemFilter"   | "project"   | "Unsupported itemFilter value, provided=[project]"
+        "actionFilter" | "NotAnAct"  | "Unsupported actionFilter value, provided=[NotAnAct]"
+        "actionFilter" | "create"    | "Unsupported actionFilter value, provided=[create]"
+    }
 }
