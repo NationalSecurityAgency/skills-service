@@ -64,11 +64,6 @@ interface UserRoleRepo extends CrudRepository<UserRole, Integer> {
     @Query('''SELECT DISTINCT 'true' from UserRole ur where ur.userId = ?1 and ur.roleName = 'ROLE_PROJECT_ADMIN' and ur.projectId = ?2''')
     Boolean isUserProjectAdmin(String userId, String projectId)
 
-    @Query('''select case when count(ur) > 0 then true else false end from UserRole ur
-              where ur.userId = ?1 and (ur.roleName = 'ROLE_SUPER_DUPER_USER' or
-                  (ur.projectId = ?2 and ur.roleName in ('ROLE_PROJECT_ADMIN', 'ROLE_PROJECT_APPROVER')))''')
-    boolean canViewProjectInQuizContext(String userId, String projectId)
-
     @Nullable
     @Query('''SELECT DISTINCT 'true' from UserRole ur where ur.userId = ?1 and ur.roleName = 'ROLE_QUIZ_ADMIN' and ur.quizId = ?2''')
     Boolean isUserQuizAdmin(String userId, String projectId)

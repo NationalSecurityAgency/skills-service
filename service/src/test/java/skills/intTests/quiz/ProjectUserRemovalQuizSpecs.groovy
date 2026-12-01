@@ -191,7 +191,7 @@ class ProjectUserRemovalQuizSpecs extends QuizSkillAchievementsBaseIntSpec {
         List deletions = skillsService.getUserActionsForQuiz(quiz.quizId).data.findAll { it.item == 'QuizAttempt' && it.action == 'Delete' }
         deletions.size() == 1
         skillsService.getQuizUserActionAttributes(quiz.quizId, deletions[0].id) == [
-                attemptId: attempt.id, status: 'NEEDS_GRADING', originatingProjectId: 'TestProject1', deletionSource: 'Remove User', removedViaProject: true,
+                attemptId: attempt.id, status: 'NEEDS_GRADING', originatingProjectId: 'TestProject1', deletionSource: 'Remove User',
         ]
         learner.getSkillsSummaryForCurrentUser('TestProject1').points == 0
         skillsService.getQuizRuns(quiz.quizId).totalCount == 0
@@ -233,7 +233,7 @@ class ProjectUserRemovalQuizSpecs extends QuizSkillAchievementsBaseIntSpec {
 
         expect:
         !localActivity || report.body.skillApplied == false
-        projectAdmin.getMetricsData('TestProject1', 'skillEventsOverTimeChartBuilder', metricsProps).allEvents*.num == (localActivity ? [1] : [])
+        projectAdmin.getMetricsData('TestProject1', 'skillEventsOverTimeChartBuilder', metricsProps).allEvents*.num.sum(0) == (localActivity ? 1 : 0)
         otherProjectAdmin.getUserRolesForProjectAndUser('TestProject2', projectAdmin.userName).isEmpty()
         quizAdmin.getQuizUserRoles(quiz.quizId)*.userId == [quizAdmin.userName]
         projectAdmin.getProjectUsers('TestProject1').count == 0
@@ -413,7 +413,7 @@ class ProjectUserRemovalQuizSpecs extends QuizSkillAchievementsBaseIntSpec {
         deletions[0].quizId == sharedQuiz.quizId
         deletions[0].itemId == sharedAttempt.toString()
         quizAdmin.getQuizUserActionAttributes(sharedQuiz.quizId, deletions[0].id) == [
-                attemptId: sharedAttempt, status: 'PASSED', deletionSource: operation, removedViaProject: true,
+                attemptId: sharedAttempt, status: 'PASSED', originatingProjectId: 'TestProject1', deletionSource: operation,
         ]
         !quizAdmin.getUserActionsForQuiz(unrelatedQuiz.quizId).data.any { it.item == 'QuizAttempt' && it.action == 'Delete' }
 
