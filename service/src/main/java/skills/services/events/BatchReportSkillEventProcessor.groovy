@@ -60,7 +60,7 @@ class BatchReportSkillEventProcessor {
                                                             Map<String, List<UserInfo>> userInfoCache,
                                                             Map<String, String> userIdForDisplayCache) {
         String userIdToProcess = getUserName(userId, userSuggestOption, userInfoCache);
-        SkillEventsService.SkillApprovalParams skillApprovalParams = SkillEventsService.getDefaultSkillApprovalParams();
+        SkillEventsService.SkillApprovalParams skillApprovalParams = new SkillEventsService.SkillApprovalParams();
         skillApprovalParams.setForAnotherUser(true);
         skillApprovalParams.setDoNotRequireApproval(true)
         SkillEventResult res = skillsManagementFacade.reportSkill(projectId, skillId, userIdToProcess, true, incomingDate, skillApprovalParams);

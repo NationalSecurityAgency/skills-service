@@ -67,13 +67,9 @@ class SkillEventsService {
             this.doNotRequireApproval = doNotRequireApproval
         }
     }
-    static SkillApprovalParams getDefaultSkillApprovalParams() {
-        // Report handlers customize these flags for each request.
-        return new SkillApprovalParams()
-    }
 
     @Profile
-    SkillEventResult reportSkill(String projectId, String skillId, String userId, Boolean notifyIfNotApplied, Date incomingSkillDate, SkillApprovalParams skillApprovalParams = getDefaultSkillApprovalParams()) {
+    SkillEventResult reportSkill(String projectId, String skillId, String userId, Boolean notifyIfNotApplied, Date incomingSkillDate, SkillApprovalParams skillApprovalParams = new SkillApprovalParams()) {
         SkillEventResult result = skillEventsTransactionalService.reportSkillInternal(projectId, skillId, userId, incomingSkillDate, skillApprovalParams)
         boolean publishUpdate = notifyIfNotApplied || result.skillApplied
         if (TransactionSynchronizationManager.isActualTransactionActive()) {

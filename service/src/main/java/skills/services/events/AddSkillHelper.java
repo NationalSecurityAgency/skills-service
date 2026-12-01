@@ -93,7 +93,7 @@ public class AddSkillHelper {
                 @Override
                 public SkillEventResult call() {
                     SkillEventsService.SkillApprovalParams skillApprovalParams = (skillEventRequest !=null && skillEventRequest.getApprovalRequestedMsg() != null) ?
-                            new SkillEventsService.SkillApprovalParams(skillEventRequest.getApprovalRequestedMsg()) : SkillEventsService.getDefaultSkillApprovalParams();
+                            new SkillEventsService.SkillApprovalParams(skillEventRequest.getApprovalRequestedMsg()) : new SkillEventsService.SkillApprovalParams();
                     skillApprovalParams.setForAnotherUser(forAnotherUser);
                     skillApprovalParams.setDoNotRequireApproval(skillEventRequest != null && skillEventRequest.getDoNotRequireApproval() != null ? skillEventRequest.getDoNotRequireApproval() : false);
                     return skillsManagementFacade.reportSkill(projectId, skillId, userId, notifyIfSkillNotApplied, dataParam, skillApprovalParams);

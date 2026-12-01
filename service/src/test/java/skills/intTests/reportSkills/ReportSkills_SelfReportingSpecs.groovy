@@ -1054,6 +1054,49 @@ Always yours, <br/> -SkillTree Bot
         userSkillInfo.points == skills[0].pointIncrement
     }
 
+    def "bulk reporting still requires approval after an admin award via #awardMethod"() {
+        Map project = SkillsFactory.createProject()
+        Map subject = SkillsFactory.createSubject()
+        List<Map> skills = SkillsFactory.createSkills(2, 1, 1, 100)
+        skills.each { Map skill -> skill.selfReportingType = SkillDef.SelfReportingType.Approval }
+        skillsService.createProjectAndSubjectAndSkills(project, subject, skills)
+
+        String userId = getRandomUsers(1)[0]
+        SkillsService learner = createService(userId)
+        Map bypassedSkill = skills[0]
+        Map approvalRequiredSkill = skills[1]
+        Date reportDate = new Date()
+
+        when:
+        if (awardMethod == 'batch report') {
+            skillsService.addBatchSkillsForBatchUsers(project.projectId, [
+                    userIds: [userId], skillIds: [bypassedSkill.skillId], timestamp: reportDate.time,
+            ])
+        } else {
+            skillsService.addSkill(bypassedSkill, userId, reportDate, null, true)
+        }
+
+        then:
+        learner.getSingleSkillSummaryForCurrentUser(project.projectId, bypassedSkill.skillId).points == bypassedSkill.pointIncrement
+
+        when:
+        skillsService.bulkAddSkill(approvalRequiredSkill, [userId], reportDate)
+        Map approvals = skillsService.getApprovals(project.projectId, 5, 1, 'requestedOn', false)
+
+        then:
+        approvals.data*.skillId == [approvalRequiredSkill.skillId]
+        learner.getSingleSkillSummaryForCurrentUser(project.projectId, approvalRequiredSkill.skillId).points == 0
+
+        when:
+        skillsService.approve(project.projectId, approvals.data*.id)
+
+        then:
+        learner.getSingleSkillSummaryForCurrentUser(project.projectId, approvalRequiredSkill.skillId).points == approvalRequiredSkill.pointIncrement
+
+        where:
+        awardMethod << ['single report', 'batch report']
+    }
+
     def "project admin cannot skip approval for other projects"() {
         def proj = SkillsFactory.createProject()
         def subj = SkillsFactory.createSubject()
