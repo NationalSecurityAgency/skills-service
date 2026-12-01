@@ -497,6 +497,50 @@ class CatalogParticipantRaceFailuresIT extends CatalogIntSpec {
         learner.getSkillsSummaryForCurrentUser(skill.projectId).points == 0
     }
 
+    def "an activity-only bulk report for a #target returns SkillNotFound when deletion wins"() {
+        Map subject = createSubject(1, 1)
+        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        if (catalogImport) {
+            skill.selfReportingType = SkillDef.SelfReportingType.Approval
+        }
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), subject, [skill])
+        String userId = users[0]
+        assert skillsService.addSkill(skill, userId, historicalDate - 1, null, catalogImport ? true : null).body.skillApplied
+        Map requestedSkill = skill
+        if (catalogImport) {
+            Map destination = createProject(2)
+            Map destinationSubject = createSubject(2, 1)
+            skillsService.createProject(destination)
+            skillsService.createSubject(destinationSubject)
+            skillsService.exportSkillToCatalog(skill.projectId, skill.skillId)
+            skillsService.importSkillFromCatalogAndFinalize(destination.projectId, destinationSubject.subjectId, skill.projectId, skill.skillId)
+            requestedSkill = skill + [projectId: destination.projectId]
+        }
+        SkillsService deletingAdmin = createService(skillsService.userName)
+        Gate beforeActivity = gate()
+        intercept('UserEventService.recordEvent', [skill.projectId]) { BoundaryInvocation invocation ->
+            beforeActivity.pause()
+            invocation.callRealMethod()
+        }
+
+        when:
+        Future<Map> reporting = submit { requestOutcome { skillsService.bulkAddSkill(requestedSkill, [userId], historicalDate) } }
+        beforeActivity.awaitArrival()
+        deletingAdmin.deleteSkill(skill)
+        beforeActivity.open()
+        Map reported = reporting.get(25, TimeUnit.SECONDS)
+
+        then:
+        !reported.success
+        reported.error.contains('SkillNotFound')
+        !skillsService.getSkillsForSubject(skill.projectId, subject.subjectId)
+
+        where:
+        target           | catalogImport
+        'native skill'   | false
+        'catalog import' | true
+    }
+
     def "a report inserts credit before updating an existing activity bucket"() {
         Map skill = createSkill(1, 1, 1, 0, 2, 0, 100)
         skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [skill])
@@ -2183,6 +2227,7 @@ class CatalogParticipantRaceFailuresIT extends CatalogIntSpec {
                 execution(* skills.storage.repos.UserPointsRepo.findCatalogCreditDiscrepancies(..)) ||
                 execution(* skills.storage.repos.SkillDefRepo.existsSourceCreditForEnabledCatalogImports(..)) ||
                 execution(* skills.storage.repos.SkillDefRepo.lockSkillDefinitionsForDeletion(..)) ||
+                execution(* skills.services.UserEventService.recordEvent(..)) ||
                 execution(* skills.services.events.pointsAndAchievements.PointsAndAchievementsHandler.updatePointsAndAchievements(..)) ||
                 execution(* skills.storage.repos.QuizToSkillDefRepo.getSkillsForQuiz(..)) ||
                 execution(* skills.services.settings.SettingsService.saveSetting(..)) ||

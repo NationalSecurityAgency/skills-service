@@ -188,7 +188,7 @@ class SkillEventsTransactionalService {
 
     @Profile
     @Transactional
-    SkillEventResult reportSkillInternal(String projectId, String skillId, String userId, Date incomingSkillDateParam, SkillApprovalParams approvalParams = SkillEventsService.defaultSkillApprovalParams) {
+    SkillEventResult reportSkillInternal(String projectId, String skillId, String userId, Date incomingSkillDateParam, SkillApprovalParams approvalParams = SkillEventsService.getDefaultSkillApprovalParams()) {
         assert projectId
         assert skillId
 
@@ -203,6 +203,8 @@ class SkillEventsTransactionalService {
         SkillDate skillDate = new SkillDate(date: incomingSkillDateParam ?: new Date(), isProvided: incomingSkillDateParam != null)
 
         SkillDefMin skillDefinition = getSkillDef(userId, projectId, skillId)
+        // Imported reports write against the source, but missing-skill errors identify the request.
+        SkillDefMin requestedSkill = skillDefinition
         if (skillDefinition.enabled != null && !Boolean.valueOf(skillDefinition.enabled)) {
             throw new SkillException("Cannot report skill events for a skill that is disabled.", projectId, skillId, ErrorCode.ReadOnlySkill)
         }
@@ -234,7 +236,7 @@ class SkillEventsTransactionalService {
             // record event should happen AFTER the lock OR if it does not need the lock;
             // otherwise there is a chance of a deadlock (although unlikely); this can happen because record event
             // mutates the row - so that row is locked in addition to the explicit lock
-            recordEvent(skillDefinition, userId, skillDate)
+            recordEvent(skillDefinition, requestedSkill, userId, skillDate)
 
             res.skillApplied = checkRes.skillApplied
             res.explanation = checkRes.explanation
@@ -263,7 +265,7 @@ class SkillEventsTransactionalService {
         checkRes = checkIfSkillApplied(userId, numExistingSkills, skillDate.date, skillDefinition, isMotivationalSkill)
         if (!checkRes.skillApplied) {
             if (!requiresApproval) {
-                recordEvent(skillDefinition, userId, skillDate)
+                recordEvent(skillDefinition, requestedSkill, userId, skillDate)
             }
             res.skillApplied = checkRes.skillApplied
             res.explanation = checkRes.explanation
@@ -277,18 +279,18 @@ class SkillEventsTransactionalService {
             return res
         }
 
-        applySkill(skillDefinition, skillId, userId, skillDate, numExistingSkills, isMotivationalSkill, res)
-        recordEvent(skillDefinition, userId, skillDate)
+        applySkill(skillDefinition, requestedSkill, skillId, userId, skillDate, numExistingSkills, isMotivationalSkill, res)
+        recordEvent(skillDefinition, requestedSkill, userId, skillDate)
         return res
     }
 
-    private void applySkill(SkillDefMin skillDefinition, String skillId, String userId, SkillDate skillDate,
+    private void applySkill(SkillDefMin skillDefinition, SkillDefMin requestedSkill, String skillId, String userId, SkillDate skillDate,
                             long numExistingSkills, boolean isMotivationalSkill, SkillEventResult res) {
         if (isMotivationalSkill && hasReachedMaxPoints(numExistingSkills, skillDefinition)) {
             // Take the definition lock as part of reading the credit: renewal's update has no FK check.
             UserPerformedSkill userPerformedSkill = performedSkillRepository.findOldestCreditForRenewal(skillDefinition.id, userId)
             if (userPerformedSkill == null) {
-                throw skillNotFound(userId, skillDefinition.projectId, skillId)
+                throw skillNotFound(userId, requestedSkill.projectId, requestedSkill.skillId)
             }
             if (userPerformedSkill.performedOn.before(skillDate.date)) {
                 userPerformedSkill.performedOn = skillDate.date
@@ -310,7 +312,7 @@ class SkillEventsTransactionalService {
         UserPerformedSkill performedSkill = new UserPerformedSkill(userId: userId,
                 skillId: skillId, projectId: skillDefinition.projectId,
                 performedOn: skillDate.date, skillRefId: skillDefinition.id)
-        savePerformedSkill(performedSkill)
+        savePerformedSkill(performedSkill, requestedSkill)
 
         res.pointsEarned = skillDefinition.pointIncrement
         res.totalPointsEarned = ((int)numExistingSkills + 1) * skillDefinition.pointIncrement
@@ -356,8 +358,16 @@ class SkillEventsTransactionalService {
     }
 
     @Profile
-    private void recordEvent(SkillDefMin skillDefinition, String userId, SkillDate skillDate) {
-        userEventService.recordEvent(skillDefinition.projectId, skillDefinition.id, userId, skillDate.date)
+    private void recordEvent(SkillDefMin skillDefinition, SkillDefMin requestedSkill, String userId, SkillDate skillDate) {
+        try {
+            userEventService.recordEvent(skillDefinition.projectId, skillDefinition.id, userId, skillDate.date)
+        } catch (ConstraintViolationException | DataIntegrityViolationException failure) {
+            Throwable cause = failure instanceof ConstraintViolationException ? failure : failure.cause
+            if (cause instanceof ConstraintViolationException && cause.constraintName == 'fk_user_events_skill_id') {
+                throw skillNotFound(userId, requestedSkill.projectId, requestedSkill.skillId)
+            }
+            throw failure
+        }
     }
 
     @Profile
@@ -399,7 +409,7 @@ class SkillEventsTransactionalService {
     }
 
     @Profile
-    private void savePerformedSkill(UserPerformedSkill performedSkill) {
+    private void savePerformedSkill(UserPerformedSkill performedSkill, SkillDefMin requestedSkill) {
         try {
             // The insert's FK check already takes the skill lock for ordinary awards.
             performedSkillRepository.save(performedSkill)
@@ -407,7 +417,7 @@ class SkillEventsTransactionalService {
             Throwable cause = failure.cause
             if (cause instanceof ConstraintViolationException && cause.constraintName in [
                     'fk_user_performed_skill_skill_ref_id', 'fk_user_performed_skill_proj_id_skill_id']) {
-                throw skillNotFound(performedSkill.userId, performedSkill.projectId, performedSkill.skillId)
+                throw skillNotFound(performedSkill.userId, requestedSkill.projectId, requestedSkill.skillId)
             }
             throw failure
         }
