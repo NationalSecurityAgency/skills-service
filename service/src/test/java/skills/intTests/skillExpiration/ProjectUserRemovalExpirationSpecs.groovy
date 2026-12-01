@@ -35,6 +35,7 @@ import skills.storage.model.SkillDef.SelfReportingType
 import skills.storage.repos.ProjectParticipationRepo
 import skills.storage.repos.UserPerformedSkillRepo
 import skills.tasks.executors.ExpireUserAchievementsTaskExecutor
+import skills.utils.RetryUtil
 import spock.util.concurrent.PollingConditions
 
 import java.util.concurrent.Callable
@@ -278,6 +279,61 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         then:
         completion.get(20, TimeUnit.SECONDS)
         learner.getSkillsSummaryForCurrentUser('TestProject1').points == 100
+
+        cleanup:
+        caller?.shutdown()
+        assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
+    }
+
+    def "a passing shared quiz retake and a cross-project prerequisite both succeed after a deadlock"() {
+        Map quiz = QuizDefFactory.createQuiz(1)
+        skillsService.createQuizDef(quiz)
+        skillsService.createQuizQuestionDefs(QuizDefFactory.createChoiceQuestions(1, 1, 2))
+        skillsService.saveQuizSettings(quiz.quizId, [[setting: QuizSettings.MultipleTakes.setting, value: true]])
+        Map quizAssociation = [selfReportingType: SelfReportingType.Quiz, quizId: quiz.quizId]
+        Map first = createSkill(1, 1, 1, 0, 1, 0, 100) + quizAssociation
+        Map dependent = createSkill(1, 1, 2, 0, 1, 0, 100) + quizAssociation
+        Map shared = createSkill(2, 1, 1, 0, 1, 0, 100) + quizAssociation
+        Map prerequisite = createSkill(2, 1, 2, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [first, dependent])
+        skillsService.createProjectAndSubjectAndSkills(createProject(2), createSubject(2, 1), [shared, prerequisite])
+        skillsService.shareSkill(prerequisite.projectId, prerequisite.skillId, dependent.projectId)
+        skillsService.addLearningPathPrerequisite(dependent.projectId, dependent.skillId, prerequisite.projectId, prerequisite.skillId)
+        SkillsService learner = createService(getRandomUsers(1)[0])
+        Map firstAttempt = learner.startQuizAttempt(quiz.quizId).body
+        learner.reportQuizAnswer(quiz.quizId, firstAttempt.id, firstAttempt.questions[0].answerOptions[0].id)
+        assert learner.completeQuizAttempt(quiz.quizId, firstAttempt.id).body.passed
+        assert learner.getSkillsSummaryForCurrentUser(first.projectId).points == 100
+        assert learner.getSkillsSummaryForCurrentUser(shared.projectId).points == 100
+        Map retake = learner.startQuizAttempt(quiz.quizId).body
+        learner.reportQuizAnswer(quiz.quizId, retake.id, retake.questions[0].answerOptions[0].id)
+        ExecutorService caller = Executors.newSingleThreadExecutor()
+        Future<Boolean> completion
+
+        when:
+        // Match the skill reporting endpoint's retry boundary: PostgreSQL can abort either transaction.
+        RetryUtil.withRetry(3, false) {
+            new TransactionTemplate(transactionManager).executeWithoutResult {
+                lockingService.lockForSkillReporting(learner.userName, prerequisite.projectId)
+                if (!completion) {
+                    int barrierPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
+                    completion = caller.submit({ learner.completeQuizAttempt(quiz.quizId, retake.id).body.passed } as Callable<Boolean>)
+                    new PollingConditions(timeout: 15).eventually {
+                        assert jdbcTemplate.queryForObject('''select count(*) from pg_locks
+                            where not granted and ? = any(pg_blocking_pids(pid))''', Integer, barrierPid) > 0
+                    }
+                }
+                // The retake holds project 1's lock and waits for project 2. This award needs project 1.
+                def award = skillEventsTransactionalService.reportSkillInternal(prerequisite.projectId, prerequisite.skillId, learner.userName, null)
+                assert award.skillApplied
+                assert award.completed*.id.contains(dependent.skillId)
+            }
+        }
+
+        then:
+        completion.get(20, TimeUnit.SECONDS)
+        learner.getSkillsSummaryForCurrentUser(first.projectId).points == 200
+        learner.getSkillsSummaryForCurrentUser(shared.projectId).points == 200
 
         cleanup:
         caller?.shutdown()

@@ -22,13 +22,16 @@ import groovy.json.JsonSlurper
 import groovy.transform.Canonical
 import groovy.util.logging.Slf4j
 import org.apache.commons.lang3.StringUtils
+import org.apache.commons.lang3.exception.ExceptionUtils
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
 import org.springframework.stereotype.Service
+import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
 import skills.PublicProps
 import skills.auth.UserInfoService
 import skills.controller.PublicPropsBasedValidator
@@ -61,6 +64,7 @@ import skills.tasks.TaskSchedulerService
 import skills.tasks.data.TextInputAiGradingRequest
 import skills.utils.InputSanitizer
 
+import java.sql.SQLException
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.util.Locale
@@ -68,6 +72,9 @@ import java.util.Locale
 @Service
 @Slf4j
 class QuizRunService {
+
+    @Autowired
+    PlatformTransactionManager transactionManager
 
     @Autowired
     QuizDefWithDescRepo quizDefWithDescRepo
@@ -907,8 +914,24 @@ class QuizRunService {
         }
     }
 
-    @Transactional
     QuizGradedResult completeQuizAttempt(String userId, String quizId, Integer quizAttemptId) {
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager)
+        try {
+            return transaction.execute { completeQuizAttemptInTransaction(userId, quizId, quizAttemptId) }
+        } catch (RuntimeException failure) {
+            if (!ExceptionUtils.getThrowableList(failure).any { it instanceof SQLException && it.SQLState == '40P01' }) {
+                throw failure
+            }
+            // A shared quiz can hold project A's reporting lock while waiting for B. A prerequisite
+            // reported in B can award credit from an earlier quiz pass in A and take the locks in reverse.
+            // PostgreSQL aborts one transaction. Retry quiz completion once after rollback, including
+            // grading and every award; the skill reporting endpoint already retries its transaction.
+            log.info('Retrying completion of quiz attempt [{}] after a PostgreSQL deadlock', quizAttemptId)
+            return transaction.execute { completeQuizAttemptInTransaction(userId, quizId, quizAttemptId) }
+        }
+    }
+
+    private QuizGradedResult completeQuizAttemptInTransaction(String userId, String quizId, Integer quizAttemptId) {
         lockingService.lockUserQuizAttempt(quizAttemptId)
         QuizDef quizDef = getQuizDef(quizId)
         boolean isSurvey = quizDef.type == QuizDefParent.QuizType.Survey
