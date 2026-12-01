@@ -28,7 +28,7 @@ describe('AI Markdown Viewer Isolation', () => {
 
         // The shared reset removes questions but does not reset their identity sequence.
         // Force question ID 1 to collide with the first user message's viewer ID.
-        cy.exec('npm run backend:execSql -- "SELECT setval(pg_get_serial_sequence(\'quiz_question_definition\', \'id\'), 1, false)"');
+        cy.execSql("SELECT setval(pg_get_serial_sequence('quiz_question_definition', 'id'), 1, false)");
         cy.createQuizDef(1);
         cy.visit('/administrator/quizzes/quiz1');
 
