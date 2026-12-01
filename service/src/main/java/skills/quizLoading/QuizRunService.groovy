@@ -22,7 +22,6 @@ import groovy.json.JsonSlurper
 import groovy.transform.Canonical
 import groovy.util.logging.Slf4j
 import org.apache.commons.lang3.StringUtils
-import org.apache.commons.lang3.exception.ExceptionUtils
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.data.domain.Page
@@ -63,8 +62,8 @@ import skills.storage.repos.QuizToSkillDefRepo.ProjectIdAndSkillId
 import skills.tasks.TaskSchedulerService
 import skills.tasks.data.TextInputAiGradingRequest
 import skills.utils.InputSanitizer
+import skills.utils.RetryUtil
 
-import java.sql.SQLException
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.util.Locale
@@ -928,18 +927,11 @@ class QuizRunService {
 
     private <T> T withQuizDeadlockRetry(String operation, Integer quizAttemptId, Closure<T> work) {
         TransactionTemplate transaction = new TransactionTemplate(transactionManager)
-        try {
-            return transaction.execute { work.call() }
-        } catch (RuntimeException failure) {
-            if (!ExceptionUtils.getThrowableList(failure).any { it instanceof SQLException && it.SQLState == '40P01' }) {
-                throw failure
-            }
-            // Completing or finally grading a shared quiz can lock project A while waiting for B. A prerequisite
-            // reported in B can award credit from an earlier quiz pass in A and take the locks in reverse.
-            // PostgreSQL aborts one transaction. Retry the whole quiz operation once after rollback;
-            // the skill reporting endpoint already retries its transaction.
-            log.info('Retrying {} of quiz attempt [{}] after a PostgreSQL deadlock', operation, quizAttemptId)
-            return transaction.execute { work.call() }
+        // Completing or finally grading a shared quiz can lock project A while waiting for B. A prerequisite
+        // reported in B can award credit from an earlier quiz pass in A and take the locks in reverse.
+        // PostgreSQL aborts one transaction, so retry the whole quiz operation after rollback.
+        return RetryUtil.retryPostgresDeadlockOnce("${operation} of quiz attempt [${quizAttemptId}]") {
+            transaction.execute { work.call() }
         }
     }
 

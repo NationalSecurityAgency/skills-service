@@ -47,6 +47,7 @@ import skills.storage.repos.SkillDefRepo.ProjectIdAndSkill
 import skills.tasks.TaskSchedulerService
 import skills.utils.MatomoReporter
 import skills.utils.MetricsLogger
+import skills.utils.RetryUtil
 
 import java.util.concurrent.Callable
 
@@ -161,7 +162,6 @@ class SkillEventAdminService {
             )
         }
 
-        // report all skills as a single transaction
         Map<String, SkillEventResult> results = bulkReportSkillsInternal(projectId, skillId, res.requestedUserIds, incomingSkillDate)
         if (!results) {
             log.warn("No skills were report for projectId [${projectId}], skillId [${skillId}], userIds [${userIds}]")
@@ -209,11 +209,14 @@ class SkillEventAdminService {
     }
 
     @Profile
-    @Transactional
-    Map<String, SkillEventResult> bulkReportSkillsInternal(String projectId, String skillId, List<String> userIds, Date incomingSkillDate) {
+    private Map<String, SkillEventResult> bulkReportSkillsInternal(String projectId, String skillId, List<String> userIds, Date incomingSkillDate) {
         Map<String, SkillEventResult> results = [:]
         for (String userId : userIds) {
-            SkillEventResult result = skillEventsTransactionalService.reportSkillInternal(projectId, skillId, userId, incomingSkillDate)
+            // A prerequisite award can deadlock with a shared quiz. Each learner has a separate
+            // transaction, so retry only the rolled-back award, never earlier committed awards.
+            SkillEventResult result = RetryUtil.retryPostgresDeadlockOnce("bulk skill report for project [${projectId}], skill [${skillId}]") {
+                skillEventsTransactionalService.reportSkillInternal(projectId, skillId, userId, incomingSkillDate)
+            }
             results.put(userId, result)
         }
         return results

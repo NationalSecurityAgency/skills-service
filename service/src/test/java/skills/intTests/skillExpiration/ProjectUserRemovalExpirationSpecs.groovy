@@ -22,6 +22,7 @@ import org.springframework.transaction.support.TransactionTemplate
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.QuizDefFactory
 import skills.intTests.utils.SkillsService
+import skills.quizLoading.QuizRunService
 import skills.quizLoading.QuizSettings
 import skills.services.LockingService
 import skills.services.UserEventService
@@ -47,6 +48,8 @@ import java.util.concurrent.TimeUnit
 import static skills.intTests.utils.SkillsFactory.*
 
 class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
+
+    @Autowired QuizRunService quizRunService
 
     @Autowired ExpireUserAchievementsTaskExecutor expirationExecutor
     @Autowired SettingsService settingsService
@@ -359,6 +362,55 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         operation             | manualGrading
         'submission'          | false
         'final manual grade'  | true
+    }
+
+    def "bulk reporting retries the deadlocked prerequisite award without replaying earlier awards"() {
+        Map quiz = QuizDefFactory.createQuiz(1)
+        skillsService.createQuizDef(quiz)
+        skillsService.createQuizQuestionDefs(QuizDefFactory.createChoiceQuestions(1, 1, 2))
+        skillsService.saveQuizSettings(quiz.quizId, [[setting: QuizSettings.MultipleTakes.setting, value: true]])
+        Map association = [selfReportingType: SelfReportingType.Quiz, quizId: quiz.quizId]
+        Map dependent = createSkill(1, 1, 1, 0, 1, 0, 100) + association
+        Map shared = createSkill(2, 1, 1, 0, 1, 0, 100) + association
+        Map prerequisite = createSkill(2, 1, 2, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [dependent])
+        skillsService.createProjectAndSubjectAndSkills(createProject(2), createSubject(2, 1), [shared, prerequisite])
+        skillsService.shareSkill(prerequisite.projectId, prerequisite.skillId, dependent.projectId)
+        skillsService.addLearningPathPrerequisite(dependent.projectId, dependent.skillId, prerequisite.projectId, prerequisite.skillId)
+        List<String> users = getRandomUsers(2)
+        SkillsService learner = createService(users[1])
+        Map firstAttempt = learner.startQuizAttempt(quiz.quizId).body
+        learner.reportQuizAnswer(quiz.quizId, firstAttempt.id, firstAttempt.questions[0].answerOptions[0].id)
+        assert learner.completeQuizAttempt(quiz.quizId, firstAttempt.id).body.passed
+        assert learner.getSkillsSummaryForCurrentUser(dependent.projectId).points == 0
+        Map retake = learner.startQuizAttempt(quiz.quizId).body
+        learner.reportQuizAnswer(quiz.quizId, retake.id, retake.questions[0].answerOptions[0].id)
+        Date reportDate = new Date()
+        ExecutorService caller = Executors.newSingleThreadExecutor()
+        Future<Map> bulkReport
+
+        when:
+        new TransactionTemplate(transactionManager).executeWithoutResult {
+            lockingService.lockForSkillReporting(learner.userName, dependent.projectId)
+            int barrierPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
+            bulkReport = caller.submit({ skillsService.bulkAddSkill(prerequisite, users, reportDate).body } as Callable<Map>)
+            new PollingConditions(timeout: 15).eventually {
+                assert jdbcTemplate.queryForObject('''select count(*) from pg_locks
+                    where not granted and ? = any(pg_blocking_pids(pid))''', Integer, barrierPid) > 0
+            }
+            // Start the retake's wait second so the bulk transaction detects the deadlock first.
+            assert quizRunService.completeQuizAttempt(learner.userName, quiz.quizId, retake.id).passed
+        }
+
+        then:
+        bulkReport.get(20, TimeUnit.SECONDS).userIdsAppliedCount == 2
+        learner.getSkillsSummaryForCurrentUser(dependent.projectId).points == 100
+        learner.getSkillsSummaryForCurrentUser(shared.projectId).points == 200
+        userEventService.getUserEventCountsForSkillId(prerequisite.projectId, prerequisite.skillId, reportDate - 1)*.count.sum(0) == 2
+
+        cleanup:
+        caller?.shutdown()
+        assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
     }
 
     def "#operation clears all expired history and summaries only for the project user, including after initialization"() {
