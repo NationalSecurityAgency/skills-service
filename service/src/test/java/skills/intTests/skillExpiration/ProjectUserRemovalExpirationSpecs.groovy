@@ -25,7 +25,6 @@ import skills.intTests.utils.SkillsService
 import skills.quizLoading.QuizSettings
 import skills.services.LockingService
 import skills.services.UserEventService
-import skills.services.admin.BatchOperationsTransactionalAccessor
 import skills.services.admin.UserAchievementExpirationService
 import skills.services.attributes.ExpirationAttrs
 import skills.services.attributes.SkillAttributeService
@@ -33,6 +32,7 @@ import skills.services.events.SkillEventsTransactionalService
 import skills.services.settings.SettingsService
 import skills.storage.model.SkillAttributesDef
 import skills.storage.model.SkillDef.SelfReportingType
+import skills.storage.model.UserPerformedSkill
 import skills.storage.repos.ProjectParticipationRepo
 import skills.storage.repos.UserPerformedSkillRepo
 import skills.tasks.executors.ExpireUserAchievementsTaskExecutor
@@ -49,7 +49,6 @@ import static skills.intTests.utils.SkillsFactory.*
 
 class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
 
-    @Autowired BatchOperationsTransactionalAccessor batchOperationsTransactionalAccessor
 
     @Autowired ExpireUserAchievementsTaskExecutor expirationExecutor
     @Autowired SettingsService settingsService
@@ -252,47 +251,57 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         'Event deletion' | true
     }
 
-    def "activity cleanup waits for compaction and decrements the weekly bucket"() {
-        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
-        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [skill])
+    def "queued shared quiz cleanup waits for compaction before locking the destination and decrements the weekly bucket"() {
+        Map quiz = QuizDefFactory.createQuiz(1)
+        skillsService.createQuizDef(quiz)
+        skillsService.createQuizQuestionDefs(QuizDefFactory.createChoiceQuestions(1, 1, 2))
+        Map association = [selfReportingType: SelfReportingType.Quiz, quizId: quiz.quizId]
+        Map source = createSkill(1, 1, 1, 0, 1, 0, 100) + association
+        Map destination = createSkill(2, 1, 1, 0, 1, 0, 100) + association
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [source])
+        skillsService.createProjectAndSubjectAndSkills(createProject(2), createSubject(2, 1), [destination])
         String userId = getRandomUsers(1)[0]
         SkillsService learner = createService(userId)
         String username = skillsService.getUsername(userId)
+        Map attempt = learner.startQuizAttempt(quiz.quizId).body
+        learner.reportQuizAnswer(quiz.quizId, attempt.id, attempt.questions[0].answerOptions[0].id)
+        assert learner.completeQuizAttempt(quiz.quizId, attempt.id).body.passed
+        Integer sourceEventId = skillsService.getPerformedSkills(userId, source.projectId).data.first().id as Integer
+        long sourceTimestamp = userPerformedSkillRepo.findById(sourceEventId).orElseThrow().performedOn.time
+        Integer destinationEventId = skillsService.getPerformedSkills(userId, destination.projectId).data.first().id as Integer
+        UserPerformedSkill destinationEvent = userPerformedSkillRepo.findById(destinationEventId).orElseThrow()
         Date performedOn = new Date() - 14
-        assert skillsService.addSkill(skill, userId, performedOn).body.skillApplied
-        Integer eventId = skillsService.getPerformedSkills(userId, skill.projectId).data.first().id as Integer
-        Integer skillRefId = userPerformedSkillRepo.findById(eventId).orElseThrow().skillRefId
-        // The same bucket also contains an activity event with no credit to remove.
-        userEventService.recordEvent(skill.projectId, skillRefId, username, performedOn)
+        // Backdate the destination credit and move its activity to a bucket eligible for compaction.
+        userEventService.removeEvent(destinationEvent.performedOn, username, destinationEvent.skillRefId)
+        destinationEvent.performedOn = performedOn
+        userPerformedSkillRepo.saveAndFlush(destinationEvent)
+        userEventService.recordEvent(destination.projectId, destinationEvent.skillRefId, username, performedOn, 2)
         Date queryStart = performedOn - 7
-        assert userEventService.getUserEventCountsForSkillId(skill.projectId, skill.skillId, queryStart)*.count.sum(0) == 2
-        ExecutorService caller = Executors.newSingleThreadExecutor()
-        Future<?> cleanupTask
+        assert userEventService.getUserEventCountsForSkillId(destination.projectId, destination.skillId, queryStart)*.count.sum(0) == 2
+        String reportingLock = new TransactionTemplate(transactionManager).execute {
+            lockingService.lockForSkillReporting(username, destination.projectId).lock
+        }
 
         when:
         new TransactionTemplate(transactionManager).executeWithoutResult {
             lockingService.lockEventCompaction()
             int barrierPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
-            cleanupTask = caller.submit({
-                batchOperationsTransactionalAccessor.batchRemovePerformedSkillsForUserAndSpecificSkills(username, skill.projectId, [skillRefId], true)
-            } as Runnable)
+            assert skillsService.deleteSkillEvent([projectId: source.projectId, skillId: source.skillId,
+                                                  userId: userId, timestamp: sourceTimestamp]).success
             new PollingConditions(timeout: 15).eventually {
                 assert jdbcTemplate.queryForObject('''select count(*) from pg_locks
                     where not granted and ? = any(pg_blocking_pids(pid))''', Integer, barrierPid) > 0
             }
-            // While cleanup waits for compaction, it must leave the reporting lock available.
-            lockingService.lockForSkillReporting(username, skill.projectId)
+            // Fail immediately if the waiting worker already holds the destination reporting lock.
+            assert jdbcTemplate.queryForObject('select lock from skills_db_locks where lock = ? for update nowait',
+                    String, reportingLock) == reportingLock
             userEventService.compactDailyEvents()
         }
-        cleanupTask.get(20, TimeUnit.SECONDS)
+        waitForAsyncTasksCompletion.waitForAllScheduleTasks()
 
         then:
-        learner.getSkillsSummaryForCurrentUser(skill.projectId).points == 0
-        userEventService.getUserEventCountsForSkillId(skill.projectId, skill.skillId, queryStart)*.count.sum(0) == 1
-
-        cleanup:
-        caller?.shutdown()
-        assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
+        learner.getSkillsSummaryForCurrentUser(destination.projectId).points == 0
+        userEventService.getUserEventCountsForSkillId(destination.projectId, destination.skillId, queryStart)*.count.sum(0) == 1
     }
 
     def "a passing retake at maximum points waits for the reporting lock used by quiz cleanup"() {
