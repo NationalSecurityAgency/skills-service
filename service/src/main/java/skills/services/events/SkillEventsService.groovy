@@ -21,6 +21,8 @@ import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.scheduling.annotation.Async
 import org.springframework.stereotype.Service
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import skills.utils.MatomoReporter
 import skills.utils.MetricsLogger
 
@@ -70,12 +72,34 @@ class SkillEventsService {
     @Profile
     SkillEventResult reportSkill(String projectId, String skillId, String userId, Boolean notifyIfNotApplied, Date incomingSkillDate, SkillApprovalParams skillApprovalParams = defaultSkillApprovalParams) {
         SkillEventResult result = skillEventsTransactionalService.reportSkillInternal(projectId, skillId, userId, incomingSkillDate, skillApprovalParams)
-        if (notifyIfNotApplied || result.skillApplied) {
+        boolean publishUpdate = notifyIfNotApplied || result.skillApplied
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            // Quiz awards join the outer transaction. A later award can roll back the entire
+            // attempt, so do not queue updates or metrics until the outer commit succeeds.
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                void afterCommit() {
+                    try {
+                        publishSkillReport(userId, result, publishUpdate)
+                    } catch (RuntimeException failure) {
+                        // The award has committed; a publication failure must not retry it.
+                        log.error('Failed to publish committed skill report for user [{}], project [{}], skill [{}]',
+                                userId, result.projectId, result.skillId, failure)
+                    }
+                }
+            })
+        } else {
+            publishSkillReport(userId, result, publishUpdate)
+        }
+        return result
+    }
+
+    private void publishSkillReport(String userId, SkillEventResult result, boolean publishUpdate) {
+        if (publishUpdate) {
             skillEventPublisher.publishSkillUpdate(result, userId)
         }
         metricsLogger.logSkillReported(userId, result)
         matomoReporter.reportSkill(userId, result.projectId, result.skillId)
-        return result
     }
 
     @Async
