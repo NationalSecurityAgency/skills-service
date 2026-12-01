@@ -33,6 +33,7 @@ import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsService
 import skills.quizLoading.QuizRunService
 import skills.quizLoading.QuizSettings
+import skills.services.LockingService
 import skills.services.events.SkillEventPublisher
 import skills.services.events.SkillEventResult
 import skills.storage.model.SkillDef.SelfReportingType
@@ -41,6 +42,7 @@ import skills.storage.repos.UserPerformedSkillRepo
 import skills.tasks.data.RemoveSkillEventsForUserRequest
 import skills.utils.MatomoReporter
 import skills.utils.MetricsLogger
+import spock.util.concurrent.PollingConditions
 
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -57,6 +59,7 @@ class SharedQuizCleanupRetakeIT extends QuizSkillAchievementsBaseIntSpec {
     @Autowired CleanupGate cleanupGate
     @Autowired UserPerformedSkillRepo userPerformedSkillRepo
     @Autowired PlatformTransactionManager transactionManager
+    @Autowired LockingService lockingService
     @Autowired QuizRunService quizRunService
     @MockitoSpyBean SkillEventPublisher skillEventPublisher
     @MockitoSpyBean MetricsLogger metricsLogger
@@ -157,7 +160,13 @@ class SharedQuizCleanupRetakeIT extends QuizSkillAchievementsBaseIntSpec {
         learner.getSkillsSummaryForCurrentUser('TestProject2').points == 300
 
         when:
-        cleanupGate.release.countDown()
+        new TransactionTemplate(transactionManager).executeWithoutResult {
+            lockingService.lockForLearnerProgress(learner.userName)
+            cleanupGate.release.countDown()
+            new PollingConditions(timeout: 15).eventually {
+                assert learner.getSkillsSummaryForCurrentUser('TestProject2').points == 200
+            }
+        }
         waitForAsyncTasksCompletion.waitForAllScheduleTasks()
 
         then:

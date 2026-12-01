@@ -136,6 +136,8 @@ class CatalogParticipantBackfillService {
 
     @Transactional(timeoutString = '${skills.catalog.backfillTimeoutSeconds:300}')
     void backfill(String projectId, String userId) {
+        // Imported credit can complete a badge and trigger a dependent quiz award.
+        lockingService.lockForLearnerProgress(userId)
         lockingService.lockForSkillReporting(userId, projectId)
         ProjectParticipation participant = participationRepo.findByProjectIdAndUserId(projectId, userId)
         if (!participant || participant.backfillStatus != BackfillStatus.PENDING) {

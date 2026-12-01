@@ -15,6 +15,7 @@
  */
 package skills.services.attributes
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import groovy.transform.Canonical
 
 @Canonical
@@ -34,4 +35,7 @@ class ExpirationAttrs {
     String monthlyDay
     Date nextExpirationDate
     Boolean emailNotificationsEnabled = false
+    // Internal checkpoint for a partially processed monthly or yearly cycle.
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    Date calendarCycleCutoff
 }
