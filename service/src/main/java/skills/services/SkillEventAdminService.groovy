@@ -237,6 +237,9 @@ class SkillEventAdminService {
     }
 
     private static boolean isBulkRequestValidationError(SkillException failure, String projectId, String skillId) {
+        if (failure.fromDependentSkillAward) {
+            return false
+        }
         // Only a direct report can hit this check; quiz awards triggered by a prerequisite bypass it.
         if (failure.errorCode == ErrorCode.SkillEventForQuizSkillIsNotAllowed) {
             return true
