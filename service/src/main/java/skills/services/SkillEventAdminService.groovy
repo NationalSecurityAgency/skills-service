@@ -363,7 +363,10 @@ class SkillEventAdminService {
                         itemId: attempt.attemptId.toString(),
                         quizId: attempt.quizId,
                         actionAttributes: [attemptId: attempt.attemptId, status: attempt.status,
-                                           originatingProjectId: projectId, deletionSource: source],
+                                            // Project IDs are non-sensitive audit metadata. Quiz audit readers can see
+                                            // which project initiated the deletion; this does not grant project access.
+                                            originatingProjectId: projectId,
+                                            deletionSource: source],
                 )
             })
         }
