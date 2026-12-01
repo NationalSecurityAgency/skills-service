@@ -257,15 +257,12 @@ class SkillEventsTransactionalService {
         }
         lockTransaction(userId, projectId)
 
-        if (!requiresApproval) {
-            // record event should happen AFTER the lock OR if it does not need the lock;
-            // otherwise there is a chance of a deadlock (although unlikely); this can happen because record event
-            // mutates the row - so that row is locked in addition to the explicit lock
-            recordEvent(skillDefinition, userId, skillDate)
-        }
         numExistingSkills = getNumExistingSkills(userId, projectId, skillId)
         checkRes = checkIfSkillApplied(userId, numExistingSkills, skillDate.date, skillDefinition, isMotivationalSkill)
         if (!checkRes.skillApplied) {
+            if (!requiresApproval) {
+                recordEvent(skillDefinition, userId, skillDate)
+            }
             res.skillApplied = checkRes.skillApplied
             res.explanation = checkRes.explanation
             return res
@@ -278,6 +275,15 @@ class SkillEventsTransactionalService {
             return res
         }
 
+        applySkill(skillDefinition, skillId, userId, skillDate, numExistingSkills, isMotivationalSkill, res)
+        // Write activity after credit: deletion locks the definition before cascading to activity.
+        // An existing bucket can be updated without first taking a foreign-key lock on the definition.
+        recordEvent(skillDefinition, userId, skillDate)
+        return res
+    }
+
+    private void applySkill(SkillDefMin skillDefinition, String skillId, String userId, SkillDate skillDate,
+                            long numExistingSkills, boolean isMotivationalSkill, SkillEventResult res) {
         if (isMotivationalSkill && hasReachedMaxPoints(numExistingSkills, skillDefinition)) {
             UserPerformedSkill userPerformedSkill = performedSkillRepository.findTopBySkillRefIdAndUserIdOrderByPerformedOnAsc(skillDefinition.id, userId)
             if (userPerformedSkill.performedOn.before(skillDate.date)) {
@@ -287,12 +293,12 @@ class SkillEventsTransactionalService {
                 expiredUserAchievementRepo.resetExpirationNotificationState(skillDefinition.id, userId)
                 res.skillApplied = true
                 res.explanation = 'Skill Achievement retained'
-                return res
+                return
             } else {
                 log.warn("incomingSkillDate [${skillDate.date}] is before oldest user_performed_skill [${userPerformedSkill}]")
                 res.skillApplied = false
                 res.explanation = "This skill reached its maximum points"
-                return res
+                return
             }
         }
 
@@ -331,8 +337,6 @@ class SkillEventsTransactionalService {
         if (firstLocalAward) {
             catalogBackfillService.qualify(skillDefinition.projectId, userId)
         }
-
-        return res
     }
 
     @Profile
