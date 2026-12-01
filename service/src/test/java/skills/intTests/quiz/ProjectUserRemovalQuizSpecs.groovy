@@ -233,7 +233,7 @@ class ProjectUserRemovalQuizSpecs extends QuizSkillAchievementsBaseIntSpec {
 
         expect:
         !localActivity || report.body.skillApplied == false
-        projectAdmin.getMetricsData('TestProject1', 'skillEventsOverTimeChartBuilder', metricsProps).countsByDay*.num == (localActivity ? [1] : [])
+        projectAdmin.getMetricsData('TestProject1', 'skillEventsOverTimeChartBuilder', metricsProps).allEvents*.num == (localActivity ? [1] : [])
         otherProjectAdmin.getUserRolesForProjectAndUser('TestProject2', projectAdmin.userName).isEmpty()
         quizAdmin.getQuizUserRoles(quiz.quizId)*.userId == [quizAdmin.userName]
         projectAdmin.getProjectUsers('TestProject1').count == 0
@@ -255,7 +255,7 @@ class ProjectUserRemovalQuizSpecs extends QuizSkillAchievementsBaseIntSpec {
 
         then:
         results.every { Map result -> result.success }
-        projectAdmin.getMetricsData('TestProject1', 'skillEventsOverTimeChartBuilder', metricsProps).countsByDay.isEmpty()
+        projectAdmin.getMetricsData('TestProject1', 'skillEventsOverTimeChartBuilder', metricsProps).allEvents.isEmpty()
         projectAdmin.getProjectUsers('TestProject1').count == 0
         projectAdmin.getUserActionsForProject('TestProject1').totalCount == actionsBefore + (archived && removeFromProject ? 1 : 0)
         projectAdmin.getArchivedUsers('TestProject1').data*.userId == (archived && !removeFromProject ? [learner.userName] : [])

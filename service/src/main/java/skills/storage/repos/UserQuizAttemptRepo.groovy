@@ -268,8 +268,8 @@ interface UserQuizAttemptRepo extends JpaRepository<UserQuizAttempt, Long> {
     List<UserQuizAttempt> findByUserIdAndQuizDefinitionRefId(String userId, Integer quizRefId)
 
     @Nullable
-    @Query('select q.userId from UserQuizAttempt q where q.id = ?1')
-    String findUserIdByAttemptId(Integer attemptId)
+    @Query('select q.userId from UserQuizAttempt q where q.id = ?1 and q.quizDefinitionRefId = ?2')
+    String findUserIdByAttemptIdAndQuizDefinitionRefId(Integer attemptId, Integer quizRefId)
 
     @Query('''select q
               from UserQuizAttempt q, QuizToSkillDef qtoS

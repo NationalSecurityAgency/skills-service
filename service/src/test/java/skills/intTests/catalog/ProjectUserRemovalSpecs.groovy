@@ -323,7 +323,7 @@ class ProjectUserRemovalSpecs extends CatalogBackfillSpecBase {
         reuse << [false, true]
     }
 
-    def "#operation is a no-op for approval-only records without participation or earned progress"() {
+    def "#operation leaves #expectedApprovalCount pending requests for an approval-only learner"() {
         Map skill = createSkill(1, 1, 1, 0, 1, 0, 100) + [selfReportingType: SelfReportingType.Approval]
         skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [skill])
         SkillsService learner = createService(users[0])
@@ -345,15 +345,15 @@ class ProjectUserRemovalSpecs extends CatalogBackfillSpecBase {
         }
 
         then:
-        skillsService.getApprovals('TestProject1', 10, 1, 'requestedOn', false).count == 1
+        skillsService.getApprovals('TestProject1', 10, 1, 'requestedOn', false).count == expectedApprovalCount
         learner.getSkillsSummaryForCurrentUser('TestProject1').points == 0
         skillsService.getProjectUsers('TestProject1').count == 0
         skillsService.getUserActionsForProject('TestProject1').totalCount == actionsBefore
 
         where:
-        operation     | removeFromProject
-        'Remove User' | true
-        'Delete All'  | false
+        operation     | removeFromProject | expectedApprovalCount
+        'Remove User' | true              | 0
+        'Delete All'  | false             | 1
     }
 
     def "removal clears pending approved and rejected self-report records"() {
