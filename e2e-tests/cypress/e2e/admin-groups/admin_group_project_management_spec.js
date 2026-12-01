@@ -65,7 +65,7 @@ describe('Admin Group Project Management Tests', () => {
         cy.get('[data-pc-section="overlay"] [data-pc-section="emptymessage"]').contains('All of your available projects have already been assigned to this admin group.').should('be.visible')
     });
 
-    it.only('shows assigned unpinned projects to root and offers only pinned projects to add', function () {
+    it('shows assigned unpinned projects to root and offers only pinned projects to add', function () {
         cy.createProject(1);
         cy.createProject(2);
         cy.createProject(3);
