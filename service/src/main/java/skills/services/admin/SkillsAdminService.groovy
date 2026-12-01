@@ -732,10 +732,14 @@ class SkillsAdminService {
         SkillDef subject = ruleSetDefGraphService.getMySubjectParent(skillDefinition.id)
         if (skillDefinition.type == SkillDef.ContainerType.SkillsGroup) {
             List<SkillDef> childSkills = ruleSetDefGraphService.getChildrenSkills(skillDefinition, [SkillRelDef.RelationshipType.SkillsGroupRequirement])
+            childSkills.collect { it.id }.sort().each { Integer childSkillRefId ->
+                lockingService.lockForSkillExpirationOrDeletion(childSkillRefId)
+            }
             childSkills.each {
                 removeCatalogImportedSkills(it)
             }
         } else {
+            lockingService.lockForSkillExpirationOrDeletion(skillDefinition.id)
             removeCatalogImportedSkills(skillDefinition)
         }
 

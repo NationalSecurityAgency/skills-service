@@ -552,6 +552,10 @@ class SkillsService {
         wsHelper.adminDelete(url, props)
     }
 
+    def deleteSkillEventBatch(String projectId, String userId, List<Integer> ids) {
+        wsHelper.adminDelete("/projects/${projectId}/users/${userId}/events/bulkDelete", ids)
+    }
+
     def deleteAllSkillEvents(Map props) {
         String url = "/projects/${props.projectId}/users/${props.userId}/events"
         wsHelper.adminDelete(url, props)

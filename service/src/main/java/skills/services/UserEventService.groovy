@@ -303,14 +303,15 @@ class UserEventService {
     }
 
     /**
-     * Removes a recorded userEvent, decrementing the event count column. This assumes
-     * that event compaction has been run
+     * Decrements the daily or compacted weekly event count. Callers that take progress
+     * locks must acquire the event compaction lock before those locks.
      * @param performedOn
      * @param userId
      * @param skillRefId
      */
     @Transactional
     public void removeEvent(Date performedOn, String userId, Integer skillRefId) {
+        lockingService.lockEventCompaction()
         Date dailyEventTime = StartDateUtil.computeStartDate(performedOn, EventType.DAILY)
         Date weeklyEventTime = StartDateUtil.computeStartDate(performedOn, EventType.WEEKLY)
 

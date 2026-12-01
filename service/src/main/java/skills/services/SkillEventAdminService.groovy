@@ -470,6 +470,7 @@ class SkillEventAdminService {
     @Transactional
     @Profile
     RequestResult deleteSkillEvent(String projectId, String skillId, String userId, Long timestamp) {
+        lockingService.lockEventCompaction()
         lockingService.lockForLearnerProgress(userId)
         if (skillCatalogService.isSkillImportedFromCatalog(projectId, skillId)) {
             throw new SkillException("Cannot delete skill events on skills imported from the catalog", projectId, skillId)
@@ -495,7 +496,7 @@ class SkillEventAdminService {
         }
 
         SkillEventResult skillEventResult = removePerformedSkillEvent(performedSkill)
-        removeAssociatedQuizAttempts(performedSkill, true)
+        removeAssociatedQuizAttempts(performedSkill, true, [performedSkill.id] as Set<Integer>)
 
         String userIdToDisplay = userAttrsRepo.findByUserIdIgnoreCase(userId)?.userIdForDisplay ?: userId
         userActionsHistoryService.saveUserAction(new UserActionInfo(
@@ -518,6 +519,7 @@ class SkillEventAdminService {
     @Transactional
     @Profile
     RequestResult deleteSkillEventBatch(String projectId, String userId, List<Integer> ids) {
+        lockingService.lockEventCompaction()
         lockingService.lockForLearnerProgress(userId)
         List<UserPerformedSkill> performedSkills = performedSkillRepository.findAllByProjectIdAndUserIdAndIdList(projectId, userId, ids)
         if (!performedSkills) {
@@ -576,7 +578,7 @@ class SkillEventAdminService {
     }
 
     @Profile
-    private void removeAssociatedQuizAttempts(UserPerformedSkill performedSkill, boolean auditDeletion) {
+    private void removeAssociatedQuizAttempts(UserPerformedSkill performedSkill, boolean auditDeletion, Set<Integer> removedEventIds) {
         List<Integer> quizRefIds = quizToSkillDefRepo.getQuizRefIdsBySkillRefId(performedSkill.skillRefId)
         if (quizRefIds) {
             quizRefIds.each {Integer quizRefId ->
@@ -591,8 +593,10 @@ class SkillEventAdminService {
                             .findAll { it.projectId.equalsIgnoreCase(performedSkill.projectId) }
                     linkedSkills.each {
                         List<UserPerformedSkill> userPerformedSkills = performedSkillRepository.findAllBySkillRefIdAndUserId(it.skillRefId, performedSkill.userId)
-                        userPerformedSkills.findAll { it.id != performedSkill.id }.each {
-                            removePerformedSkillEvent(it)
+                        userPerformedSkills.each { UserPerformedSkill event ->
+                            if (removedEventIds.add(event.id)) {
+                                removePerformedSkillEvent(event)
+                            }
                         }
                     }
                 }
@@ -604,12 +608,16 @@ class SkillEventAdminService {
     private void removePerformedSkillEvents(List<UserPerformedSkill> performedSkills, boolean auditDeletion = false) {
         if (performedSkills) {
             log.info("Deleting [{}] performed skills [{}] for user [{}]", performedSkills.size(), performedSkills.first(), performedSkills.first().userId)
+            Set<Integer> removedEventIds = new HashSet<>()
             for (UserPerformedSkill performedSkill : performedSkills) {
+                if (!removedEventIds.add(performedSkill.id)) {
+                    continue
+                }
                 String userId = performedSkill.userId
                 log.debug("Deleting skill [{}] for user [{}]", performedSkill, userId)
 
                 removePerformedSkillEvent(performedSkill)
-                removeAssociatedQuizAttempts(performedSkill, auditDeletion)
+                removeAssociatedQuizAttempts(performedSkill, auditDeletion, removedEventIds)
             }
         }
     }
