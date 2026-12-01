@@ -18,8 +18,10 @@ package skills.services.events
 import callStack.profiler.Profile
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
+import org.hibernate.exception.ConstraintViolationException
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import skills.auth.AuthMode
@@ -276,8 +278,6 @@ class SkillEventsTransactionalService {
         }
 
         applySkill(skillDefinition, skillId, userId, skillDate, numExistingSkills, isMotivationalSkill, res)
-        // Write activity after credit: deletion locks the definition before cascading to activity.
-        // An existing bucket can be updated without first taking a foreign-key lock on the definition.
         recordEvent(skillDefinition, userId, skillDate)
         return res
     }
@@ -285,7 +285,11 @@ class SkillEventsTransactionalService {
     private void applySkill(SkillDefMin skillDefinition, String skillId, String userId, SkillDate skillDate,
                             long numExistingSkills, boolean isMotivationalSkill, SkillEventResult res) {
         if (isMotivationalSkill && hasReachedMaxPoints(numExistingSkills, skillDefinition)) {
-            UserPerformedSkill userPerformedSkill = performedSkillRepository.findTopBySkillRefIdAndUserIdOrderByPerformedOnAsc(skillDefinition.id, userId)
+            // Take the definition lock as part of reading the credit: renewal's update has no FK check.
+            UserPerformedSkill userPerformedSkill = performedSkillRepository.findOldestCreditForRenewal(skillDefinition.id, userId)
+            if (userPerformedSkill == null) {
+                throw skillNotFound(userId, skillDefinition.projectId, skillId)
+            }
             if (userPerformedSkill.performedOn.before(skillDate.date)) {
                 userPerformedSkill.performedOn = skillDate.date
                 performedSkillRepository.save(userPerformedSkill)
@@ -396,7 +400,17 @@ class SkillEventsTransactionalService {
 
     @Profile
     private void savePerformedSkill(UserPerformedSkill performedSkill) {
-        performedSkillRepository.save(performedSkill)
+        try {
+            // The insert's FK check already takes the skill lock for ordinary awards.
+            performedSkillRepository.save(performedSkill)
+        } catch (DataIntegrityViolationException failure) {
+            Throwable cause = failure.cause
+            if (cause instanceof ConstraintViolationException && cause.constraintName in [
+                    'fk_user_performed_skill_skill_ref_id', 'fk_user_performed_skill_proj_id_skill_id']) {
+                throw skillNotFound(performedSkill.userId, performedSkill.projectId, performedSkill.skillId)
+            }
+            throw failure
+        }
         log.debug("Saved skill [{}]", performedSkill)
     }
 
@@ -410,15 +424,19 @@ class SkillEventsTransactionalService {
     private SkillDefMin getSkillDef(String userId, String projectId, String skillId) {
         SkillDefMin skillDefinition = skillEventsSupportRepo.findByProjectIdAndSkillIdAndType(projectId, skillId, SkillDef.ContainerType.Skill)
         if (!skillDefinition) {
-            throw new SkillExceptionBuilder()
-                    .msg("Failed to report skill event because skill definition does not exist.")
-                    .logLevel(SkillException.SkillExceptionLogLevel.WARN)
-                    .printStackTrace(false)
-                    .doNotRetry(true)
-                    .errorCode(ErrorCode.SkillNotFound)
-                    .projectId(projectId).skillId(skillId).userId(userId).build()
+            throw skillNotFound(userId, projectId, skillId)
         }
         return skillDefinition
+    }
+
+    private SkillException skillNotFound(String userId, String projectId, String skillId) {
+        return new SkillExceptionBuilder()
+                .msg("Failed to report skill event because skill definition does not exist.")
+                .logLevel(SkillException.SkillExceptionLogLevel.WARN)
+                .printStackTrace(false)
+                .doNotRetry(true)
+                .errorCode(ErrorCode.SkillNotFound)
+                .projectId(projectId).skillId(skillId).userId(userId).build()
     }
 
     @Profile
