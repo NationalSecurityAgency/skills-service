@@ -20,5 +20,6 @@ class RemoveSkillEventsForUserRequest {
     String projectId
     List<Integer> skillRefIds
     Map<Integer, Integer> quizBySkill
+    boolean preserveOtherActivity
     Map<Integer, List<Integer>> eventIdsBySkill
 }

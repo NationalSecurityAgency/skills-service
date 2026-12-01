@@ -546,6 +546,36 @@ interface UserEventsRepo extends CrudRepository<UserEvent, Integer> {
 
     void deleteAllByUserIdAndSkillRefIdIn(String userId, List<Integer> skillRefIds)
 
+    // Match StartDateUtil: daily buckets start at midnight and weekly buckets start Sunday.
+    // Prefer the daily bucket when older activity has not yet been compacted.
+    @Query(value = '''
+        WITH decrements AS (
+            SELECT bucket.id, count(*) AS amount
+            FROM user_performed_skill performed
+            JOIN LATERAL (
+                SELECT activity.id
+                FROM user_events activity
+                WHERE activity.user_id = performed.user_id
+                  AND activity.skill_ref_id = performed.skill_ref_id
+                  AND ((activity.event_type = 'DAILY' AND activity.event_time = date_trunc('day', performed.performed_on))
+                    OR (activity.event_type = 'WEEKLY' AND activity.event_time =
+                        date_trunc('week', performed.performed_on + interval '1 day') - interval '1 day'))
+                ORDER BY CASE activity.event_type WHEN 'DAILY' THEN 0 ELSE 1 END
+                LIMIT 1
+            ) bucket ON true
+            WHERE performed.user_id = :userId AND performed.skill_ref_id IN (:skillRefIds)
+            GROUP BY bucket.id
+        ), removed AS (
+            DELETE FROM user_events activity USING decrements
+            WHERE activity.id = decrements.id AND activity.count <= decrements.amount
+        )
+        UPDATE user_events activity SET count = activity.count - decrements.amount
+        FROM decrements
+        WHERE activity.id = decrements.id AND activity.count > decrements.amount
+    ''', nativeQuery = true)
+    @Modifying
+    void removePerformedSkillActivity(@Param('userId') String userId, @Param('skillRefIds') List<Integer> skillRefIds)
+
     @Nullable
     UserEvent findByUserIdAndSkillRefIdAndEventTimeAndEventType(String userId, Integer skillRefId, Date eventTime, EventType type)
 

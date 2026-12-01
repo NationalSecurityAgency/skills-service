@@ -22,7 +22,9 @@ import org.springframework.transaction.support.TransactionTemplate
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.QuizDefFactory
 import skills.intTests.utils.SkillsService
+import skills.quizLoading.QuizSettings
 import skills.services.LockingService
+import skills.services.UserEventService
 import skills.services.admin.UserAchievementExpirationService
 import skills.services.attributes.ExpirationAttrs
 import skills.services.attributes.SkillAttributeService
@@ -31,6 +33,7 @@ import skills.services.settings.SettingsService
 import skills.storage.model.SkillAttributesDef
 import skills.storage.model.SkillDef.SelfReportingType
 import skills.storage.repos.ProjectParticipationRepo
+import skills.storage.repos.UserPerformedSkillRepo
 import skills.tasks.executors.ExpireUserAchievementsTaskExecutor
 import spock.util.concurrent.PollingConditions
 
@@ -47,10 +50,12 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
     @Autowired ExpireUserAchievementsTaskExecutor expirationExecutor
     @Autowired SettingsService settingsService
     @Autowired ProjectParticipationRepo participationRepo
+    @Autowired UserPerformedSkillRepo userPerformedSkillRepo
     @Autowired UserAchievementExpirationService expirationService
     @Autowired SkillAttributeService skillAttributeService
     @Autowired SkillEventsTransactionalService skillEventsTransactionalService
     @Autowired LockingService lockingService
+    @Autowired UserEventService userEventService
     @Autowired PlatformTransactionManager transactionManager
     @Autowired JdbcTemplate jdbcTemplate
 
@@ -174,23 +179,30 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         skillsService.getExpiredSkills('TestProject1', '', '').data*.skillId == [skill.skillId]
     }
 
-    def "quiz expiration commits while the shared project reporting lock is held (Remove User: #removeUser)"() {
+    def "#operation commits while the shared project reporting lock is held (Remove User: #removeUser)"() {
         Map quiz = QuizDefFactory.createQuiz(1)
         skillsService.createQuizDef(quiz)
         skillsService.createQuizQuestionDefs(QuizDefFactory.createChoiceQuestions(1, 1, 2))
+        skillsService.saveQuizSettings(quiz.quizId, [[setting: QuizSettings.MultipleTakes.setting, value: true]])
         Map quizLink = [selfReportingType: SelfReportingType.Quiz, quizId: quiz.quizId]
         Map source = createSkill(1, 1, 1, 0, 1, 0, 100) + quizLink
         Map shared = createSkill(2, 1, 1, 0, 1, 0, 100) + quizLink
         skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [source])
         skillsService.createProjectAndSubjectAndSkills(createProject(2), createSubject(2, 1), [shared])
         SkillsService learner = createService(getRandomUsers(1)[0])
-        Map attempt = learner.startQuizAttempt(quiz.quizId).body
-        learner.reportQuizAnswer(quiz.quizId, attempt.id, attempt.questions[0].answerOptions[0].id)
-        assert learner.completeQuizAttempt(quiz.quizId, attempt.id).body.passed
+        2.times {
+            Map attempt = learner.startQuizAttempt(quiz.quizId).body
+            learner.reportQuizAnswer(quiz.quizId, attempt.id, attempt.questions[0].answerOptions[0].id)
+            assert learner.completeQuizAttempt(quiz.quizId, attempt.id).body.passed
+        }
         assert learner.getSkillsSummaryForCurrentUser('TestProject2').points == 100
+        Date activityStart = new Date() - 1
+        assert userEventService.getUserEventCountsForSkillId('TestProject2', shared.skillId, activityStart)*.count.sum(0) == 2
         skillAttributeService.saveAttrs('TestProject1', source.skillId, SkillAttributesDef.SkillAttributesType.AchievementExpiration,
                 new ExpirationAttrs(expirationType: ExpirationAttrs.MONTHLY, every: 1, nextExpirationDate: new Date() - 1))
         SkillAttributesDef attributes = expirationService.getSkillAttributesForExpirationCheck().first()
+        Map event = skillsService.getPerformedSkills(learner.userName, 'TestProject1').data.first()
+        long timestamp = userPerformedSkillRepo.findById(event.id as Integer).orElseThrow().performedOn.time
         ExecutorService callers = Executors.newFixedThreadPool(2)
         Future<Map> removal
 
@@ -207,7 +219,14 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
             } else {
                 lockingService.lockForSkillReporting(learner.userName, 'TestProject2')
             }
-            callers.submit({ expirationService.checkAndExpireIfNecessary(attributes) } as Runnable).get(20, TimeUnit.SECONDS)
+            callers.submit({
+                if (operation == 'Expiration') {
+                    expirationService.checkAndExpireIfNecessary(attributes)
+                } else {
+                    assert skillsService.deleteSkillEvent([projectId: 'TestProject1', skillId: source.skillId,
+                                                           userId: learner.userName, timestamp: timestamp]).success
+                }
+            } as Runnable).get(20, TimeUnit.SECONDS)
         }
         assert !removeUser || removal.get(20, TimeUnit.SECONDS).success
         waitForAsyncTasksCompletion.waitForAllScheduleTasks()
@@ -216,13 +235,53 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         learner.getSkillsSummaryForCurrentUser('TestProject1').points == 0
         learner.getSkillsSummaryForCurrentUser('TestProject2').points == 0
         skillsService.getQuizRuns(quiz.quizId).totalCount == 0
+        userEventService.getUserEventCountsForSkillId('TestProject2', shared.skillId, activityStart)*.count.sum(0) == (removeUser ? 0 : 1)
 
         cleanup:
         callers?.shutdown()
         assert callers == null || callers.awaitTermination(30, TimeUnit.SECONDS)
 
         where:
-        removeUser << [true, false]
+        operation        | removeUser
+        'Expiration'     | true
+        'Expiration'     | false
+        'Event deletion' | true
+    }
+
+    def "a passing retake at maximum points waits for the reporting lock used by quiz cleanup"() {
+        Map quiz = QuizDefFactory.createQuiz(1)
+        skillsService.createQuizDef(quiz)
+        skillsService.createQuizQuestionDefs(QuizDefFactory.createChoiceQuestions(1, 1, 2))
+        skillsService.saveQuizSettings(quiz.quizId, [[setting: QuizSettings.MultipleTakes.setting, value: true]])
+        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100) + [selfReportingType: SelfReportingType.Quiz, quizId: quiz.quizId]
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [skill])
+        SkillsService learner = createService(getRandomUsers(1)[0])
+        Map firstAttempt = learner.startQuizAttempt(quiz.quizId).body
+        learner.reportQuizAnswer(quiz.quizId, firstAttempt.id, firstAttempt.questions[0].answerOptions[0].id)
+        assert learner.completeQuizAttempt(quiz.quizId, firstAttempt.id).body.passed
+        Map retake = learner.startQuizAttempt(quiz.quizId).body
+        learner.reportQuizAnswer(quiz.quizId, retake.id, retake.questions[0].answerOptions[0].id)
+        ExecutorService caller = Executors.newSingleThreadExecutor()
+        Future<Boolean> completion
+
+        when:
+        new TransactionTemplate(transactionManager).executeWithoutResult {
+            lockingService.lockForSkillReporting(learner.userName, 'TestProject1')
+            int barrierPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
+            completion = caller.submit({ learner.completeQuizAttempt(quiz.quizId, retake.id).body.passed } as Callable<Boolean>)
+            new PollingConditions(timeout: 15).eventually {
+                assert jdbcTemplate.queryForObject('''select count(*) from pg_locks
+                    where not granted and ? = any(pg_blocking_pids(pid))''', Integer, barrierPid) > 0
+            }
+        }
+
+        then:
+        completion.get(20, TimeUnit.SECONDS)
+        learner.getSkillsSummaryForCurrentUser('TestProject1').points == 100
+
+        cleanup:
+        caller?.shutdown()
+        assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
     }
 
     def "#operation clears all expired history and summaries only for the project user, including after initialization"() {
