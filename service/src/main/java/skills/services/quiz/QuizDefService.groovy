@@ -1005,17 +1005,21 @@ class QuizDefService {
 
     @Transactional
     void deleteQuizRun(String quizId, Integer attemptId) {
-        lockingService.lockUserQuizAttempt(attemptId)
-        String userId = userQuizAttemptRepo.findUserIdByAttemptId(attemptId)
-        if (userId != null) {
-            lockingService.lockForLearnerProgress(userId)
+        QuizDef quizDef1 = findQuizDef(quizId)
+        String userId = userQuizAttemptRepo.findUserIdByAttemptIdAndQuizDefinitionRefId(attemptId, quizDef1.id)
+        if (userId == null) {
+            if (userQuizAttemptRepo.existsById(attemptId)) {
+                throw new SkillQuizException("Provided attempt id [${attemptId}] does not belong to quiz [${quizId}]", quizId, ErrorCode.BadParam)
+            }
+            throw new SkillQuizException("Quiz attempt with id [${attemptId}] does not exist", ErrorCode.BadParam)
         }
+        lockingService.lockUserQuizAttempt(attemptId)
+        lockingService.lockForLearnerProgress(userId)
         Optional<UserQuizAttempt> optionalUserQuizAttempt = userQuizAttemptRepo.findById(attemptId)
         if (!optionalUserQuizAttempt.isPresent()) {
             throw new SkillQuizException("Quiz attempt with id [${attemptId}] does not exist", ErrorCode.BadParam)
         }
         UserQuizAttempt userQuizAttempt = optionalUserQuizAttempt.get()
-        QuizDef quizDef1 = findQuizDef(quizId)
         if (quizDef1.id != userQuizAttempt.quizDefinitionRefId) {
             throw new SkillQuizException("Provided attempt id [${attemptId}] does not belong to quiz [${quizId}]", quizId, ErrorCode.BadParam)
         }
