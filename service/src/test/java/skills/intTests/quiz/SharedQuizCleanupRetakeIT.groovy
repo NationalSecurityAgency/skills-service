@@ -26,19 +26,28 @@ import org.springframework.context.annotation.Import
 import org.springframework.core.annotation.Order
 import org.springframework.http.HttpStatus
 import org.springframework.test.annotation.DirtiesContext
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsService
+import skills.quizLoading.QuizRunService
 import skills.quizLoading.QuizSettings
+import skills.services.events.SkillEventPublisher
+import skills.services.events.SkillEventResult
 import skills.storage.model.SkillDef.SelfReportingType
 import skills.storage.model.UserPerformedSkill
 import skills.storage.repos.UserPerformedSkillRepo
 import skills.tasks.data.RemoveSkillEventsForUserRequest
+import skills.utils.MatomoReporter
+import skills.utils.MetricsLogger
 
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
+import static org.mockito.ArgumentMatchers.any
+import static org.mockito.ArgumentMatchers.eq
+import static org.mockito.Mockito.*
 import static skills.intTests.utils.SkillsFactory.*
 
 @Import(CleanupConfiguration)
@@ -48,11 +57,50 @@ class SharedQuizCleanupRetakeIT extends QuizSkillAchievementsBaseIntSpec {
     @Autowired CleanupGate cleanupGate
     @Autowired UserPerformedSkillRepo userPerformedSkillRepo
     @Autowired PlatformTransactionManager transactionManager
+    @Autowired QuizRunService quizRunService
+    @MockitoSpyBean SkillEventPublisher skillEventPublisher
+    @MockitoSpyBean MetricsLogger metricsLogger
+    @MockitoSpyBean MatomoReporter matomoReporter
 
     def cleanup() {
         cleanupGate.release.countDown()
         waitForAsyncTasksCompletion.waitForAllScheduleTasks()
         cleanupGate.userId = null
+    }
+
+    def "shared quiz awards publish skill updates and metrics only after commit"() {
+        Map quiz = createQuiz(1)
+        Map association = [selfReportingType: SelfReportingType.Quiz, quizId: quiz.quizId]
+        Map source = createSkill(1, 1, 1, 0, 1, 0, 100) + association
+        Map shared = createSkill(2, 1, 1, 0, 1, 0, 100) + association
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [source])
+        skillsService.createProjectAndSubjectAndSkills(createProject(2), createSubject(2, 1), [shared])
+        SkillsService learner = createService(getRandomUsers(1)[0])
+        Map attempt = learner.startQuizAttempt(quiz.quizId).body
+        learner.reportQuizAnswer(quiz.quizId, attempt.id, attempt.questions[0].answerOptions[0].id)
+        clearInvocations(skillEventPublisher, metricsLogger, matomoReporter)
+
+        when:
+        new TransactionTemplate(transactionManager).executeWithoutResult { status ->
+            assert quizRunService.completeQuizAttempt(learner.userName, quiz.quizId, attempt.id).passed
+            status.setRollbackOnly()
+        }
+
+        then:
+        verifyNoInteractions(skillEventPublisher, metricsLogger, matomoReporter)
+        learner.getSkillsSummaryForCurrentUser(source.projectId).points == 0
+        learner.getSkillsSummaryForCurrentUser(shared.projectId).points == 0
+
+        when:
+        assert learner.completeQuizAttempt(quiz.quizId, attempt.id).body.passed
+
+        then:
+        verify(skillEventPublisher, times(2)).publishSkillUpdate(any(SkillEventResult), eq(learner.userName))
+        verify(metricsLogger, times(2)).logSkillReported(eq(learner.userName), any(SkillEventResult))
+        verify(matomoReporter).reportSkill(learner.userName, source.projectId, source.skillId)
+        verify(matomoReporter).reportSkill(learner.userName, shared.projectId, shared.skillId)
+        learner.getSkillsSummaryForCurrentUser(source.projectId).points == 100
+        learner.getSkillsSummaryForCurrentUser(shared.projectId).points == 100
     }
 
     def "delayed shared quiz cleanup preserves a later pass after #operation"() {
