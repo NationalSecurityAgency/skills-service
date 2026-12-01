@@ -199,7 +199,7 @@ class ProjectUserRemovalQuizSpecs extends QuizSkillAchievementsBaseIntSpec {
         learner.getSkillsSummaryForCurrentUser('TestProject1').skillsAchieved == 0
     }
 
-    def "#operation for an absent project user preserves shared quiz attempts and other project progress - archived #archived"() {
+    def "#operation for an absent project user preserves shared quiz progress - archived #archived, local activity #localActivity"() {
         List<String> users = getRandomUsers(4)
         SkillsService projectAdmin = createService(users[0])
         SkillsService otherProjectAdmin = createService(users[1])
@@ -213,17 +213,27 @@ class ProjectUserRemovalQuizSpecs extends QuizSkillAchievementsBaseIntSpec {
         Map sharedSkill = createSkill(2, 1, 2, 0, 1, 0, 100) +
                 [selfReportingType: SelfReportingType.Quiz, quizId: quiz.quizId]
         Map unrelated = createSkill(2, 1, 3, 0, 1, 0, 100)
-        projectAdmin.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [disabledSkill])
+        Map prerequisite = createSkill(1, 1, 2, 0, 1, 0, 100)
+        Map blockedSkill = createSkill(1, 1, 3, 0, 1, 0, 100)
+        projectAdmin.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [disabledSkill, prerequisite, blockedSkill])
         otherProjectAdmin.createProjectAndSubjectAndSkills(createProject(2), createSubject(2, 1), [sharedSkill, unrelated])
         Integer passedAttempt = passQuiz(learner, quiz)
         otherProjectAdmin.addSkill(unrelated, learner.userName)
         waitForAsyncTasksCompletion.waitForAllScheduleTasks()
+        Map metricsProps = [skillId: blockedSkill.skillId, start: new Date().minus(7).time]
+        Map report = null
+        if (localActivity) {
+            projectAdmin.addLearningPathPrerequisite('TestProject1', blockedSkill.skillId, prerequisite.skillId)
+            report = projectAdmin.addSkill(blockedSkill, learner.userName)
+        }
         if (archived) {
             projectAdmin.archiveUsers([learner.userName], 'TestProject1')
         }
         Long actionsBefore = projectAdmin.getUserActionsForProject('TestProject1').totalCount
 
         expect:
+        !localActivity || report.body.skillApplied == false
+        projectAdmin.getMetricsData('TestProject1', 'skillEventsOverTimeChartBuilder', metricsProps).countsByDay*.num == (localActivity ? [1] : [])
         otherProjectAdmin.getUserRolesForProjectAndUser('TestProject2', projectAdmin.userName).isEmpty()
         quizAdmin.getQuizUserRoles(quiz.quizId)*.userId == [quizAdmin.userName]
         projectAdmin.getProjectUsers('TestProject1').count == 0
@@ -245,6 +255,7 @@ class ProjectUserRemovalQuizSpecs extends QuizSkillAchievementsBaseIntSpec {
 
         then:
         results.every { Map result -> result.success }
+        projectAdmin.getMetricsData('TestProject1', 'skillEventsOverTimeChartBuilder', metricsProps).countsByDay.isEmpty()
         projectAdmin.getProjectUsers('TestProject1').count == 0
         projectAdmin.getUserActionsForProject('TestProject1').totalCount == actionsBefore + (archived && removeFromProject ? 1 : 0)
         projectAdmin.getArchivedUsers('TestProject1').data*.userId == (archived && !removeFromProject ? [learner.userName] : [])
@@ -256,11 +267,12 @@ class ProjectUserRemovalQuizSpecs extends QuizSkillAchievementsBaseIntSpec {
         otherProjectAdmin.getProjectUsers('TestProject2').data*.userId == [learner.userName]
 
         where:
-        operation     | removeFromProject | archived
-        'Remove User' | true              | false
-        'Delete All'  | false             | false
-        'Remove User' | true              | true
-        'Delete All'  | false             | true
+        operation     | removeFromProject | archived | localActivity
+        'Remove User' | true              | false    | false
+        'Delete All'  | false             | false    | false
+        'Remove User' | true              | true     | false
+        'Delete All'  | false             | true     | false
+        'Delete All'  | false             | false    | true
     }
 
     def "removal clears passed shared quiz attempts and dependent progress but retains failed attempts and unrelated progress"() {

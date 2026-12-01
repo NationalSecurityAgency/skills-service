@@ -263,6 +263,8 @@ class SkillEventAdminService {
         lockingService.lockForSkillReporting(userId, projectId)
         boolean hadLocalEvents = performedSkillRepository.existsLocalEventByProjectIdAndUserId(projectId, userId)
         if (!hasProjectUserData(projectId, userId, hadLocalEvents)) {
+            // Unapplied reports can leave local activity without awarding credit.
+            userEventService.removeAllEvents(projectId, userId)
             return RequestResult.success()
         }
         List<Integer> deletedQuizIds = deleteUserProgress(projectId, userId, attemptIds)
