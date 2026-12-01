@@ -145,6 +145,86 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
     }
 
+    def "an import queued behind catalog removal cannot copy the unlisted skill"() {
+        Map source = createSkill(1, 1, 1, 0, 1, 0, 100)
+        Map destination = createSubject(2, 1)
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [source])
+        skillsService.createProjectAndSubjectAndSkills(createProject(2), destination, [])
+        skillsService.exportSkillToCatalog(source.projectId, source.skillId)
+        Integer sourceRefId = skillDefRepo.findByProjectIdAndSkillId(source.projectId, source.skillId).id
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager)
+        // Commit the lock row first so both requests queue for the row rather than its insertion.
+        transaction.executeWithoutResult {
+            lockingService.lockForSkillExpirationOrDeletion(sourceRefId)
+        }
+        ExecutorService callers = Executors.newFixedThreadPool(2)
+        Future<Map> removal
+        Future<?> importing
+
+        when:
+        transaction.executeWithoutResult {
+            lockingService.lockForSkillExpirationOrDeletion(sourceRefId)
+            int barrierPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
+            removal = callers.submit({ skillsService.removeSkillFromCatalog(source.projectId, source.skillId) } as Callable<Map>)
+            waitForBlockedTransaction(barrierPid)
+            importing = callers.submit({
+                skillsService.bulkImportSkillsFromCatalog(destination.projectId, destination.subjectId,
+                        [[projectId: source.projectId, skillId: source.skillId]])
+            } as Runnable)
+            waitForSecondBlockedTransaction(new PollingConditions(timeout: 15), barrierPid)
+        }
+        then:
+        removal.get(20, TimeUnit.SECONDS).success
+
+        when:
+        importing.get(20, TimeUnit.SECONDS)
+
+        then:
+        ExecutionException failure = thrown()
+        failure.cause.message.contains('has not been shared to the catalog and may not be imported')
+        skillsService.getSkillsForSubject(source.projectId, source.subjectId)*.skillId == [source.skillId]
+        skillsService.getSkillsForSubject(destination.projectId, destination.subjectId).empty
+        !skillDefRepo.findByProjectIdAndSkillId(destination.projectId, source.skillId)
+
+        cleanup:
+        callers?.shutdown()
+        assert callers == null || callers.awaitTermination(30, TimeUnit.SECONDS)
+    }
+
+    def "#container deletion waits for activity compaction before deleting skills"() {
+        Map subject = createSubject(1, 1)
+        Map group = createSkillsGroup(1, 1, 20)
+        Map skill = createSkill(1, 1, 1)
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), subject, [group])
+        skillsService.assignSkillToSkillsGroup(group.skillId, skill)
+        Integer skillRefId = skillDefRepo.findByProjectIdAndSkillId(skill.projectId, skill.skillId).id
+        userEventService.recordEvent(skill.projectId, skillRefId, getRandomUsers(1)[0], new Date() - 14)
+        ExecutorService caller = Executors.newSingleThreadExecutor()
+        Future<Map> deletion
+
+        when:
+        new TransactionTemplate(transactionManager).executeWithoutResult {
+            lockingService.lockEventCompaction()
+            int barrierPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
+            deletion = caller.submit({
+                container == 'subject' ? skillsService.deleteSubject(subject) : skillsService.deleteSkill(group)
+            } as Callable<Map>)
+            waitForBlockedTransaction(barrierPid)
+            userEventService.compactDailyEvents()
+        }
+
+        then:
+        deletion.get(20, TimeUnit.SECONDS).success
+        !skillDefRepo.findByProjectIdAndSkillId(skill.projectId, skill.skillId)
+
+        cleanup:
+        caller?.shutdown()
+        assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
+
+        where:
+        container << ['subject', 'group']
+    }
+
     def "group deletion can be retried when a child is added while it waits for locks"() {
         Map group = createSkillsGroup(1, 1, 20)
         Map firstSkill = createSkill(1, 1, 1)
