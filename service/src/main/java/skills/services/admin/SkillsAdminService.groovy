@@ -470,6 +470,11 @@ class SkillsAdminService {
 
         SkillDef subject = ruleSetDefGraphService.getMySubjectParent(skillsToUpdate.first().id)
         List<SkillDefWithExtraMeta> skillsWhosePointsChanged = []
+        Map<Integer, List<SkillApproval>> preparedApprovals = [:]
+        if (updateRequest.selfReportingType == SelfReportingType.HonorSystem.name()) {
+            List<Integer> approvalSkillIds = skillsToUpdate.findAll { it.selfReportingType == SelfReportingType.Approval }*.id
+            preparedApprovals = skillApprovalService.prepareApprovalConversions(approvalSkillIds)
+        }
         for (SkillDef skill : skillsToUpdate) {
             if (skill.projectId != projectId) {
                 throw new SkillException("Provided skill id [${skill.skillId}] does not exist", projectId, skill.skillId, ErrorCode.BadParam)
@@ -525,7 +530,7 @@ class SkillsAdminService {
                 if (previousType == SelfReportingType.Quiz && previousType != newType) {
                     quizToSkillService.removeQuizToSkillAssignment(skill)
                 }
-                skillApprovalService.modifyApprovalsWhenSelfReportingTypeChanged(skill, newType)
+                skillApprovalService.modifyApprovalsWhenSelfReportingTypeChanged(skill, newType, preparedApprovals[skill.id] ?: [])
 
                 skill.selfReportingType = newType
             }
