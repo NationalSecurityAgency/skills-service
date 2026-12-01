@@ -1005,6 +1005,7 @@ class QuizDefService {
 
     @Transactional
     void deleteQuizRun(String quizId, Integer attemptId) {
+        lockingService.lockEventCompaction()
         QuizDef quizDef1 = findQuizDef(quizId)
         String userId = userQuizAttemptRepo.findUserIdByAttemptIdAndQuizDefinitionRefId(attemptId, quizDef1.id)
         if (userId == null) {

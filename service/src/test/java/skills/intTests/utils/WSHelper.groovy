@@ -146,7 +146,6 @@ class WSHelper {
     }
 
     def adminDelete(String endpoint, def params = null) {
-        String url = "${skillsService}/admin${endpoint}${getUrlFromParams(params)}"
         delete(endpoint, "admin", params)
     }
 

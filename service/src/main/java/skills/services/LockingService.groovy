@@ -161,6 +161,14 @@ class LockingService {
         return res
     }
 
+    SkillsDBLock lockForSkillExpirationOrDeletion(Integer skillRefId) {
+        String key = "expireOrDeleteSkill_${skillRefId}".toString()
+        long started = logLockRequest('lockForSkillExpirationOrDeletion', key)
+        SkillsDBLock lock = postgresQlNativeRepo.insertLockOrSelectExisting(key)
+        logLockResult('lockForSkillExpirationOrDeletion', key, started, lock)
+        return lock
+    }
+
     SkillsDBLock lockForCreateOrUpdateUser() {
         long started = logLockRequest('lockForCreateOrUpdateUser', 'create_or_update_user')
         SkillsDBLock res = skillsDBLockRepo.findByLock("create_or_update_user")
