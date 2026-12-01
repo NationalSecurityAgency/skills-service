@@ -152,6 +152,40 @@ class BulkReportSkillsSpecs extends DefaultIntSpec {
         exception.message.contains('success:false')
     }
 
+    def "a dependent quiz subject validation failure affects only the learner with a saved pass"() {
+        Map quiz = QuizDefFactory.createQuiz(1)
+        skillsService.createQuizDef(quiz)
+        skillsService.createQuizQuestionDefs(QuizDefFactory.createChoiceQuestions(1, 1, 2))
+        Map project = SkillsFactory.createProject(1)
+        Map firstSubject = SkillsFactory.createSubject(1, 1)
+        Map secondSubject = SkillsFactory.createSubject(1, 2)
+        Map prerequisite = SkillsFactory.createSkill(1, 1, 1, 0, 1, 0, 100)
+        Map dependent = SkillsFactory.createSkill(1, 2, 2, 0, 1, 0, 10) + [selfReportingType: 'Quiz', quizId: quiz.quizId]
+        Map filler = SkillsFactory.createSkill(1, 2, 3, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(project, firstSubject, [prerequisite])
+        skillsService.createSubject(secondSubject)
+        skillsService.createSkills([dependent, filler])
+        skillsService.addLearningPathPrerequisite(project.projectId, dependent.skillId, prerequisite.skillId)
+        List<String> users = getRandomUsers(2)
+        SkillsService withPass = createService(users[0])
+        SkillsService withoutPass = createService(users[1])
+        Map attempt = withPass.startQuizAttempt(quiz.quizId).body
+        withPass.reportQuizAnswer(quiz.quizId, attempt.id, attempt.questions[0].answerOptions[0].id)
+        assert withPass.completeQuizAttempt(quiz.quizId, attempt.id).body.passed
+        assert withPass.getSkillsSummaryForCurrentUser(project.projectId).points == 0
+        skillsService.deleteSkill(filler)
+
+        when:
+        Map result = skillsService.bulkAddSkill(prerequisite, users, new Date()).body
+
+        then:
+        result.userIdsAppliedCount == 1
+        result.userIdsNotAppliedCount == 0
+        result.userIdsErrored == [skillsService.getUserId(users[0], false)]
+        withPass.getSkillsSummaryForCurrentUser(project.projectId).points == 0
+        withoutPass.getSkillsSummaryForCurrentUser(project.projectId).points == 100
+    }
+
     @Requires({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
     def "bulk report skill for multiple users, one invalid user "() {
         def proj = SkillsFactory.createProject()

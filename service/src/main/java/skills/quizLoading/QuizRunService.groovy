@@ -36,6 +36,7 @@ import skills.auth.UserInfoService
 import skills.controller.PublicPropsBasedValidator
 import skills.controller.exceptions.ErrorCode
 import skills.controller.exceptions.QuizValidator
+import skills.controller.exceptions.SkillException
 import skills.controller.exceptions.SkillQuizException
 import skills.controller.result.model.MyQuizAttempt
 import skills.controller.result.model.QuizAttemptRowResult
@@ -1175,9 +1176,15 @@ class QuizRunService {
         dependantQuizSkillIds.each { quizSkill ->
             UserQuizAttempt passedQuizAttempt = findPassedUserQuizAttemptForSkillAndUser(quizSkill.skillRefId, userId)
             if (passedQuizAttempt) {
-                SkillEventResult skillEventResult = reportSkill(quizSkill.projectId, quizSkill.skillId, passedQuizAttempt.userId, passedQuizAttempt.completed)
-                if (skillEventResult) {
-                    res.completed.addAll(skillEventResult.completed)
+                try {
+                    SkillEventResult skillEventResult = reportSkill(quizSkill.projectId, quizSkill.skillId, passedQuizAttempt.userId, passedQuizAttempt.completed)
+                    if (skillEventResult) {
+                        res.completed.addAll(skillEventResult.completed)
+                    }
+                } catch (SkillException failure) {
+                    // A saved quiz pass can make this award specific to one learner in a bulk request.
+                    failure.fromDependentSkillAward = true
+                    throw failure
                 }
             }
         }
