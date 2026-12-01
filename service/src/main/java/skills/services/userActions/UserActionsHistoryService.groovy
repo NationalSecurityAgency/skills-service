@@ -48,6 +48,7 @@ import skills.controller.result.model.TableResult
 import skills.services.inception.InceptionProjectService
 import skills.storage.model.UserActionsHistory
 import skills.storage.repos.UserActionsHistoryRepo
+import skills.storage.repos.UserRoleRepo
 
 @Service
 @Slf4j
@@ -55,6 +56,9 @@ class UserActionsHistoryService {
 
     @Autowired
     UserActionsHistoryRepo userActionsHistoryRepo
+
+    @Autowired
+    UserRoleRepo userRoleRepo
 
     @Autowired
     UserInfoService userInfoService
@@ -201,6 +205,13 @@ class UserActionsHistoryService {
         }
 
         Map result = mapper.readValue(userActionsHistory.actionAttributes, Map.class)
+        String originatingProjectId = result.get('originatingProjectId') as String
+        if (assertThisQuizId && originatingProjectId) {
+            result.put('removedViaProject', true)
+            if (!userRoleRepo.canViewProjectInQuizContext(userInfoService.currentUser.username, originatingProjectId)) {
+                result.remove('originatingProjectId')
+            }
+        }
         return result
     }
 
