@@ -242,6 +242,8 @@ class SkillEventAdminService {
     @Profile
     @Transactional
     RequestResult bulkDeleteSkillEventsForUser(String projectId, String userId) {
+        // Compaction can wait on activity written by a report. Take its lock before any progress locks.
+        lockingService.lockEventCompaction()
         List<Integer> attemptIds = lockQuizAttemptsForProgressDeletion(projectId, userId)
         lockingService.lockForLearnerProgress(userId)
         lockingService.lockForSkillReporting(userId, projectId)
@@ -266,6 +268,8 @@ class SkillEventAdminService {
     RequestResult removeUserFromProject(String projectId, String userId) {
         String canonicalProjectId = projDefAccessor.getProjDef(projectId).projectId
         String canonicalUserId = userId.toLowerCase(Locale.ROOT)
+        // Match Delete All and scoped activity cleanup: compaction precedes progress locks.
+        lockingService.lockEventCompaction()
         List<Integer> attemptIds = lockQuizAttemptsForProgressDeletion(canonicalProjectId, canonicalUserId)
         lockingService.lockForLearnerProgress(canonicalUserId)
         // Match qualification/delivery lock order. Hold init through commit so a new
@@ -286,6 +290,7 @@ class SkillEventAdminService {
             archivedUsersRepo.delete(archivedUser)
         }
         if (!hasProjectUserData(canonicalProjectId, canonicalUserId, hadLocalEvents)) {
+            userEventService.removeAllEvents(canonicalProjectId, canonicalUserId)
             // A pending request can predate all project progress and still authorize queued conversion credit.
             skillApprovalRepo.deleteAllByProjectIdAndUserId(canonicalProjectId, canonicalUserId)
             if (archivedUser) {
@@ -331,9 +336,7 @@ class SkillEventAdminService {
         achievedLevelRepo.deleteAllByProjectIdAndUserId(projectId, userId)
         expiredUserAchievementRepo.deleteAllByProjectIdAndUserId(projectId, userId)
         userPointsRepo.deleteAllByProjectIdAndUserId(projectId, userId)
-        // Remove User and Delete All assume no skill approval is in flight for this learner.
-        // An approval already in progress can still award credit after cleanup.
-        // This overlap is an accepted limitation; the assumption is not enforced.
+        // Reviewers re-read requests under the same learner lock after cleanup commits.
         skillApprovalRepo.deleteAllByProjectIdAndUserId(projectId, userId)
         // Remove User is intended for inactive learners. Only attempts found before
         // taking the reporting lock are eligible; a newly started attempt is not covered.

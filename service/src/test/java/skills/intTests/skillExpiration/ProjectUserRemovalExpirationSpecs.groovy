@@ -242,6 +242,58 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
     }
 
+    def "a concurrent #decision cannot change a request already approved by another reviewer"() {
+        String projectId = 'TestProject1'
+        Map skill = createSkill(1, 1, 1, 0, 2, 0, 100) + [selfReportingType: SelfReportingType.Approval]
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [skill])
+        List<String> users = getRandomUsers(2)
+        SkillsService learner = createService(users[0])
+        SkillsService secondReviewer = createService(users[1])
+        skillsService.addProjectAdmin(projectId, secondReviewer.userName)
+        assert learner.addSkill(skill).body.explanation == 'Skill was submitted for approval'
+        List<Integer> approvalIds = skillsService.getApprovals(projectId, 20, 1, 'requestedOn', false).data*.id
+        assert approvalIds.size() == 1
+        ExecutorService callers = Executors.newFixedThreadPool(2)
+        Future<?> firstDecision
+        Future<?> secondDecision
+
+        when:
+        new TransactionTemplate(transactionManager).executeWithoutResult {
+            lockingService.lockForLearnerProgress(learner.userName)
+            int barrierPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
+            firstDecision = callers.submit({ skillsService.approve(projectId, approvalIds, 'First decision') } as Runnable)
+            PollingConditions conditions = new PollingConditions(timeout: 15)
+            conditions.eventually {
+                assert jdbcTemplate.queryForObject('''select count(*) from pg_locks
+                    where not granted and ? = any(pg_blocking_pids(pid))''', Integer, barrierPid) > 0
+            }
+            secondDecision = callers.submit({
+                if (decision == 'rejection') {
+                    secondReviewer.rejectSkillApprovals(projectId, approvalIds, 'Second decision')
+                } else {
+                    secondReviewer.approve(projectId, approvalIds, 'Second decision')
+                }
+            } as Runnable)
+            waitForSecondBlockedTransaction(conditions, barrierPid)
+        }
+        firstDecision.get(20, TimeUnit.SECONDS)
+        secondDecision.get(20, TimeUnit.SECONDS)
+
+        then:
+        learner.getSkillsSummaryForCurrentUser(projectId).points == 100
+        skillsService.getPerformedSkills(learner.userName, projectId).totalCount == 1
+        Map history = skillsService.getApprovalsHistory(projectId, 20, 1, 'requestedOn', false)
+        history.data*.message == ['First decision']
+        history.data*.rejectedOn == [null]
+
+        cleanup:
+        callers?.shutdown()
+        assert callers == null || callers.awaitTermination(30, TimeUnit.SECONDS)
+
+        where:
+        decision << ['approval', 'rejection']
+    }
+
     def "failed approval conversion rolls back the edit and retry cannot restore a removed learner"() {
         String projectId = 'TestProject1'
         Map skill = createSkill(1, 1, 1, 0, 1, 0, 100) + [selfReportingType: SelfReportingType.Approval]
@@ -268,6 +320,7 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
 
         when:
         new TransactionTemplate(transactionManager).executeWithoutResult {
+            lockingService.lockEventCompaction()
             lockingService.lockForLearnerProgress(removed.userName)
             int barrierPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
             conversion = caller.submit({ skillsService.createSkill(skill + [selfReportingType: SelfReportingType.HonorSystem]) } as Runnable)
@@ -384,6 +437,59 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         cleanup:
         jdbcTemplate.execute('drop trigger if exists calendar_expiration_test_failure on expired_user_achievement')
         jdbcTemplate.execute('drop function if exists calendar_expiration_test_failure()')
+
+        where:
+        expirationType << [ExpirationAttrs.MONTHLY, ExpirationAttrs.YEARLY]
+    }
+
+    def "#expirationType expiration preserves a retake submitted before the cutoff and passed after it at maximum points"() {
+        Map quiz = QuizDefFactory.createQuiz(1)
+        skillsService.createQuizDef(quiz)
+        skillsService.createQuizQuestionDefs([QuizDefFactory.createTextInputQuestion(1, 1)])
+        skillsService.saveQuizSettings(quiz.quizId, [[setting: QuizSettings.MultipleTakes.setting, value: true]])
+        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100) + [selfReportingType: SelfReportingType.Quiz, quizId: quiz.quizId]
+        String projectId = skill.projectId
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [skill])
+        SkillsService learner = createService(getRandomUsers(1)[0])
+
+        Map firstAttempt = learner.startQuizAttempt(quiz.quizId).body
+        Integer firstAnswerId = firstAttempt.questions[0].answerOptions[0].id
+        learner.reportQuizAnswer(quiz.quizId, firstAttempt.id, firstAnswerId, [isSelected: true, answerText: 'First answer'])
+        assert learner.completeQuizAttempt(quiz.quizId, firstAttempt.id).body.needsGrading
+        assert skillsService.gradeAnswer(learner.userName, quiz.quizId, firstAttempt.id, firstAnswerId, true).body.doneGradingAttempt
+        assert learner.getSkillsSummaryForCurrentUser(projectId).points == 100
+        Integer eventId = skillsService.getPerformedSkills(learner.userName, projectId).data.first().id as Integer
+        UserPerformedSkill event = userPerformedSkillRepo.findById(eventId).orElseThrow()
+
+        Map retake = learner.startQuizAttempt(quiz.quizId).body
+        Integer retakeAnswerId = retake.questions[0].answerOptions[0].id
+        learner.reportQuizAnswer(quiz.quizId, retake.id, retakeAnswerId, [isSelected: true, answerText: 'Retake answer'])
+        assert learner.completeQuizAttempt(quiz.quizId, retake.id).body.needsGrading
+
+        // Reconstruct a cycle that started after submission but has not processed this learner yet.
+        Date cutoff = new Date() - 1
+        Date oldCredit = cutoff - 1
+        jdbcTemplate.update('update user_quiz_attempt set completed = ?, updated = ? where id in (?, ?)',
+                oldCredit, oldCredit, firstAttempt.id, retake.id)
+        jdbcTemplate.update('update user_performed_skill set created = ?, updated = ? where id = ?', oldCredit, oldCredit, eventId)
+        jdbcTemplate.update('update user_achievement set created = ? where skill_ref_id = ? and user_id = ?',
+                oldCredit, event.skillRefId, event.userId)
+        skillAttributeService.saveAttrs(projectId, skill.skillId, SkillAttributesDef.SkillAttributesType.AchievementExpiration,
+                new ExpirationAttrs(expirationType: expirationType, every: 1, nextExpirationDate: cutoff, calendarCycleCutoff: cutoff))
+
+        when:
+        assert skillsService.gradeAnswer(learner.userName, quiz.quizId, retake.id, retakeAnswerId, true).body.doneGradingAttempt
+        assert skillsService.getPerformedSkills(learner.userName, projectId).totalCount == 1
+        assert userPerformedSkillRepo.findById(eventId).orElseThrow().updated.before(cutoff)
+        expirationService.checkAndExpireIfNecessary(expirationService.getSkillAttributesForExpirationCheck().first())
+
+        then:
+        learner.getSkillsSummaryForCurrentUser(projectId).points == 100
+        skillsService.getPerformedSkills(learner.userName, projectId).data.collect { it.id as Integer } == [eventId]
+        skillsService.getQuizRuns(quiz.quizId).data.collect { it.attemptId as Integer }.toSet() ==
+                [firstAttempt.id as Integer, retake.id as Integer].toSet()
+        skillsService.getExpiredSkills(projectId, '', '').totalCount == 0
+        skillAttributeService.getExpirationAttrs(projectId, skill.skillId).nextExpirationDate.after(new Date())
 
         where:
         expirationType << [ExpirationAttrs.MONTHLY, ExpirationAttrs.YEARLY]
@@ -517,6 +623,95 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         then:
         learner.getSkillsSummaryForCurrentUser(destination.projectId).points == 0
         userEventService.getUserEventCountsForSkillId(destination.projectId, destination.skillId, queryStart)*.count.sum(0) == 1
+    }
+
+    def "#operation and its linked project cleanup wait for compaction before taking progress locks"() {
+        Map quiz = QuizDefFactory.createQuiz(1)
+        skillsService.createQuizDef(quiz)
+        skillsService.createQuizQuestionDefs(QuizDefFactory.createChoiceQuestions(1, 1, 2))
+        Map association = [selfReportingType: SelfReportingType.Quiz, quizId: quiz.quizId]
+        Map source = createSkill(1, 1, 1, 0, 1, 0, 100) + association
+        Map destination = createSkill(2, 1, 1, 0, 1, 0, 100) + association
+        String projectId = source.projectId
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [source])
+        skillsService.createProjectAndSubjectAndSkills(createProject(2), createSubject(2, 1), [destination])
+        SkillsService learner = createService(getRandomUsers(1)[0])
+        Map attempt = learner.startQuizAttempt(quiz.quizId).body
+        learner.reportQuizAnswer(quiz.quizId, attempt.id, attempt.questions[0].answerOptions[0].id)
+        assert learner.completeQuizAttempt(quiz.quizId, attempt.id).body.passed
+        Date performedOn = new Date() - 45
+        Date queryStart = performedOn - 7
+        // Move both buckets back so compaction can roll them up during their respective cleanups.
+        [source, destination].each { Map skill ->
+            Integer eventId = skillsService.getPerformedSkills(learner.userName, skill.projectId).data.first().id as Integer
+            UserPerformedSkill event = userPerformedSkillRepo.findById(eventId).orElseThrow()
+            userEventService.removeEvent(event.performedOn, event.userId, event.skillRefId)
+            userEventService.recordEvent(skill.projectId, event.skillRefId, event.userId, performedOn)
+        }
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager)
+        String username = skillsService.getUsername(learner.userName)
+        String learnerLock = transaction.execute {
+            lockingService.lockForLearnerProgress(username).lock
+        }
+        String destinationLock = transaction.execute {
+            lockingService.lockForSkillReporting(username, destination.projectId).lock
+        }
+        ExecutorService caller = Executors.newFixedThreadPool(2)
+        Future<Map> deletion
+        Future<?> compaction
+
+        when:
+        transaction.executeWithoutResult {
+            lockingService.lockEventCompaction()
+            int barrierPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
+            deletion = caller.submit({
+                removeUser ? skillsService.removeUserFromProject(projectId, learner.userName) :
+                        skillsService.deleteAllSkillEvents([projectId: projectId, userId: learner.userName])
+            } as Callable<Map>)
+            PollingConditions conditions = new PollingConditions(timeout: 15)
+            conditions.eventually {
+                assert jdbcTemplate.queryForObject('''select count(*) from pg_locks
+                    where not granted and ? = any(pg_blocking_pids(pid))''', Integer, barrierPid) > 0
+            }
+            // The waiting request must leave progress locks available until compaction commits.
+            assert jdbcTemplate.queryForObject('select lock from skills_db_locks where lock = ? for update nowait',
+                    String, learnerLock) == learnerLock
+            // Queue compaction behind source deletion so it holds the lock when the worker starts.
+            compaction = caller.submit({
+                transaction.executeWithoutResult {
+                    lockingService.lockEventCompaction()
+                    int compactionPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
+                    conditions.eventually {
+                        assert jdbcTemplate.queryForObject('''select count(*) from pg_locks
+                            where not granted and ? = any(pg_blocking_pids(pid))''', Integer, compactionPid) > 0
+                    }
+                    assert jdbcTemplate.queryForObject('select lock from skills_db_locks where lock = ? for update nowait',
+                            String, destinationLock) == destinationLock
+                    userEventService.compactDailyEvents()
+                    assert userEventService.getUserEventCountsForSkillId(destination.projectId, destination.skillId, queryStart)*.count.sum(0) == 1
+                }
+            } as Runnable)
+            waitForSecondBlockedTransaction(conditions, barrierPid)
+        }
+        Map result = deletion.get(20, TimeUnit.SECONDS)
+        compaction.get(20, TimeUnit.SECONDS)
+        waitForAsyncTasksCompletion.waitForAllScheduleTasks()
+
+        then:
+        result.success
+        learner.getSkillsSummaryForCurrentUser(projectId).points == 0
+        learner.getSkillsSummaryForCurrentUser(destination.projectId).points == 0
+        userEventService.getUserEventCountsForSkillId(projectId, source.skillId, queryStart)*.count.sum(0) == 0
+        userEventService.getUserEventCountsForSkillId(destination.projectId, destination.skillId, queryStart)*.count.sum(0) == 0
+
+        cleanup:
+        caller?.shutdown()
+        assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
+
+        where:
+        operation     | removeUser
+        'Remove User' | true
+        'Delete All'  | false
     }
 
     def "a passing retake at maximum points waits for the reporting lock used by quiz cleanup"() {

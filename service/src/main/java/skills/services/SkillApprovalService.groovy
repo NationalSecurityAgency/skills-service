@@ -315,10 +315,13 @@ class SkillApprovalService {
     private void processApprovalRequests(String projectId, List<Integer> ids, Closure action) {
         TransactionTemplate transaction = new TransactionTemplate(transactionManager)
         transaction.propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
-        skillApprovalRepo.findAllById(ids).each { SkillApproval candidate ->
-            validateProjId(candidate, projectId)
+        // A managed entity loaded here could be reused after waiting for locks with Open EntityManager in View.
+        skillApprovalRepo.findApprovalCandidates(ids).each { SkillApprovalRepo.ApprovalCandidate candidate ->
+            if (candidate.projectId != projectId) {
+                throw new SkillException("Provided approval id [${candidate.id}] does not belong to [${projectId}]", projectId, null, ErrorCode.BadParam)
+            }
             transaction.executeWithoutResult {
-                // A conversion edit or removal may have won while this action was waiting.
+                // Another reviewer, conversion edit, or removal may have won while this action was waiting.
                 if (skillDefRepo.readAndLockSelfReportingType(candidate.skillRefId) == SkillDef.SelfReportingType.Approval.name()) {
                     lockingService.lockForLearnerProgress(candidate.userId)
                     lockingService.lockForSkillReporting(candidate.userId, projectId)
@@ -389,12 +392,6 @@ class SkillApprovalService {
                         new SkillEventsService.SkillApprovalParams(disableChecks: true))
             }
             skillApprovalRepo.deleteConversionApprovals(existing.id)
-        }
-    }
-
-    private void validateProjId(SkillApproval skillApproval, String projectId) {
-        if (skillApproval.projectId != projectId) {
-            throw new SkillException("Provided approval id [${skillApproval.id}] does not belong to [${projectId}]", projectId, null, ErrorCode.BadParam)
         }
     }
 
