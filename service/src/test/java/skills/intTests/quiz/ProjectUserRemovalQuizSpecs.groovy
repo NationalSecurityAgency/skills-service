@@ -226,6 +226,8 @@ class ProjectUserRemovalQuizSpecs extends QuizSkillAchievementsBaseIntSpec {
             projectAdmin.addLearningPathPrerequisite('TestProject1', blockedSkill.skillId, prerequisite.skillId)
             report = projectAdmin.addSkill(blockedSkill, learner.userName)
         }
+        // Archived activity is hidden from metrics; verify the row is visible before archiving.
+        assert projectAdmin.getMetricsData('TestProject1', 'skillEventsOverTimeChartBuilder', metricsProps).allEvents*.num.sum(0) == (localActivity ? 1 : 0)
         if (archived) {
             projectAdmin.archiveUsers([learner.userName], 'TestProject1')
         }
@@ -233,7 +235,6 @@ class ProjectUserRemovalQuizSpecs extends QuizSkillAchievementsBaseIntSpec {
 
         expect:
         !localActivity || report.body.skillApplied == false
-        projectAdmin.getMetricsData('TestProject1', 'skillEventsOverTimeChartBuilder', metricsProps).allEvents*.num.sum(0) == (localActivity ? 1 : 0)
         otherProjectAdmin.getUserRolesForProjectAndUser('TestProject2', projectAdmin.userName).isEmpty()
         quizAdmin.getQuizUserRoles(quiz.quizId)*.userId == [quizAdmin.userName]
         projectAdmin.getProjectUsers('TestProject1').count == 0
@@ -273,6 +274,8 @@ class ProjectUserRemovalQuizSpecs extends QuizSkillAchievementsBaseIntSpec {
         'Remove User' | true              | true     | false
         'Delete All'  | false             | true     | false
         'Delete All'  | false             | false    | true
+        'Remove User' | true              | false    | true
+        'Remove User' | true              | true     | true
     }
 
     def "removal clears passed shared quiz attempts and dependent progress but retains failed attempts and unrelated progress"() {

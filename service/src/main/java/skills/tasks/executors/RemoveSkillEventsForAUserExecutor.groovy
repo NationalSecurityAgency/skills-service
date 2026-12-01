@@ -85,11 +85,9 @@ class RemoveSkillEventsForAUserExecutor implements VoidExecutionHandler<RemoveSk
     }
 
     private void removeNativeCredit(RemoveSkillEventsForUserRequest data, List<Integer> nativeSkillIds) {
-        if (data.preserveOtherActivity) {
-            // Compaction can wait on activity written by a report that needs this project's lock.
-            // Take the compaction lock first so cleanup cannot complete that wait cycle.
-            lockingService.lockEventCompaction()
-        }
+        // Both deleting and decrementing buckets race with compaction. Compaction can wait
+        // on a report that needs the destination reporting lock, so take its lock first.
+        lockingService.lockEventCompaction()
         lockingService.lockForSkillReporting(data.userId, data.projectId)
         // Passing quiz reports hold this lock through commit. A retake that reports after
         // cleanup will see the removed credit and can award it again.

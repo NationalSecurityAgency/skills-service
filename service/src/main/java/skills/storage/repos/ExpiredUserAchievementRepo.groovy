@@ -44,6 +44,8 @@ interface ExpiredUserAchievementRepo extends CrudRepository<ExpiredUserAchieveme
     ''', nativeQuery = true)
     void expireAchievementsForSkillAndUser(@Param("skillRefId") Integer skillRefId, @Param("userId") String userId)
 
+    // The attempt's audited update records the transition to PASSED. For graded attempts,
+    // completed still records submission, and grade changes that keep the status do not update the attempt.
     @Query(value = '''select exists (
         select 1 from user_performed_skill where skill_ref_id = :skillRefId and user_id = :userId
             and (created >= :cutoff or updated >= :cutoff)
@@ -51,7 +53,8 @@ interface ExpiredUserAchievementRepo extends CrudRepository<ExpiredUserAchieveme
         select 1 from user_achievement where skill_ref_id = :skillRefId and user_id = :userId and created >= :cutoff
         union all
         select 1 from user_quiz_attempt attempt join quiz_to_skill_definition q on q.quiz_ref_id = attempt.quiz_definition_ref_id
-            where q.skill_ref_id = :skillRefId and attempt.user_id = :userId and attempt.status = 'PASSED' and attempt.completed >= :cutoff
+            where q.skill_ref_id = :skillRefId and attempt.user_id = :userId and attempt.status = 'PASSED'
+                and attempt.updated >= :cutoff
     )''', nativeQuery = true)
     boolean hasCalendarCreditSince(@Param('skillRefId') Integer skillRefId, @Param('userId') String userId, @Param('cutoff') Date cutoff)
 

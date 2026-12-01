@@ -267,6 +267,17 @@ where request.id in :approvalRequestIds
     Long deleteByProjectIdAndSkillRefId(String projectId, Integer skillRefId)
     void deleteAllByProjectIdAndUserId(String projectId, String userId)
 
+    interface ApprovalCandidate {
+        Integer getId()
+        String getProjectId()
+        Integer getSkillRefId()
+        String getUserId()
+    }
+
+    @Query('''select s.id as id, s.projectId as projectId, s.skillRefId as skillRefId, s.userId as userId
+              from SkillApproval s where s.id in ?1''')
+    List<ApprovalCandidate> findApprovalCandidates(List<Integer> ids)
+
     interface PendingConversionApproval {
         Integer getId()
         String getUserId()
