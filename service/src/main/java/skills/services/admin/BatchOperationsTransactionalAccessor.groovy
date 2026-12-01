@@ -493,10 +493,12 @@ class BatchOperationsTransactionalAccessor {
     @Profile
     void batchRemovePerformedSkillsForUserAndSpecificSkills(String userId, String projectId, List<Integer> skillRefIds,
                                                             boolean preserveOtherActivity = false) {
+        if (preserveOtherActivity) {
+            // Match the cleanup worker's lock order when called directly.
+            lockingService.lockEventCompaction()
+        }
         lockingService.lockForSkillReporting(userId, projectId)
         if (preserveOtherActivity) {
-            // Keep daily-to-weekly compaction from moving a bucket while cleanup decrements it.
-            lockingService.lockEventCompaction()
             userEventsRepo.removePerformedSkillActivity(userId, skillRefIds)
         } else {
             userEventsRepo.deleteAllByUserIdAndSkillRefIdIn(userId, skillRefIds)

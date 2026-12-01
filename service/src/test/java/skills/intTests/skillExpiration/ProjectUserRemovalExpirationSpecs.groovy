@@ -280,6 +280,8 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
                 assert jdbcTemplate.queryForObject('''select count(*) from pg_locks
                     where not granted and ? = any(pg_blocking_pids(pid))''', Integer, barrierPid) > 0
             }
+            // While cleanup waits for compaction, it must leave the reporting lock available.
+            lockingService.lockForSkillReporting(username, skill.projectId)
             userEventService.compactDailyEvents()
         }
         cleanupTask.get(20, TimeUnit.SECONDS)
@@ -416,15 +418,13 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         String userId = getRandomUsers(1)[0]
         SkillsService learner = createService(userId)
         String username = skillsService.getUsername(userId)
-        Map attempt = learner.startQuizAttempt(quiz.quizId).body
-        learner.reportQuizAnswer(quiz.quizId, attempt.id, attempt.questions[0].answerOptions[0].id)
         jdbcTemplate.execute('create sequence quiz_deadline_retry_test_attempts')
         jdbcTemplate.execute("""create function quiz_deadline_retry_test_failure() returns trigger language plpgsql as \$\$
             begin
                 if new.user_id = '${username}' and new.project_id = '${skill.projectId}' then
                     if nextval('quiz_deadline_retry_test_attempts') = 1 then
                         perform pg_sleep_until((select started + interval '${timeLimit + 1} seconds'
-                            from user_quiz_attempt where id = ${attempt.id}));
+                            from user_quiz_attempt where user_id = new.user_id order by id desc limit 1));
                         raise exception 'injected deadlock after quiz deadline' using errcode = '40P01';
                     end if;
                 end if;
@@ -433,6 +433,8 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
             \$\$""")
         jdbcTemplate.execute('''create trigger quiz_deadline_retry_test_failure before insert on user_performed_skill
             for each row execute function quiz_deadline_retry_test_failure()''')
+        Map attempt = learner.startQuizAttempt(quiz.quizId).body
+        learner.reportQuizAnswer(quiz.quizId, attempt.id, attempt.questions[0].answerOptions[0].id)
 
         when:
         Map result = learner.completeQuizAttempt(quiz.quizId, attempt.id).body
