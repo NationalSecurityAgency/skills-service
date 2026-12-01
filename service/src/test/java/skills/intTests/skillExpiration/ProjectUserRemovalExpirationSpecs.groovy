@@ -285,10 +285,10 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
     }
 
-    def "a passing shared quiz retake and a cross-project prerequisite both succeed after a deadlock"() {
+    def "shared quiz retake #operation and a cross-project prerequisite both succeed after a deadlock"() {
         Map quiz = QuizDefFactory.createQuiz(1)
         skillsService.createQuizDef(quiz)
-        skillsService.createQuizQuestionDefs(QuizDefFactory.createChoiceQuestions(1, 1, 2))
+        skillsService.createQuizQuestionDefs(manualGrading ? [QuizDefFactory.createTextInputQuestion(1, 1)] : QuizDefFactory.createChoiceQuestions(1, 1, 2))
         skillsService.saveQuizSettings(quiz.quizId, [[setting: QuizSettings.MultipleTakes.setting, value: true]])
         Map quizAssociation = [selfReportingType: SelfReportingType.Quiz, quizId: quiz.quizId]
         Map first = createSkill(1, 1, 1, 0, 1, 0, 100) + quizAssociation
@@ -301,12 +301,23 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         skillsService.addLearningPathPrerequisite(dependent.projectId, dependent.skillId, prerequisite.projectId, prerequisite.skillId)
         SkillsService learner = createService(getRandomUsers(1)[0])
         Map firstAttempt = learner.startQuizAttempt(quiz.quizId).body
-        learner.reportQuizAnswer(quiz.quizId, firstAttempt.id, firstAttempt.questions[0].answerOptions[0].id)
-        assert learner.completeQuizAttempt(quiz.quizId, firstAttempt.id).body.passed
+        Map answer = manualGrading ? [isSelected: true, answerText: 'My answer'] : [isSelected: true]
+        Integer firstAnswerId = firstAttempt.questions[0].answerOptions[0].id
+        learner.reportQuizAnswer(quiz.quizId, firstAttempt.id, firstAnswerId, answer)
+        Map firstResult = learner.completeQuizAttempt(quiz.quizId, firstAttempt.id).body
+        if (manualGrading) {
+            assert skillsService.gradeAnswer(learner.userName, quiz.quizId, firstAttempt.id, firstAnswerId, true).body.doneGradingAttempt
+        } else {
+            assert firstResult.passed
+        }
         assert learner.getSkillsSummaryForCurrentUser(first.projectId).points == 100
         assert learner.getSkillsSummaryForCurrentUser(shared.projectId).points == 100
         Map retake = learner.startQuizAttempt(quiz.quizId).body
-        learner.reportQuizAnswer(quiz.quizId, retake.id, retake.questions[0].answerOptions[0].id)
+        Integer retakeAnswerId = retake.questions[0].answerOptions[0].id
+        learner.reportQuizAnswer(quiz.quizId, retake.id, retakeAnswerId, answer)
+        if (manualGrading) {
+            learner.completeQuizAttempt(quiz.quizId, retake.id)
+        }
         ExecutorService caller = Executors.newSingleThreadExecutor()
         Future<Boolean> completion
 
@@ -317,7 +328,12 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
                 lockingService.lockForSkillReporting(learner.userName, prerequisite.projectId)
                 if (!completion) {
                     int barrierPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
-                    completion = caller.submit({ learner.completeQuizAttempt(quiz.quizId, retake.id).body.passed } as Callable<Boolean>)
+                    completion = caller.submit({
+                        if (manualGrading) {
+                            return skillsService.gradeAnswer(learner.userName, quiz.quizId, retake.id, retakeAnswerId, true).body.doneGradingAttempt
+                        }
+                        return learner.completeQuizAttempt(quiz.quizId, retake.id).body.passed
+                    } as Callable<Boolean>)
                     new PollingConditions(timeout: 15).eventually {
                         assert jdbcTemplate.queryForObject('''select count(*) from pg_locks
                             where not granted and ? = any(pg_blocking_pids(pid))''', Integer, barrierPid) > 0
@@ -338,6 +354,11 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         cleanup:
         caller?.shutdown()
         assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
+
+        where:
+        operation             | manualGrading
+        'submission'          | false
+        'final manual grade'  | true
     }
 
     def "#operation clears all expired history and summaries only for the project user, including after initialization"() {

@@ -759,8 +759,14 @@ class QuizRunService {
         }
     }
 
-    @Transactional
     QuizAnswerGradingResult gradeQuestionAnswer(String userId, String quizId, Integer quizAttemptId, Integer answerDefId, QuizGradeAnswerReq gradeAnswerReq, Boolean aiAssistantGrader = false, Integer aiConfidenceLevel = null) {
+        // The AI executor has already obtained the provider response. Retry only the database work.
+        return withQuizDeadlockRetry('grading', quizAttemptId) {
+            gradeQuestionAnswerInTransaction(userId, quizId, quizAttemptId, answerDefId, gradeAnswerReq, aiAssistantGrader, aiConfidenceLevel)
+        }
+    }
+
+    private QuizAnswerGradingResult gradeQuestionAnswerInTransaction(String userId, String quizId, Integer quizAttemptId, Integer answerDefId, QuizGradeAnswerReq gradeAnswerReq, Boolean aiAssistantGrader, Integer aiConfidenceLevel) {
         String graderUserId = aiAssistantGrader ? AI_GRADER_USERID : userInfoService.getCurrentUser().username
         UserAttrs graderUserAttrs = userAttrsRepo.findByUserIdIgnoreCase(graderUserId)
 
@@ -915,19 +921,25 @@ class QuizRunService {
     }
 
     QuizGradedResult completeQuizAttempt(String userId, String quizId, Integer quizAttemptId) {
+        return withQuizDeadlockRetry('completion', quizAttemptId) {
+            completeQuizAttemptInTransaction(userId, quizId, quizAttemptId)
+        }
+    }
+
+    private <T> T withQuizDeadlockRetry(String operation, Integer quizAttemptId, Closure<T> work) {
         TransactionTemplate transaction = new TransactionTemplate(transactionManager)
         try {
-            return transaction.execute { completeQuizAttemptInTransaction(userId, quizId, quizAttemptId) }
+            return transaction.execute { work.call() }
         } catch (RuntimeException failure) {
             if (!ExceptionUtils.getThrowableList(failure).any { it instanceof SQLException && it.SQLState == '40P01' }) {
                 throw failure
             }
-            // A shared quiz can hold project A's reporting lock while waiting for B. A prerequisite
+            // Completing or finally grading a shared quiz can lock project A while waiting for B. A prerequisite
             // reported in B can award credit from an earlier quiz pass in A and take the locks in reverse.
-            // PostgreSQL aborts one transaction. Retry quiz completion once after rollback, including
-            // grading and every award; the skill reporting endpoint already retries its transaction.
-            log.info('Retrying completion of quiz attempt [{}] after a PostgreSQL deadlock', quizAttemptId)
-            return transaction.execute { completeQuizAttemptInTransaction(userId, quizId, quizAttemptId) }
+            // PostgreSQL aborts one transaction. Retry the whole quiz operation once after rollback;
+            // the skill reporting endpoint already retries its transaction.
+            log.info('Retrying {} of quiz attempt [{}] after a PostgreSQL deadlock', operation, quizAttemptId)
+            return transaction.execute { work.call() }
         }
     }
 
