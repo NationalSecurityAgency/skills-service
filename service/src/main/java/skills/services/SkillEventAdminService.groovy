@@ -220,7 +220,7 @@ class SkillEventAdminService {
         return results
     }
 
-    private static boolean isBulkRequestValidationError(SkillException failure, String projectId, String skillId) {
+    private boolean isBulkRequestValidationError(SkillException failure, String projectId, String skillId) {
         if (failure.fromDependentSkillAward) {
             return false
         }
@@ -228,14 +228,18 @@ class SkillEventAdminService {
         if (failure.errorCode == ErrorCode.SkillEventForQuizSkillIsNotAllowed) {
             return true
         }
-        if (!projectId.equalsIgnoreCase(failure.projectId)) {
-            return false
-        }
         // Subject validation puts the subject ID in the exception's skillId field.
         if (failure.errorCode in [ErrorCode.InsufficientProjectPoints, ErrorCode.InsufficientSubjectPoints]) {
-            return true
+            return resolveBulkReportProjectId(projectId, skillId).equalsIgnoreCase(failure.projectId)
         }
-        return skillId.equalsIgnoreCase(failure.skillId) && failure.errorCode in [ErrorCode.SkillNotFound, ErrorCode.ReadOnlySkill]
+        return projectId.equalsIgnoreCase(failure.projectId) && skillId.equalsIgnoreCase(failure.skillId) &&
+                failure.errorCode in [ErrorCode.SkillNotFound, ErrorCode.ReadOnlySkill]
+    }
+
+    private String resolveBulkReportProjectId(String projectId, String skillId) {
+        SkillDefMin requestedSkill = skillEventsSupportRepo.findByProjectIdAndSkillIdAndType(projectId, skillId, SkillDef.ContainerType.Skill)
+        // Direct reports to self-reportable imports validate points on the source skill.
+        return requestedSkill?.selfReportingType && requestedSkill.copiedFromProjectId ? requestedSkill.copiedFromProjectId : projectId
     }
 
     @Profile
