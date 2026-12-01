@@ -191,7 +191,7 @@ class ProjectUserRemovalQuizSpecs extends QuizSkillAchievementsBaseIntSpec {
         List deletions = skillsService.getUserActionsForQuiz(quiz.quizId).data.findAll { it.item == 'QuizAttempt' && it.action == 'Delete' }
         deletions.size() == 1
         skillsService.getQuizUserActionAttributes(quiz.quizId, deletions[0].id) == [
-                attemptId: attempt.id, status: 'NEEDS_GRADING', originatingProjectId: 'TestProject1', deletionSource: 'Remove User',
+                attemptId: attempt.id, status: 'NEEDS_GRADING', originatingProjectId: 'TestProject1', deletionSource: 'Remove User', removedViaProject: true,
         ]
         learner.getSkillsSummaryForCurrentUser('TestProject1').points == 0
         skillsService.getQuizRuns(quiz.quizId).totalCount == 0
@@ -401,7 +401,7 @@ class ProjectUserRemovalQuizSpecs extends QuizSkillAchievementsBaseIntSpec {
         deletions[0].quizId == sharedQuiz.quizId
         deletions[0].itemId == sharedAttempt.toString()
         quizAdmin.getQuizUserActionAttributes(sharedQuiz.quizId, deletions[0].id) == [
-                attemptId: sharedAttempt, status: 'PASSED', originatingProjectId: 'TestProject1', deletionSource: operation,
+                attemptId: sharedAttempt, status: 'PASSED', deletionSource: operation, removedViaProject: true,
         ]
         !quizAdmin.getUserActionsForQuiz(unrelatedQuiz.quizId).data.any { it.item == 'QuizAttempt' && it.action == 'Delete' }
 
