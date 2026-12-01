@@ -56,6 +56,11 @@ class RemoveSkillEventsForAUserExecutor implements VoidExecutionHandler<RemoveSk
         String profName = "${data.projectId}-${data.userId}-RemoveSkillEventsForAUserExecutor".toString()
         CProf.start(profName)
 
+        if (data.preserveOtherActivity) {
+            // Compaction can wait on activity written by a report that needs this project's lock.
+            // Take the compaction lock first so cleanup cannot complete that wait cycle.
+            lockingService.lockEventCompaction()
+        }
         lockingService.lockForSkillReporting(data.userId, data.projectId)
         List<SkillDefMin> skills = data.skillRefIds.collect { Integer id -> skillDefRepo.findSkillDefMinById(id) }.findAll { it != null }
         List<Integer> localIds = skills.findAll { SkillDefMin skill -> !skill.copiedFrom }.collect { SkillDefMin skill -> skill.id }
