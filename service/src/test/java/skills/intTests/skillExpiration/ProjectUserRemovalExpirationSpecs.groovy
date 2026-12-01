@@ -26,6 +26,7 @@ import skills.quizLoading.QuizRunService
 import skills.quizLoading.QuizSettings
 import skills.services.LockingService
 import skills.services.UserEventService
+import skills.services.admin.BatchOperationsTransactionalAccessor
 import skills.services.admin.UserAchievementExpirationService
 import skills.services.attributes.ExpirationAttrs
 import skills.services.attributes.SkillAttributeService
@@ -50,6 +51,7 @@ import static skills.intTests.utils.SkillsFactory.*
 class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
 
     @Autowired QuizRunService quizRunService
+    @Autowired BatchOperationsTransactionalAccessor batchOperationsTransactionalAccessor
 
     @Autowired ExpireUserAchievementsTaskExecutor expirationExecutor
     @Autowired SettingsService settingsService
@@ -250,6 +252,47 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         'Expiration'     | true
         'Expiration'     | false
         'Event deletion' | true
+    }
+
+    def "activity cleanup waits for compaction and decrements the weekly bucket"() {
+        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [skill])
+        String userId = getRandomUsers(1)[0]
+        SkillsService learner = createService(userId)
+        String username = skillsService.getUsername(userId)
+        Date performedOn = new Date() - 14
+        assert skillsService.addSkill(skill, userId, performedOn).body.skillApplied
+        Integer eventId = skillsService.getPerformedSkills(userId, skill.projectId).data.first().id as Integer
+        Integer skillRefId = userPerformedSkillRepo.findById(eventId).orElseThrow().skillRefId
+        // The same bucket also contains an activity event with no credit to remove.
+        userEventService.recordEvent(skill.projectId, skillRefId, username, performedOn)
+        Date queryStart = performedOn - 7
+        assert userEventService.getUserEventCountsForSkillId(skill.projectId, skill.skillId, queryStart)*.count.sum(0) == 2
+        ExecutorService caller = Executors.newSingleThreadExecutor()
+        Future<?> cleanupTask
+
+        when:
+        new TransactionTemplate(transactionManager).executeWithoutResult {
+            lockingService.lockEventCompaction()
+            int barrierPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
+            cleanupTask = caller.submit({
+                batchOperationsTransactionalAccessor.batchRemovePerformedSkillsForUserAndSpecificSkills(username, skill.projectId, [skillRefId], true)
+            } as Runnable)
+            new PollingConditions(timeout: 15).eventually {
+                assert jdbcTemplate.queryForObject('''select count(*) from pg_locks
+                    where not granted and ? = any(pg_blocking_pids(pid))''', Integer, barrierPid) > 0
+            }
+            userEventService.compactDailyEvents()
+        }
+        cleanupTask.get(20, TimeUnit.SECONDS)
+
+        then:
+        learner.getSkillsSummaryForCurrentUser(skill.projectId).points == 0
+        userEventService.getUserEventCountsForSkillId(skill.projectId, skill.skillId, queryStart)*.count.sum(0) == 1
+
+        cleanup:
+        caller?.shutdown()
+        assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
     }
 
     def "a passing retake at maximum points waits for the reporting lock used by quiz cleanup"() {
