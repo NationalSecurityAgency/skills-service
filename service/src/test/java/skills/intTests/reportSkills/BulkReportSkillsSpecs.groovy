@@ -19,6 +19,7 @@ import groovy.util.logging.Slf4j
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsFactory
+import skills.intTests.utils.SkillsService
 import spock.lang.Requires
 
 @Slf4j
@@ -50,6 +51,52 @@ class BulkReportSkillsSpecs extends DefaultIntSpec {
         res.body.userIdsAppliedCount == sampleUserIds.size()
         res.body.userIdsNotAppliedCount == 0
         res.body.userIdsErrored.size() == 0
+    }
+
+    def "bulk reporting returns committed awards and only the learner whose retry failed"() {
+        Map skill = SkillsFactory.createSkill(1, 1, 1, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(SkillsFactory.createProject(), SkillsFactory.createSubject(), [skill])
+        List<String> users = getRandomUsers(3)
+        SkillsService first = createService(users[0])
+        SkillsService failed = createService(users[1])
+        SkillsService last = createService(users[2])
+        String failedUsername = skillsService.getUsername(users[1])
+        String failedRequestId = skillsService.getUserId(users[1], false)
+        Date reportDate = new Date()
+        jdbcTemplate.execute("""create function bulk_award_test_failure() returns trigger language plpgsql as \$\$
+            begin
+                if new.user_id = '${failedUsername}' and new.project_id = '${skill.projectId}' then
+                    raise exception 'injected bulk award deadlock' using errcode = '40P01';
+                end if;
+                return new;
+            end;
+            \$\$""")
+        jdbcTemplate.execute('''create trigger bulk_award_test_failure before insert on user_performed_skill
+            for each row execute function bulk_award_test_failure()''')
+
+        when:
+        Map result = skillsService.bulkAddSkill(skill, users, reportDate).body
+
+        then:
+        result.userIdsAppliedCount == 2
+        result.userIdsNotAppliedCount == 0
+        result.userIdsErrored == [failedRequestId]
+        first.getSkillsSummaryForCurrentUser(skill.projectId).points == 100
+        failed.getSkillsSummaryForCurrentUser(skill.projectId).points == 0
+        last.getSkillsSummaryForCurrentUser(skill.projectId).points == 100
+
+        when:
+        jdbcTemplate.execute('drop trigger bulk_award_test_failure on user_performed_skill')
+        Map retry = skillsService.bulkAddSkill(skill, result.userIdsErrored, reportDate).body
+
+        then:
+        retry.userIdsAppliedCount == 1
+        retry.userIdsErrored == []
+        failed.getSkillsSummaryForCurrentUser(skill.projectId).points == 100
+
+        cleanup:
+        jdbcTemplate.execute('drop trigger if exists bulk_award_test_failure on user_performed_skill')
+        jdbcTemplate.execute('drop function if exists bulk_award_test_failure()')
     }
 
     @Requires({ env["SPRING_PROFILES_ACTIVE"] == "pki" })

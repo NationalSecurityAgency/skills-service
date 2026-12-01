@@ -151,26 +151,9 @@ class SkillEventAdminService {
     @Profile
     BulkSkillEventResult bulkReportSkills(String projectId, String skillId, List<String> userIds, Date incomingSkillDate) {
         // collect userIds outside of the DB transaction
-        BulkUserLookupResult res = bulkLookupUserNames(userIds, projectId, skillId)
-
-        if (!res) {
-            log.warn("No user names for found for userIds [${userIds}]")
-            return new BulkSkillEventResult(
-                    projectId: projectId,
-                    skillId: skillId,
-                    userIdsErrored: userIds,
-            )
-        }
-
-        Map<String, SkillEventResult> results = bulkReportSkillsInternal(projectId, skillId, res.requestedUserIds, incomingSkillDate)
-        if (!results) {
-            log.warn("No skills were report for projectId [${projectId}], skillId [${skillId}], userIds [${userIds}]")
-            return new BulkSkillEventResult(
-                    projectId: projectId,
-                    skillId: skillId,
-                    userIdsErrored: userIds,
-            )
-        }
+        List<Map.Entry<String, String>> users = bulkLookupUserNames(userIds, projectId, skillId)
+        List<String> userIdsErrored = []
+        Map<String, SkillEventResult> results = bulkReportSkillsInternal(projectId, skillId, users, incomingSkillDate, userIdsErrored)
 
         // perform notification and metrics logging
         performBulkReportSkillNotifications(results)
@@ -178,10 +161,10 @@ class SkillEventAdminService {
         BulkSkillEventResult bulkResult = new BulkSkillEventResult(
                 projectId: projectId,
                 skillId: skillId,
-                name: results.values().first().name,
+                name: results ? results.values().first().name : null,
                 userIdsAppliedCount: results.values().count { it.skillApplied },
                 userIdsNotAppliedCount: results.values().count { !it.skillApplied },
-                userIdsErrored: res.userIdsErrored,
+                userIdsErrored: userIdsErrored,
         )
 
         log.debug("Completed bulk skill report [${bulkResult}]")
@@ -189,35 +172,48 @@ class SkillEventAdminService {
     }
 
     @Profile
-    BulkUserLookupResult bulkLookupUserNames(List<String> userIds, String projectId, String skillId) {
-        BulkUserLookupResult res = new BulkUserLookupResult()
-        List<Callable<String>> listToSubmit = userIds.collect { final requestedUserId ->
+    private List<Map.Entry<String, String>> bulkLookupUserNames(List<String> userIds, String projectId, String skillId) {
+        List<Callable<Map.Entry<String, String>>> listToSubmit = userIds.collect { String requestedUserId ->
             ThreadPoolUtils.callable {
                 String userId
                 try {
                     userId = userInfoService.getUserName(requestedUserId, false)
                 } catch (Exception e) {
                     log.warn("Error reporting skillId [${projectId}], [${skillId}] for user [${requestedUserId}]: [${e.message}]")
-                    res.userIdsErrored.add(requestedUserId)
                 }
-                return userId
+                return new AbstractMap.SimpleImmutableEntry<String, String>(requestedUserId, userId)
             }
         }
-        res.requestedUserIds = pool.submitAndGetResults(listToSubmit)
-
-        return res
+        return pool.submitAndGetResults(listToSubmit)
     }
 
     @Profile
-    private Map<String, SkillEventResult> bulkReportSkillsInternal(String projectId, String skillId, List<String> userIds, Date incomingSkillDate) {
+    private Map<String, SkillEventResult> bulkReportSkillsInternal(String projectId, String skillId, List<Map.Entry<String, String>> users, Date incomingSkillDate, List<String> userIdsErrored) {
         Map<String, SkillEventResult> results = [:]
-        for (String userId : userIds) {
+        for (Map.Entry<String, String> user : users) {
+            String userId = user.value
+            if (!userId) {
+                userIdsErrored.add(user.key)
+                continue
+            }
             // A prerequisite award can deadlock with a shared quiz. Each learner has a separate
             // transaction, so retry only the rolled-back award, never earlier committed awards.
-            SkillEventResult result = RetryUtil.retryPostgresDeadlockOnce("bulk skill report for project [${projectId}], skill [${skillId}]") {
-                skillEventsTransactionalService.reportSkillInternal(projectId, skillId, userId, incomingSkillDate)
+            try {
+                SkillEventResult result = RetryUtil.retryPostgresDeadlockOnce("bulk skill report for project [${projectId}], skill [${skillId}]") {
+                    skillEventsTransactionalService.reportSkillInternal(projectId, skillId, userId, incomingSkillDate)
+                }
+                results.put(userId, result)
+            } catch (RuntimeException failure) {
+                // Preserve request-wide validation errors when no learner outcome has committed.
+                if (!results && failure instanceof SkillException && projectId.equalsIgnoreCase(failure.projectId) &&
+                        (!failure.skillId || skillId.equalsIgnoreCase(failure.skillId)) &&
+                        (failure.errorCode in [ErrorCode.InsufficientProjectPoints, ErrorCode.InsufficientSubjectPoints,
+                                               ErrorCode.SkillNotFound, ErrorCode.ReadOnlySkill, ErrorCode.SkillEventForQuizSkillIsNotAllowed])) {
+                    throw failure
+                }
+                log.warn('Failed bulk skill report for user [{}], project [{}], skill [{}]', userId, projectId, skillId, failure)
+                userIdsErrored.add(user.key)
             }
-            results.put(userId, result)
         }
         return results
     }
@@ -632,11 +628,17 @@ class SkillEventAdminService {
     @Profile
     private void performBulkReportSkillNotifications(Map<String, SkillEventResult> results) {
         results.each { String userId, SkillEventResult result ->
-            if (result.skillApplied) {
-                skillEventPublisher.publishSkillUpdate(result, userId)
+            try {
+                if (result.skillApplied) {
+                    skillEventPublisher.publishSkillUpdate(result, userId)
+                }
+                metricsLogger.logSkillReported(userId, result)
+                matomoReporter.reportSkill(userId, result.projectId, result.skillId)
+            } catch (RuntimeException failure) {
+                // A publication failure must not turn committed awards into retry candidates.
+                log.error('Failed to publish committed bulk skill report for user [{}], project [{}], skill [{}]',
+                        userId, result.projectId, result.skillId, failure)
             }
-            metricsLogger.logSkillReported(userId, result)
-            matomoReporter.reportSkill(userId, result.projectId, result.skillId)
         }
     }
 
@@ -751,8 +753,4 @@ class SkillEventAdminService {
         return skillDefinition
     }
 
-    static class BulkUserLookupResult {
-        List<String> requestedUserIds
-        List<String> userIdsErrored = []
-    }
 }
