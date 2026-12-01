@@ -369,7 +369,14 @@ interface UserPerformedSkillRepo extends JpaRepository<UserPerformedSkill, Integ
 
     @Nullable
     // returns oldest UPS for skill/user
-    UserPerformedSkill findTopBySkillRefIdAndUserIdOrderByPerformedOnAsc(Integer skillRefId, String userId)
+    @Query(value = '''
+        select performed.* from user_performed_skill performed
+        join skill_definition skill on skill.id = performed.skill_ref_id
+        where performed.skill_ref_id = ?1 and performed.user_id = ?2
+        order by performed.performed_on, performed.id
+        limit 1 for key share of skill
+    ''', nativeQuery = true)
+    UserPerformedSkill findOldestCreditForRenewal(Integer skillRefId, String userId)
 
     @Nullable
     // returns most recent UPS for skill/user

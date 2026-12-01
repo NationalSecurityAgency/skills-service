@@ -746,6 +746,7 @@ class SkillsAdminService {
         }
 
         // FOR UPDATE conflicts with the foreign-key checks for new descendants and catalog copies.
+        // Lock leaf skills before their containers: an award inserts skill credit before subject credit.
         // Re-read after taking these locks to catch changes committed while we waited.
         if (skillRefIds) {
             skillDefRepo.lockSkillDefinitionsForDeletion(skillRefIds)
