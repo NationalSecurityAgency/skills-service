@@ -17,6 +17,7 @@ package skills.intTests.catalog
 
 import groovy.json.JsonOutput
 import org.springframework.beans.factory.annotation.Autowired
+import skills.intTests.utils.SkillsClientException
 import skills.storage.model.SkillApproval
 import skills.storage.model.SkillDef
 import skills.storage.repos.SkillApprovalRepo
@@ -120,6 +121,39 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
         skillsService.getUserStats(project2.projectId, user).userTotalPoints == 0
     }
 
+
+    def "bulk reporting a catalog import preserves #errorCode from the source skill"() {
+        Map sourceProject = createProject(1)
+        Map sourceSubject = createSubject(1, 1)
+        Map importProject = createProject(2)
+        Map importSubject = createSubject(2, 1)
+        Map source = createSkill(1, 1, 1, 0, 1, 0, 200) + [selfReportingType: SkillDef.SelfReportingType.HonorSystem]
+        skillsService.createProjectAndSubjectAndSkills(sourceProject, sourceSubject, [source])
+        skillsService.createProjectAndSubjectAndSkills(importProject, importSubject, [createSkill(2, 1, 2, 0, 1, 0, 100)])
+        skillsService.exportSkillToCatalog(sourceProject.projectId, source.skillId)
+        skillsService.importSkillFromCatalogAndFinalize(importProject.projectId, importSubject.subjectId, sourceProject.projectId, source.skillId)
+        if (hasOtherSubject) {
+            skillsService.createSubject(createSubject(1, 2))
+            skillsService.createSkill(createSkill(1, 2, 2, 0, 1, 0, 100))
+        }
+        skillsService.createSkill(source + [pointIncrement: 10])
+        List<String> users = getRandomUsers(2)
+
+        when:
+        skillsService.bulkAddSkill([projectId: importProject.projectId, skillId: source.skillId], users, new Date())
+
+        then:
+        SkillsClientException exception = thrown(SkillsClientException)
+        exception.message.contains("errorCode:${errorCode}")
+        exception.message.contains("projectId:${sourceProject.projectId}")
+        exception.message.contains('success:false')
+        !hasOtherSubject || exception.message.contains("skillId:${sourceSubject.subjectId}")
+
+        where:
+        hasOtherSubject | errorCode
+        false           | 'InsufficientProjectPoints'
+        true            | 'InsufficientSubjectPoints'
+    }
 
     def "report self-report approval request on skill imported from catalog"() {
         def project1 = createProject(1)
