@@ -586,6 +586,9 @@ interface SkillDefRepo extends CrudRepository<SkillDef, Integer>, PagingAndSorti
     @Query('''select s from SkillDef s where s.copiedFrom = ?1''')
     List<SkillDef> findSkillsCopiedFrom(int skillRefId)
 
+    @Query(value = 'select id from skill_definition where id in (:skillRefIds) order by id for update', nativeQuery = true)
+    List<Integer> lockSkillDefinitionsForDeletion(@Param('skillRefIds') Collection<Integer> skillRefIds)
+
     @Nullable
     @Query('''
         select s.id as id,

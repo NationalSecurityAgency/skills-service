@@ -282,9 +282,11 @@ class ProjAdminService {
     @Transactional()
     void deleteProject(String projectId) {
         log.debug("Deleting project with id [{}]", projectId)
-        if (!existsByProjectId(projectId)) {
+        ProjDef project = projDefRepo.findByProjectIdIgnoreCase(projectId)
+        if (!project) {
             throw new SkillException("Project with id [${projectId}] does NOT exist")
         }
+        projectId = project.projectId
 
         if (globalBadgesService.isProjectUsedInGlobalBadge(projectId)) {
             throw new SkillException("Project with id [${projectId}] cannot be deleted as it is currently referenced by one or more global badges")

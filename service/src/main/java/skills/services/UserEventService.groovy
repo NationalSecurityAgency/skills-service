@@ -317,10 +317,10 @@ class UserEventService {
 
         // to guard against an event being decremented in the window where performedOn < now-maxDailyDays
         // but compaction has not yet run for that day, we need to first check if a DAILY event type exists for this event
-        UserEvent event = userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, dailyEventTime, EventType.DAILY)
+        UserEvent event = userEventsRepo.findAndLockByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, dailyEventTime, EventType.DAILY)
         if (event) {
             decrementEvent(event)
-        } else if ((event = userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, weeklyEventTime, EventType.WEEKLY)) != null){
+        } else if ((event = userEventsRepo.findAndLockByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, weeklyEventTime, EventType.WEEKLY)) != null){
             decrementEvent(event)
         } else {
             throw new SkillException("Unable to remove event for skillRefId" +

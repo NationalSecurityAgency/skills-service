@@ -68,6 +68,203 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         settingsService.deleteGlobalSetting(ExpireUserAchievementsTaskExecutor.SKILL_EXPIRATION_LAST_RUN_DATE)
     }
 
+    def "#container deletion removes catalog copies and recalculates importing project totals"() {
+        Map project = createProject(1)
+        Map subject = createSubject(1, 1)
+        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(project, subject, [skill])
+        Map destination = createProject(2)
+        Map destinationSubject = createSubject(2, 1)
+        skillsService.createProjectAndSubjectAndSkills(destination, destinationSubject, [])
+        skillsService.exportSkillToCatalog(project.projectId, skill.skillId)
+        skillsService.bulkImportSkillsFromCatalogAndFinalize(destination.projectId, destinationSubject.subjectId,
+                [[projectId: project.projectId, skillId: skill.skillId]])
+        assert skillsService.getProject(destination.projectId).totalPoints == 100
+        Integer skillRefId = skillDefRepo.findByProjectIdAndSkillId(project.projectId, skill.skillId).id
+        ExecutorService callers = container == 'subject' ? Executors.newSingleThreadExecutor() : null
+        Map deletionResult
+
+        when:
+        if (container == 'subject') {
+            Future<Map> deletion
+            new TransactionTemplate(transactionManager).executeWithoutResult {
+                lockingService.lockForSkillExpirationOrDeletion(skillRefId)
+                int barrierPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
+                deletion = callers.submit({ skillsService.deleteSubject(subject) } as Callable<Map>)
+                waitForBlockedTransaction(barrierPid)
+            }
+            deletionResult = deletion.get(20, TimeUnit.SECONDS)
+        } else {
+            deletionResult = skillsService.deleteProject(project.projectId.toUpperCase(Locale.ROOT))
+        }
+
+        then:
+        deletionResult.success
+        container == 'project' ? !skillsService.getProjects().any { it.projectId == project.projectId } : skillsService.getSubjects(project.projectId).empty
+        !skillDefRepo.findByProjectIdAndSkillId(project.projectId, skill.skillId)
+        skillsService.getSkillsForSubject(destination.projectId, destinationSubject.subjectId).empty
+        skillsService.getProject(destination.projectId).totalPoints == 0
+
+        cleanup:
+        callers?.shutdown()
+        assert callers == null || callers.awaitTermination(30, TimeUnit.SECONDS)
+
+        where:
+        container << ['subject', 'project']
+    }
+
+    def "catalog removal waits for the source deletion lock before removing any copy"() {
+        Map source = createSkill(1, 1, 1, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [source])
+        skillsService.exportSkillToCatalog(source.projectId, source.skillId)
+        List<Map> destinations = [createSubject(2, 1), createSubject(3, 1)]
+        destinations.eachWithIndex { Map subject, int index ->
+            skillsService.createProjectAndSubjectAndSkills(createProject(index + 2), subject, [])
+            skillsService.bulkImportSkillsFromCatalog(subject.projectId, subject.subjectId,
+                    [[projectId: source.projectId, skillId: source.skillId]])
+        }
+        Integer sourceRefId = skillDefRepo.findByProjectIdAndSkillId(source.projectId, source.skillId).id
+        ExecutorService caller = Executors.newSingleThreadExecutor()
+        Future<Map> removal
+
+        when:
+        new TransactionTemplate(transactionManager).executeWithoutResult {
+            lockingService.lockForSkillExpirationOrDeletion(sourceRefId)
+            int barrierPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
+            removal = caller.submit({ skillsService.removeSkillFromCatalog(source.projectId, source.skillId) } as Callable<Map>)
+            waitForBlockedTransaction(barrierPid)
+        }
+
+        then:
+        removal.get(20, TimeUnit.SECONDS).success
+        skillsService.getSkillsForSubject(source.projectId, source.subjectId)*.skillId == [source.skillId]
+        destinations.every { Map subject -> skillsService.getSkillsForSubject(subject.projectId, subject.subjectId).empty }
+
+        cleanup:
+        caller?.shutdown()
+        assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
+    }
+
+    def "group deletion can be retried when a child is added while it waits for locks"() {
+        Map group = createSkillsGroup(1, 1, 20)
+        Map firstSkill = createSkill(1, 1, 1)
+        Map newSkill = createSkill(1, 1, 2)
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [group])
+        skillsService.assignSkillToSkillsGroup(group.skillId, firstSkill)
+        Integer firstSkillRefId = skillDefRepo.findByProjectIdAndSkillId(firstSkill.projectId, firstSkill.skillId).id
+        ExecutorService caller = Executors.newSingleThreadExecutor()
+        Future<Map> deletion
+
+        when:
+        new TransactionTemplate(transactionManager).executeWithoutResult {
+            lockingService.lockForSkillExpirationOrDeletion(firstSkillRefId)
+            int barrierPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
+            deletion = caller.submit({ skillsService.deleteSkill(group) } as Callable<Map>)
+            waitForBlockedTransaction(barrierPid)
+            skillsService.assignSkillToSkillsGroup(group.skillId, newSkill)
+        }
+        deletion.get(20, TimeUnit.SECONDS)
+
+        then:
+        ExecutionException failure = thrown()
+        failure.cause.message.contains('Skills changed while preparing deletion')
+        skillsService.getSkillsForGroup(group.projectId, group.skillId)*.skillId.toSet() == [firstSkill.skillId, newSkill.skillId].toSet()
+
+        when:
+        skillsService.deleteSkill(group)
+
+        then:
+        skillsService.getSkillsForSubject(group.projectId, group.subjectId, true).empty
+
+        cleanup:
+        caller?.shutdown()
+        assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
+    }
+
+    def "groups that import from each other lock their shared copies in the same order"() {
+        Map firstProject = createProject(1)
+        Map secondProject = createProject(2)
+        Map firstSubject = createSubject(1, 1)
+        Map secondSubject = createSubject(2, 1)
+        Map firstGroup = createSkillsGroup(1, 1, 20)
+        Map secondGroup = createSkillsGroup(2, 1, 20)
+        Map firstSkill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        Map secondSkill = createSkill(2, 1, 2, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(firstProject, firstSubject, [firstGroup])
+        skillsService.createProjectAndSubjectAndSkills(secondProject, secondSubject, [secondGroup])
+        skillsService.assignSkillToSkillsGroup(firstGroup.skillId, firstSkill)
+        skillsService.assignSkillToSkillsGroup(secondGroup.skillId, secondSkill)
+        skillsService.exportSkillToCatalog(firstProject.projectId, firstSkill.skillId)
+        skillsService.exportSkillToCatalog(secondProject.projectId, secondSkill.skillId)
+        skillsService.bulkImportSkillsIntoGroupFromCatalog(secondProject.projectId, secondSubject.subjectId, secondGroup.skillId,
+                [[projectId: firstProject.projectId, skillId: firstSkill.skillId]])
+        skillsService.bulkImportSkillsIntoGroupFromCatalog(firstProject.projectId, firstSubject.subjectId, firstGroup.skillId,
+                [[projectId: secondProject.projectId, skillId: secondSkill.skillId]])
+        Integer lastCopyId = skillDefRepo.findByProjectIdAndSkillId(firstProject.projectId, secondSkill.skillId).id
+        ExecutorService callers = Executors.newFixedThreadPool(2)
+        Future<Map> firstDeletion
+        Future<Map> secondDeletion
+
+        when:
+        new TransactionTemplate(transactionManager).executeWithoutResult {
+            lockingService.lockForSkillExpirationOrDeletion(lastCopyId)
+            int barrierPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
+            firstDeletion = callers.submit({ skillsService.deleteSkill(firstGroup) } as Callable<Map>)
+            waitForBlockedTransaction(barrierPid)
+            secondDeletion = callers.submit({ skillsService.deleteSkill(secondGroup) } as Callable<Map>)
+            waitForSecondBlockedTransaction(new PollingConditions(timeout: 15), barrierPid)
+        }
+
+        then:
+        firstDeletion.get(20, TimeUnit.SECONDS).success
+        secondDeletion.get(20, TimeUnit.SECONDS).success
+        skillsService.getSkillsForSubject(firstProject.projectId, firstSubject.subjectId, true).empty
+        skillsService.getSkillsForSubject(secondProject.projectId, secondSubject.subjectId, true).empty
+
+        cleanup:
+        callers?.shutdown()
+        assert callers == null || callers.awaitTermination(30, TimeUnit.SECONDS)
+    }
+
+    def "deleting an individual event preserves a concurrent activity increment"() {
+        Map project = createProject(1)
+        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(project, createSubject(1, 1), [skill])
+        SkillsService learner = createService(getRandomUsers(1)[0])
+        assert skillsService.addSkill(skill, learner.userName).body.skillApplied
+        Integer skillRefId = skillDefRepo.findByProjectIdAndSkillId(project.projectId, skill.skillId).id
+        Map event = skillsService.getPerformedSkills(learner.userName, project.projectId).data.first()
+        Date performedOn = userPerformedSkillRepo.findById(event.id as Integer).orElseThrow().performedOn
+        ExecutorService callers = Executors.newSingleThreadExecutor()
+        Future<Map> deletion
+
+        when:
+        new TransactionTemplate(transactionManager).executeWithoutResult {
+            // Unapplied reports increment activity without acquiring the learner's progress locks.
+            userEventService.recordEvent(project.projectId, skillRefId, learner.userName, performedOn)
+            int barrierPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
+            deletion = callers.submit({ skillsService.deleteSkillEvent([
+                    projectId: project.projectId, skillId: skill.skillId, userId: learner.userName, timestamp: performedOn.time]) } as Callable<Map>)
+            waitForBlockedTransaction(barrierPid)
+        }
+
+        then:
+        deletion.get(20, TimeUnit.SECONDS).success
+        learner.getSkillsSummaryForCurrentUser(project.projectId).points == 0
+        userEventService.getUserEventCountsForSkillId(project.projectId, skill.skillId, performedOn - 1)*.count.sum(0) == 1
+
+        cleanup:
+        callers?.shutdown()
+        assert callers == null || callers.awaitTermination(30, TimeUnit.SECONDS)
+    }
+
+    private void waitForBlockedTransaction(int barrierPid) {
+        new PollingConditions(timeout: 15).eventually {
+            assert jdbcTemplate.queryForObject('''select count(*) from pg_locks
+                where not granted and ? = any(pg_blocking_pids(pid))''', Integer, barrierPid) > 0
+        }
+    }
+
     def "#expirationType expiration waits for Remove User before moving the learner's achievement"() {
         String projectId = 'TestProject1'
         Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)

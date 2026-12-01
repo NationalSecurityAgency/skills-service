@@ -41,7 +41,6 @@ import skills.storage.model.Notification
 import skills.storage.model.SkillAttributesDef
 import skills.storage.model.SkillDefMin
 import skills.storage.model.UserAchievement
-import skills.storage.model.UserPerformedSkill
 import skills.storage.model.auth.RoleName
 import skills.storage.model.auth.UserRole
 import skills.storage.repos.*
@@ -154,11 +153,26 @@ class UserAchievementExpirationService {
                     skillAttributesDef.skillRefId, expirationThreshold.toDate()
                 )
                 log.info("Sending warning emails for [${achievementsThatWillExpire.size()}] achievements for skill: ${skillAttributesDef.skillRefId}")
-                achievementsThatWillExpire.each { UserAchievement achievement ->
-                    if (achievement.expirationNotificationState != EXPIRATION_WARNING_NOTIFICATION_SENT && isUserStillPermitted(achievement.projectId, achievement.userId)) {
+                TransactionTemplate learnerTransaction = newTransaction()
+                for (UserAchievement candidate : achievementsThatWillExpire) {
+                    boolean stillCurrent = learnerTransaction.execute {
+                        Integer skillRefId = skillAttributesDef.skillRefId
+                        lockingService.lockForLearnerProgress(candidate.userId)
+                        lockingService.lockForSkillReporting(candidate.userId, candidate.projectId)
+                        lockingService.lockForSkillExpirationOrDeletion(skillRefId)
+                        SkillAttributesDef current = skillAttributesDefRepo.findAndLockById(skillAttributesDef.id)
+                        if (current == null || skillAttributeService.convertAttrs(current, ExpirationAttrs) != expirationAttrs) {
+                            return false
+                        }
+                        UserAchievement achievement = userAchievementRepo.findById(candidate.id).orElse(null)
+                        Date latestPerformedOn = userPerformedSkillRepo.findLatestPerformedOn(skillRefId, candidate.userId).orElse(null)
+                        if (!achievement || achievement.expirationNotificationState == EXPIRATION_WARNING_NOTIFICATION_SENT ||
+                                !latestPerformedOn?.before(expirationThreshold.toDate()) || latestPerformedOn.before(achievedOnOlderThan.toDate()) ||
+                                !isUserStillPermitted(candidate.projectId, candidate.userId)) {
+                            return true
+                        }
                         String publicUrl = featureService.getPublicUrl()
-                        UserPerformedSkill mostRecentUPS = userPerformedSkillRepo.findTopBySkillRefIdAndUserIdOrderByPerformedOnDesc(skillAttributesDef.skillRefId, achievement.userId)
-                        LocalDateTime retentionDeadline = LocalDateTime.ofInstant((mostRecentUPS.performedOn + expirationAttrs.every).toInstant(), ZoneId.systemDefault())
+                        LocalDateTime retentionDeadline = LocalDateTime.ofInstant((latestPerformedOn + expirationAttrs.every).toInstant(), ZoneId.systemDefault())
                         Notifier.NotificationRequest request = new Notifier.NotificationRequest(
                                 userIds: [achievement.userId],
                                 type: Notification.Type.SkillDailyExpirationWarning.toString(),
@@ -176,6 +190,10 @@ class UserAchievementExpirationService {
 
                         achievement.expirationNotificationState = EXPIRATION_WARNING_NOTIFICATION_SENT
                         userAchievementRepo.save(achievement)
+                        return true
+                    }
+                    if (!stillCurrent) {
+                        return
                     }
                 }
             }

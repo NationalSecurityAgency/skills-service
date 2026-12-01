@@ -721,9 +721,61 @@ class SkillsAdminService {
 
     @Transactional
     void deleteSkill(String projectId, String skillId, boolean trackUserActionHistory = true) {
-        log.debug("Deleting skill with project id [{}] and skill id [{}]", projectId, skillId)
-        SkillDef skillDefinition = skillDefRepo.findByProjectIdAndSkillIdIgnoreCaseAndTypeIn(projectId, skillId, [SkillDef.ContainerType.Skill, SkillDef.ContainerType.SkillsGroup])
+        SkillDef skillDefinition = findSkillForDeletion(projectId, skillId)
         assert skillDefinition, "DELETE FAILED -> no skill with project find with projectId=[$projectId], skillId=[$skillId]"
+        List<SkillDef> current = lockSkillsForDeletion {
+            SkillDef skill = findSkillForDeletion(projectId, skillId)
+            skill ? [skill] : []
+        }
+        if (current && current.first().id == skillDefinition.id) {
+            deleteSkillDefinition(current.first(), trackUserActionHistory)
+        }
+    }
+
+    private SkillDef findSkillForDeletion(String projectId, String skillId) {
+        skillDefRepo.findByProjectIdAndSkillIdIgnoreCaseAndTypeIn(projectId, skillId, [SkillDef.ContainerType.Skill, SkillDef.ContainerType.SkillsGroup])
+    }
+
+    List<SkillDef> lockSkillsForDeletion(Closure<List<SkillDef>> findRoots) {
+        // Groups can contain each other's catalog copies. Gather the entire cascade before locking any skill.
+        Set<Integer> skillRefIds = collectDeletionSkillRefs(findRoots.call())
+        skillRefIds.each { Integer skillRefId ->
+            lockingService.lockForSkillExpirationOrDeletion(skillRefId)
+        }
+
+        // FOR UPDATE conflicts with the foreign-key checks for new descendants and catalog copies.
+        // Re-read after taking these locks to catch changes committed while we waited.
+        if (skillRefIds) {
+            skillDefRepo.lockSkillDefinitionsForDeletion(skillRefIds)
+        }
+        List<SkillDef> currentRoots = findRoots.call()
+        if (!skillRefIds.containsAll(collectDeletionSkillRefs(currentRoots))) {
+            throw new SkillException('Skills changed while preparing deletion. Please retry the deletion.')
+        }
+        return currentRoots
+    }
+
+    private Set<Integer> collectDeletionSkillRefs(Collection<SkillDef> skills) {
+        Set<Integer> skillRefIds = new TreeSet<>()
+        List<SkillDef> pending = new ArrayList<>(skills)
+        while (pending) {
+            SkillDef skill = pending.remove(pending.size() - 1)
+            if (skillRefIds.add(skill.id)) {
+                if (skill.type == SkillDef.ContainerType.Subject) {
+                    pending.addAll(ruleSetDefGraphService.getChildrenSkills(skill, [SkillRelDef.RelationshipType.RuleSetDefinition, SkillRelDef.RelationshipType.GroupSkillToSubject]))
+                } else if (skill.type == SkillDef.ContainerType.SkillsGroup) {
+                    pending.addAll(ruleSetDefGraphService.getChildrenSkills(skill, [SkillRelDef.RelationshipType.SkillsGroupRequirement]))
+                }
+                pending.addAll(skillDefRepo.findSkillsCopiedFrom(skill.id))
+            }
+        }
+        return skillRefIds
+    }
+
+    private void deleteSkillDefinition(SkillDef skillDefinition, boolean trackUserActionHistory) {
+        String projectId = skillDefinition.projectId
+        String skillId = skillDefinition.skillId
+        log.debug("Deleting skill with project id [{}] and skill id [{}]", projectId, skillId)
 
         if (globalBadgesService.isSkillUsedInGlobalBadge(skillDefinition)) {
             throw new SkillException("Skill with id [${skillId}] cannot be deleted as it is currently referenced by one or more global badges")
@@ -732,14 +784,10 @@ class SkillsAdminService {
         SkillDef subject = ruleSetDefGraphService.getMySubjectParent(skillDefinition.id)
         if (skillDefinition.type == SkillDef.ContainerType.SkillsGroup) {
             List<SkillDef> childSkills = ruleSetDefGraphService.getChildrenSkills(skillDefinition, [SkillRelDef.RelationshipType.SkillsGroupRequirement])
-            childSkills.collect { it.id }.sort().each { Integer childSkillRefId ->
-                lockingService.lockForSkillExpirationOrDeletion(childSkillRefId)
-            }
             childSkills.each {
                 removeCatalogImportedSkills(it)
             }
         } else {
-            lockingService.lockForSkillExpirationOrDeletion(skillDefinition.id)
             removeCatalogImportedSkills(skillDefinition)
         }
 
@@ -798,7 +846,10 @@ class SkillsAdminService {
         List<SkillDefWithExtra> related = skillDefWithExtraRepo.findSkillsCopiedFrom(skillDefinition.id)
         log.info("catalog skill is being deleted, deleting [{}] copies imported into other projects", related?.size())
         related?.each {
-            deleteSkill(it.projectId, it.skillId, false)
+            SkillDef copy = findSkillForDeletion(it.projectId, it.skillId)
+            if (copy) {
+                deleteSkillDefinition(copy, false)
+            }
         }
     }
 
