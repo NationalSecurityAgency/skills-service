@@ -127,7 +127,7 @@ module.exports = (on, config) => {
     console.log(`${JSON.stringify(config.env, null, 2)}`);
     console.log('------------------------------------------------------------');
 
-    if (config.env.enableAvgLighthouseScore && config.env.enableAvgLighthouseScore === true ) {
+    if (config.expose.enableAvgLighthouseScore && config.expose.enableAvgLighthouseScore === true) {
         console.log('Enabled Average Lighthouse Score Generation');
         on("after:run", () => {
             generateAvgLighthouseScore();
