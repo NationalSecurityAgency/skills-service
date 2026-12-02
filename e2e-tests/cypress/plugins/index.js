@@ -124,7 +124,7 @@ module.exports = (on, config) => {
     });
 
     console.log('----------------------Environment Variables Supplied----------------------');
-    console.log(`${JSON.stringify(config.env, null, 2)}`);
+    console.log(`${JSON.stringify(config.expose, null, 2)}`);
     console.log('------------------------------------------------------------');
 
     if (config.expose.enableAvgLighthouseScore && config.expose.enableAvgLighthouseScore === true) {
