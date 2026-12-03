@@ -204,6 +204,40 @@ class SharedQuizCleanupRetakeIT extends QuizSkillAchievementsBaseIntSpec {
         'deleting all progress'    | false
     }
 
+    def "delayed shared quiz cleanup removes credit after the destination project ID changes"() {
+        Map quiz = createQuiz(1)
+        Map association = [selfReportingType: SelfReportingType.Quiz, quizId: quiz.quizId]
+        Map source = createSkill(1, 1, 1, 0, 1, 0, 100) + association
+        Map destination = createSkill(2, 1, 1, 0, 1, 0, 100) + association
+        Map unrelated = createSkill(2, 1, 2, 0, 1, 0, 100)
+        Map destinationProject = createProject(2)
+        String renamedProjectId = 'RenamedProject2'
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [source])
+        skillsService.createProjectAndSubjectAndSkills(destinationProject, createSubject(2, 1), [destination, unrelated])
+        SkillsService learner = createService(getRandomUsers(1)[0])
+        passQuiz(learner, quiz)
+        skillsService.addSkill(unrelated, learner.userName)
+        waitForAsyncTasksCompletion.waitForAllScheduleTasks()
+        cleanupGate.arm(learner.userName)
+
+        when:
+        skillsService.removeUserFromProject(source.projectId, learner.userName)
+        assert cleanupGate.arrived.await(30, TimeUnit.SECONDS): 'Shared quiz cleanup did not reach the test gate'
+        skillsService.updateProject(destinationProject + [projectId: renamedProjectId], destination.projectId)
+
+        then:
+        learner.getSkillsSummaryForCurrentUser(renamedProjectId).points == 200
+
+        when:
+        cleanupGate.release.countDown()
+        waitForAsyncTasksCompletion.waitForAllScheduleTasks()
+
+        then:
+        learner.getSkillsSummaryForCurrentUser(renamedProjectId).points == 100
+        learner.getSkillsSummaryForCurrentUser(renamedProjectId).skillsAchieved == 1
+        skillsService.getPerformedSkills(learner.userName, renamedProjectId).data*.skillId == [unrelated.skillId]
+    }
+
     def "delayed shared quiz cleanup preserves credit earned after conversion to a non-quiz skill"() {
         Map quiz = createQuiz(1)
         Map source = createSkill(1, 1, 1, 0, 1, 0, 100) + [selfReportingType: SelfReportingType.Quiz, quizId: quiz.quizId]
