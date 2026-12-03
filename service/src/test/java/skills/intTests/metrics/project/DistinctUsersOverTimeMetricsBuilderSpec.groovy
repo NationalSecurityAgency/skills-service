@@ -827,11 +827,10 @@ class DistinctUsersOverTimeMetricsBuilderSpec extends DefaultIntSpec {
         LocalDate queryStart = today.withDayOfMonth(1).minusMonths(1)
         // The weekly query rounds its start to Sunday and excludes users with events at or before it.
         // Start activity a week later so both query modes include the users' first activity.
-        Date startDate = queryStart.plusDays(7).atStartOfDay().toDate()
+        Date firstEvent = queryStart.plusDays(7).atStartOfDay().toDate()
         Date endDate = today.atStartOfDay().toDate()
-        List<Date> days = (startDate..endDate).toList()
 
-        days.each { Date date ->
+        (firstEvent..endDate).each { Date date ->
             users.each { String user ->
                 skills.subList(0, 3).each { Map skill ->
                     skillsService.addSkill([projectId: proj.projectId, skillId: skill.skillId], user, date)
@@ -841,31 +840,21 @@ class DistinctUsersOverTimeMetricsBuilderSpec extends DefaultIntSpec {
 
         userEventService.compactDailyEvents()
 
-        Map props = [(MetricsParams.P_START_TIMESTAMP): queryStart.atStartOfDay().toDate().time]
-        Map monthlyProps = props + [(MetricsParams.P_BY_MONTH): true]
+        Map startParam = [(MetricsParams.P_START_TIMESTAMP): queryStart.atStartOfDay().toDate().time]
 
         when:
-        def res30days = skillsService.getMetricsData(proj.projectId, metricsId, monthlyProps)
-        def res30daysByDay = skillsService.getMetricsData(proj.projectId, metricsId, props)
+        def monthly = skillsService.getMetricsData(proj.projectId, metricsId, startParam + [(MetricsParams.P_BY_MONTH): true])
+        def weekly = skillsService.getMetricsData(proj.projectId, metricsId, startParam)
 
         then:
-        res30days.users.collect { it.count } == [34, 34]
-        res30days.newUsers.collect { it.count } == [34, 0]
-        res30daysByDay.newUsers.collect { it.count }.sum() == 34
+        monthly.users*.count == [34, 34]
+        monthly.newUsers*.count == [34, 0]
+        weekly.newUsers*.count.sum() == 34
 
-        def monthlyGroups = groupByMonth(res30days.users)
-        def dailyGroups = groupByMonth(res30daysByDay.users)
-
-        monthlyGroups.each { month, counts ->
-            def count = counts[0]
-            def weeklyCounts = dailyGroups[month]
-            weeklyCounts.each { weeklyCount ->
-                assert weeklyCount <= count
-            }
+        Map<YearMonth, List<Number>> monthlyGroups = groupByMonth(monthly.users)
+        groupByMonth(weekly.users).each { YearMonth month, List<Number> weeklyCounts ->
+            assert weeklyCounts.every { Number count -> count <= monthlyGroups[month].first() }
         }
-
-        res30daysByDay.newUsers.collect {it.count}.sum() == res30days.newUsers.collect {it.count}.sum()
-
     }
 
     Map<YearMonth, List<Number>> groupByMonth(List<Map> items, ZoneId zone = ZoneId.systemDefault()) {

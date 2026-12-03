@@ -1469,22 +1469,22 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         learner.reportQuizAnswer(quiz.quizId, firstAttempt.id, firstAttempt.questions[0].answerOptions[0].id)
         assert learner.completeQuizAttempt(quiz.quizId, firstAttempt.id).body.passed
         assert learner.getSkillsSummaryForCurrentUser(dependent.projectId).points == 0
+        assert learner.getSkillsSummaryForCurrentUser(shared.projectId).points == 100
         Date reportDate = new Date()
-        String username = skillsService.getUsername(users[1])
+        Integer dependentSkillRefId = skillDefRepo.findByProjectIdAndSkillId(dependent.projectId, dependent.skillId).id
         // Sequence increments survive rollback, so only the first dependent award fails.
         jdbcTemplate.execute('create sequence bulk_retry_test_attempts')
-        jdbcTemplate.execute("""create function bulk_retry_test_failure() returns trigger language plpgsql as \$\$
+        jdbcTemplate.execute('''create function bulk_retry_test_failure() returns trigger language plpgsql as $$
             begin
-                if new.user_id = '${username}' and new.project_id = '${dependent.projectId}' then
-                    if nextval('bulk_retry_test_attempts') = 1 then
-                        raise exception 'injected dependent award deadlock' using errcode = '40P01';
-                    end if;
+                if nextval('bulk_retry_test_attempts') = 1 then
+                    raise exception 'injected dependent award deadlock' using errcode = '40P01';
                 end if;
                 return new;
             end;
-            \$\$""")
-        jdbcTemplate.execute('''create trigger bulk_retry_test_failure before insert on user_performed_skill
-            for each row execute function bulk_retry_test_failure()''')
+            $$''')
+        // Only the second learner passed the quiz and can earn this dependent skill.
+        jdbcTemplate.execute("""create trigger bulk_retry_test_failure before insert on user_performed_skill
+            for each row when (new.skill_ref_id = ${dependentSkillRefId}) execute function bulk_retry_test_failure()""")
 
         when:
         Map bulkReport = skillsService.bulkAddSkill(prerequisite, users, reportDate).body
@@ -1493,7 +1493,7 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         bulkReport.userIdsAppliedCount == 2
         bulkReport.userIdsNotAppliedCount == 0
         bulkReport.userIdsErrored == []
-        jdbcTemplate.queryForObject('select last_value from bulk_retry_test_attempts', Long) == 2L
+        jdbcTemplate.queryForObject('select case when is_called then last_value else 0 end from bulk_retry_test_attempts', Long) == 2L
         learner.getSkillsSummaryForCurrentUser(dependent.projectId).points == 100
         learner.getSkillsSummaryForCurrentUser(shared.projectId).points == 200
         userEventService.getUserEventCountsForSkillId(prerequisite.projectId, prerequisite.skillId, reportDate - 1)*.count.sum(0) == 2
