@@ -22,8 +22,10 @@ import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.SkillsFactory
+import skills.intTests.utils.SkillsService
 import skills.services.StartDateUtil
 import skills.services.UserEventService
+import skills.services.WeekNumberUtil
 import skills.storage.model.DayCountItem
 import skills.storage.model.EventType
 import skills.storage.model.SkillDef
@@ -31,9 +33,14 @@ import skills.storage.model.UserEvent
 import skills.storage.repos.SkillDefRepo
 import skills.storage.repos.UserEventsRepo
 import skills.utils.TestDates
+import spock.util.concurrent.PollingConditions
 
 import java.text.DateFormat
 import java.time.LocalDateTime
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
 import java.util.stream.Stream
 
 class UserEventSpec extends DefaultIntSpec {
@@ -118,6 +125,99 @@ class UserEventSpec extends DefaultIntSpec {
         preCompactWeeklyCount == 0
         postCompactDailyCount == 2
         postCompactionWeeklyCount == 3
+    }
+
+    def "a backdated report committed during compaction survives and can be deleted"() {
+        Map skill = SkillsFactory.createSkill(1, 1, 1, 0, 40, 0)
+        String projectId = skill.projectId
+        String skillId = skill.skillId
+        skillsService.createProjectAndSubjectAndSkills(SkillsFactory.createProject(1), SkillsFactory.createSubject(1, 1), [skill])
+        List<String> users = getRandomUsers(2)
+        SkillsService learner = createService(users[1])
+        Date weekStart = StartDateUtil.computeStartDate(new Date() - (maxDailyDays + 14), EventType.WEEKLY)
+        Date performedOn = weekStart + 2
+        Date queryStart = weekStart - 7
+        assert skillsService.addSkill(skill, users[0], weekStart).body.skillApplied
+        eventService.compactDailyEvents()
+        assert skillsService.addSkill(skill, users[0], weekStart + 1).body.skillApplied
+        Integer skillRefId = skillDefRepo.findByProjectIdAndSkillIdAndType(projectId, skillId, SkillDef.ContainerType.Skill).id
+        String firstUserId = skillsService.getUsername(users[0])
+        String learnerId = skillsService.getUsername(learner.userName)
+
+        when:
+        // Compaction has reached the weekly upsert and cannot see a daily bucket inserted now.
+        compactWhileBucketIsLocked(firstUserId, skillRefId, weekStart, EventType.WEEKLY) {
+            assert skillsService.addSkill(skill, learner.userName, performedOn).body.skillApplied
+        }
+
+        then:
+        learner.getSkillsSummaryForCurrentUser(projectId).points == 10
+        UserEvent weekly = userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(firstUserId, skillRefId, weekStart, EventType.WEEKLY)
+        weekly.count == 2
+        weekly.weekNumber == WeekNumberUtil.getWeekNumber(weekStart)
+        userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(learnerId, skillRefId, performedOn, EventType.DAILY)?.count == 1
+
+        when:
+        eventService.compactDailyEvents()
+
+        then:
+        userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(learnerId, skillRefId, performedOn, EventType.DAILY) == null
+        activityCount(projectId, skillId, queryStart) == 3
+
+        when:
+        Map deletion = skillsService.deleteSkillEvent([projectId: projectId, skillId: skillId, userId: learner.userName, timestamp: performedOn.time])
+
+        then:
+        deletion.success
+        learner.getSkillsSummaryForCurrentUser(projectId).points == 0
+        activityCount(projectId, skillId, queryStart) == 2
+    }
+
+    def "compaction rolls up an increment to a daily bucket while waiting to delete it"() {
+        Map skill = SkillsFactory.createSkill(1, 1, 1, 0, 40, 0)
+        String projectId = skill.projectId
+        String skillId = skill.skillId
+        skillsService.createProjectAndSubjectAndSkills(SkillsFactory.createProject(1), SkillsFactory.createSubject(1, 1), [skill])
+        String user = getRandomUsers(1)[0]
+        Date performedOn = StartDateUtil.computeStartDate(new Date() - (maxDailyDays + 14), EventType.DAILY)
+        assert skillsService.addSkill(skill, user, performedOn).body.skillApplied
+        String userId = skillsService.getUsername(user)
+        Integer skillRefId = skillDefRepo.findByProjectIdAndSkillIdAndType(projectId, skillId, SkillDef.ContainerType.Skill).id
+
+        when:
+        compactWhileBucketIsLocked(userId, skillRefId, performedOn, EventType.DAILY) {
+            eventService.recordEvent(projectId, skillRefId, userId, performedOn)
+        }
+
+        then:
+        activityCount(projectId, skillId, performedOn - 7) == 2
+        userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, performedOn, EventType.DAILY) == null
+    }
+
+    private void compactWhileBucketIsLocked(String userId, Integer skillRefId, Date bucketTime, EventType type, Closure concurrentWrite) {
+        ExecutorService caller = Executors.newSingleThreadExecutor()
+        Future<?> compaction
+        try {
+            new TransactionTemplate(transactionManager).executeWithoutResult {
+                assert userEventsRepo.findAndLockByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, bucketTime, type)
+                int barrierPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
+                compaction = caller.submit({ eventService.compactDailyEvents() } as Runnable)
+                new PollingConditions(timeout: 15).eventually {
+                    assert jdbcTemplate.queryForObject('''select count(*) from pg_locks
+                        where not granted and ? = any(pg_blocking_pids(pid))''', Integer, barrierPid) > 0
+                }
+                concurrentWrite.call()
+            }
+            compaction.get(20, TimeUnit.SECONDS)
+        } finally {
+            caller.shutdown()
+            assert caller.awaitTermination(30, TimeUnit.SECONDS)
+        }
+    }
+
+    private int activityCount(String projectId, String skillId, Date start) {
+        Map metrics = skillsService.getMetricsData(projectId, 'skillEventsOverTimeChartBuilder', [skillId: skillId, start: start.time])
+        return metrics.allEvents*.num.sum(0) as int
     }
 
     def "user event counts spanning compactDailyEventsOlderThan produces accurate results"() {

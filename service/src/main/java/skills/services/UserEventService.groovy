@@ -18,8 +18,6 @@ package skills.services
 import callStack.profiler.Profile
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
-import jakarta.persistence.EntityManager
-import jakarta.persistence.PersistenceContext
 import org.apache.commons.lang3.Validate
 import org.apache.commons.lang3.time.StopWatch
 import org.springframework.beans.factory.annotation.Autowired
@@ -48,9 +46,6 @@ class UserEventService {
 
     @Autowired
     UserEventsRepo userEventsRepo
-
-    @PersistenceContext
-    EntityManager entityManager;
 
     // Changing this to a larger value once events have been compacted (so in this case after there are events that
     // are 30 days old that have been compacted into weekly events) will cause weekly events that are now newer than
@@ -276,30 +271,11 @@ class UserEventService {
         LocalDateTime dateTime = LocalDateTime.now().minusDays(maxDailyDays)
         log.info("beginning compaction of daily events older than [${dateTime}] into weekly events")
 
-        int totalProcessed = 0
-        StopWatch sw = new StopWatch()
-        sw.start()
-
-        userEventsRepo.findAllByEventTypeAndEventTimeLessThan(EventType.DAILY, dateTime.toDate()).withCloseable { Stream<UserEvent> stream ->
-            stream.forEach({ UserEvent userEvent ->
-                totalProcessed++
-                recordEvent(userEvent.projectId, userEvent.skillRefId, userEvent.userId, userEvent.eventTime, userEvent.count, EventType.WEEKLY)
-                entityManager.detach(userEvent)
-                if (totalProcessed % 50000 == 0) {
-                    log.info("compacted $totalProcessed daily user events so far")
-                }
-            })
-        }
+        StopWatch sw = StopWatch.createStarted()
+        int weeklyBuckets = userEventsRepo.compactDailyEvents(dateTime, WeekNumberUtil.epoch)
         sw.stop()
-        Duration duration = Duration.of(sw.getTime(), ChronoUnit.MILLIS)
-
-        log.info("Compacted [${totalProcessed}] rows in [${duration}], deleting input events now")
-        sw.reset()
-        sw.start()
-        userEventsRepo.deleteByEventTypeAndEventTimeLessThan(EventType.DAILY, dateTime.toDate())
-        sw.stop()
-        duration = Duration.of(sw.getTime(), ChronoUnit.MILLIS)
-        log.info("Deleted compacted input events in [${duration}]")
+        Duration duration = Duration.ofMillis(sw.getTime())
+        log.info("Compacted daily events into [${weeklyBuckets}] weekly buckets in [${duration}]")
     }
 
     /**
