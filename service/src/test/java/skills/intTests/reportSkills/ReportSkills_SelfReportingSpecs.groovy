@@ -1122,18 +1122,19 @@ Always yours, <br/> -SkillTree Bot
         skillsClientException.message.contains("Access Denied")
     }
 
-    def "project admin can skip approval step and report for yourself"() {
+    def "#role can skip approval and report a skill for themselves"() {
         def proj = SkillsFactory.createProject()
         def subj = SkillsFactory.createSubject()
         def skills = SkillsFactory.createSkills(1, 1, 1, 100)
         skills[0].selfReportingType = SkillDef.SelfReportingType.Approval
         skillsService.createProjectAndSubjectAndSkills(proj, subj, skills)
+        SkillsService reporter = role == 'root user' ? localRootSkillsService : skillsService
 
         when:
-        def res = skillsService.addSkill([projectId: proj.projectId, skillId: skills[0].skillId], null, null, null, true).body
+        def res = reporter.addSkill([projectId: proj.projectId, skillId: skills[0].skillId], null, null, null, true).body
 
         def approvalsEndpointRes = skillsService.getApprovals(proj.projectId, 5, 1, 'requestedOn', false)
-        def userSkillInfo = skillsService.getSingleSkillSummary(skillsService.userName, proj.projectId, skills[0].skillId)
+        def userSkillInfo = reporter.getSingleSkillSummaryForCurrentUser(proj.projectId, skills[0].skillId)
         then:
         !approvalsEndpointRes?.data
 
@@ -1141,6 +1142,9 @@ Always yours, <br/> -SkillTree Bot
         res.skillApplied
 
         userSkillInfo.points == skills[0].pointIncrement
+
+        where:
+        role << ['project admin', 'root user']
     }
 
     def "must have admin role in order to skip approval step"() {
@@ -1156,7 +1160,7 @@ Always yours, <br/> -SkillTree Bot
         otherUser.addSkill([projectId: proj.projectId, skillId: skills[0].skillId], null, null, null, true)
         then:
         SkillsClientException skillsClientException = thrown(SkillsClientException)
-        skillsClientException.message.contains("Only project admins can apply approval-based skills without approval")
+        skillsClientException.message.contains("Only project admins and root users can apply approval-based skills without approval")
     }
 
     def "cannot skip approval for an imported skill"() {

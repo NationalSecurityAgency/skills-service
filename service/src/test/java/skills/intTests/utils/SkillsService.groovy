@@ -697,8 +697,8 @@ class SkillsService {
         return wsHelper.adminPost("/projects/${projectId}/reportSkillEvents", props ?: null)
     }
 
-    def reportCrossProjectSkill(String projId, String crossProjectId, String otherProjId, String optionalUserId = null, Date optionalDate = null, String optionalApprovalMsg = null) {
-        String url = "/projects/${projId}/crossProject/${crossProjectId}/skills/${otherProjId}"
+    def reportCrossProjectSkill(String projId, String crossProjectId, String skillId, String optionalUserId = null, Date optionalDate = null, String optionalApprovalMsg = null, boolean doNotRequireApproval = false) {
+        String url = "/projects/${projId}/crossProject/${crossProjectId}/skills/${skillId}"
         Map params = [:]
 
         if (optionalUserId) {
@@ -710,6 +710,9 @@ class SkillsService {
         }
         if (optionalApprovalMsg) {
             params.approvalRequestedMsg = optionalApprovalMsg
+        }
+        if (doNotRequireApproval) {
+            params.doNotRequireApproval = true
         }
 
         return wsHelper.apiPost(url, params ?: null)
