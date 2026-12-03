@@ -534,14 +534,19 @@ interface UserEventsRepo extends CrudRepository<UserEvent, Integer> {
     @Nullable
     Stream<UserEvent> findAllBySkillRefIdAndEventType(Integer skillRefId, EventType type)
 
-    // Roll up the exact rows and counts removed, including concurrent updates seen by DELETE.
+    // Skip buckets held by reports that may still need to write to other daily buckets.
+    // Roll up only the rows and counts actually removed.
     // Match StartDateUtil and WeekNumberUtil: weeks start on Sunday and are numbered from weekEpoch.
     @Modifying
     @Query(value = '''
-        WITH removed AS (
-            DELETE FROM user_events
+        WITH eligible AS (
+            SELECT id FROM user_events
             WHERE event_type = 'DAILY' AND event_time < :cutoff
-            RETURNING user_id, project_id, skill_ref_id, event_time, count AS event_count
+            FOR UPDATE SKIP LOCKED
+        ), removed AS (
+            DELETE FROM user_events activity USING eligible
+            WHERE activity.id = eligible.id
+            RETURNING activity.user_id, activity.project_id, activity.skill_ref_id, activity.event_time, activity.count AS event_count
         ), weekly AS (
             SELECT user_id, project_id, skill_ref_id, event_count,
                    date_trunc('week', event_time + interval '1 day') - interval '1 day' AS week_start
