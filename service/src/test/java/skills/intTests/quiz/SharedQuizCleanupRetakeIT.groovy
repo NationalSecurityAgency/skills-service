@@ -17,8 +17,10 @@ package skills.intTests.quiz
 
 import com.github.kagkarlsson.scheduler.task.TaskInstance
 import org.aspectj.lang.ProceedingJoinPoint
+import org.aspectj.lang.annotation.AfterReturning
 import org.aspectj.lang.annotation.Around
 import org.aspectj.lang.annotation.Aspect
+import org.aspectj.lang.annotation.Before
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
@@ -28,6 +30,8 @@ import org.springframework.http.HttpStatus
 import org.springframework.test.annotation.DirtiesContext
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsService
@@ -46,6 +50,7 @@ import spock.util.concurrent.PollingConditions
 
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 import static org.mockito.ArgumentMatchers.any
 import static org.mockito.ArgumentMatchers.eq
@@ -204,7 +209,7 @@ class SharedQuizCleanupRetakeIT extends QuizSkillAchievementsBaseIntSpec {
         'deleting all progress'    | false
     }
 
-    def "delayed shared quiz cleanup removes credit after the destination project ID changes"() {
+    def "native shared quiz cleanup removes credit when the destination project ID changes #timing"() {
         Map quiz = createQuiz(1)
         Map association = [selfReportingType: SelfReportingType.Quiz, quizId: quiz.quizId]
         Map source = createSkill(1, 1, 1, 0, 1, 0, 100) + association
@@ -218,7 +223,7 @@ class SharedQuizCleanupRetakeIT extends QuizSkillAchievementsBaseIntSpec {
         passQuiz(learner, quiz)
         skillsService.addSkill(unrelated, learner.userName)
         waitForAsyncTasksCompletion.waitForAllScheduleTasks()
-        cleanupGate.arm(learner.userName)
+        cleanupGate.arm(learner.userName, stage)
 
         when:
         skillsService.removeUserFromProject(source.projectId, learner.userName)
@@ -236,6 +241,56 @@ class SharedQuizCleanupRetakeIT extends QuizSkillAchievementsBaseIntSpec {
         learner.getSkillsSummaryForCurrentUser(renamedProjectId).points == 100
         learner.getSkillsSummaryForCurrentUser(renamedProjectId).skillsAchieved == 1
         skillsService.getPerformedSkills(learner.userName, renamedProjectId).data*.skillId == [unrelated.skillId]
+
+        where:
+        timing                                  | stage
+        'before the worker starts'              | CleanupStage.WORKER_START
+        'before acquiring the compaction lock' | CleanupStage.NATIVE_COMPACTION
+    }
+
+    def "imported quiz cleanup removes credit when the destination project ID changes #timing"() {
+        Map quiz = createQuiz(1)
+        Map source = createSkill(1, 1, 1, 0, 1, 0, 100) + [selfReportingType: SelfReportingType.Quiz, quizId: quiz.quizId]
+        Map destinationProject = createProject(2)
+        Map destinationSubject = createSubject(2, 1)
+        Map unrelated = createSkill(2, 1, 2, 0, 1, 0, 100)
+        String renamedProjectId = 'RenamedProject2'
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [source])
+        skillsService.exportSkillToCatalog(source.projectId, source.skillId)
+        skillsService.createProjectAndSubjectAndSkills(destinationProject, destinationSubject, [unrelated])
+        skillsService.bulkImportSkillsFromCatalogAndFinalize(destinationProject.projectId, destinationSubject.subjectId,
+                [[projectId: source.projectId, skillId: source.skillId]])
+        SkillsService learner = createService(getRandomUsers(1)[0])
+        learner.initializeProjectProgress(destinationProject.projectId)
+        passQuiz(learner, quiz)
+        skillsService.addSkill(unrelated, learner.userName)
+        waitForAsyncTasksCompletion.waitForAllScheduleTasks()
+        cleanupGate.arm(learner.userName, stage)
+
+        when:
+        skillsService.removeUserFromProject(source.projectId, learner.userName)
+        assert cleanupGate.arrived.await(30, TimeUnit.SECONDS): 'Imported quiz cleanup did not reach the test gate'
+        skillsService.updateProject(destinationProject + [projectId: renamedProjectId], destinationProject.projectId)
+
+        then:
+        learner.getSkillsSummaryForCurrentUser(renamedProjectId).points == 200
+        learner.getSkillsSummaryForCurrentUser(renamedProjectId).skillsAchieved == 2
+        userAchievedRepo.findAllByUserIdAndProjectIdAndSkillId(learner.userName, renamedProjectId, source.skillId).size() == 1
+
+        when:
+        cleanupGate.release.countDown()
+        waitForAsyncTasksCompletion.waitForAllScheduleTasks()
+
+        then:
+        learner.getSkillsSummaryForCurrentUser(renamedProjectId).points == 100
+        learner.getSkillsSummaryForCurrentUser(renamedProjectId).skillsAchieved == 1
+        !userAchievedRepo.findAllByUserIdAndProjectIdAndSkillId(learner.userName, renamedProjectId, source.skillId)
+        cleanupGate.attempts.get() == expectedAttempts
+
+        where:
+        timing                               | stage                                     | expectedAttempts
+        'between the cleanup transactions'   | CleanupStage.AFTER_DEFINITION_TRANSACTION | 1
+        'before acquiring the reporting lock' | CleanupStage.IMPORT_REPORTING              | 2
     }
 
     def "delayed shared quiz cleanup preserves credit earned after conversion to a non-quiz skill"() {
@@ -312,6 +367,10 @@ class SharedQuizCleanupRetakeIT extends QuizSkillAchievementsBaseIntSpec {
         CleanupGate sharedQuizCleanupGate() { new CleanupGate() }
     }
 
+    enum CleanupStage {
+        WORKER_START, NATIVE_COMPACTION, AFTER_DEFINITION_TRANSACTION, IMPORT_REPORTING
+    }
+
     @Aspect
     @Order(0)
     static class CleanupGate {
@@ -319,11 +378,16 @@ class SharedQuizCleanupRetakeIT extends QuizSkillAchievementsBaseIntSpec {
         volatile RemoveSkillEventsForUserRequest request
         volatile CountDownLatch arrived = new CountDownLatch(1)
         volatile CountDownLatch release = new CountDownLatch(1)
+        final AtomicInteger attempts = new AtomicInteger()
+        private final ThreadLocal<Boolean> inCleanup = new ThreadLocal<>()
+        private volatile CleanupStage stage
 
-        void arm(String learnerId) {
+        void arm(String learnerId, CleanupStage stage = CleanupStage.WORKER_START) {
             request = null
             arrived = new CountDownLatch(1)
             release = new CountDownLatch(1)
+            attempts.set(0)
+            this.stage = stage
             userId = learnerId
         }
 
@@ -331,12 +395,51 @@ class SharedQuizCleanupRetakeIT extends QuizSkillAchievementsBaseIntSpec {
         @Around('execution(* skills.tasks.executors.RemoveSkillEventsForAUserExecutor.execute(..))')
         Object pauseCleanup(ProceedingJoinPoint joinPoint) {
             TaskInstance<RemoveSkillEventsForUserRequest> task = (TaskInstance<RemoveSkillEventsForUserRequest>) joinPoint.args[0]
-            if (task.data.userId == userId && task.data.projectId == 'TestProject2') {
-                request = task.data
+            if (task.data.userId != userId || task.data.projectId != 'TestProject2') {
+                return joinPoint.proceed()
+            }
+            request = task.data
+            attempts.incrementAndGet()
+            inCleanup.set(true)
+            try {
+                pauseAt(CleanupStage.WORKER_START)
+                return joinPoint.proceed()
+            } finally {
+                inCleanup.remove()
+            }
+        }
+
+        @Before('execution(* skills.services.LockingService.lockEventCompaction(..))')
+        void beforeCompactionLock() {
+            pauseAt(CleanupStage.NATIVE_COMPACTION)
+        }
+
+        @Before('execution(* skills.services.LockingService.lockForSkillReporting(..))')
+        void beforeReportingLock() {
+            pauseAt(CleanupStage.IMPORT_REPORTING)
+        }
+
+        @AfterReturning('execution(* skills.storage.repos.SkillDefRepo.findSkillDefMinById(..))')
+        void afterReadingSkillDefinition() {
+            if (isArmedFor(CleanupStage.AFTER_DEFINITION_TRANSACTION)) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    void afterCommit() {
+                        pauseAt(CleanupStage.AFTER_DEFINITION_TRANSACTION)
+                    }
+                })
+            }
+        }
+
+        private boolean isArmedFor(CleanupStage checkpoint) {
+            inCleanup.get() && stage == checkpoint && arrived.count > 0
+        }
+
+        private void pauseAt(CleanupStage checkpoint) {
+            if (isArmedFor(checkpoint)) {
                 arrived.countDown()
                 assert release.await(60, TimeUnit.SECONDS): 'Shared quiz cleanup gate was not released'
             }
-            return joinPoint.proceed()
         }
     }
 }

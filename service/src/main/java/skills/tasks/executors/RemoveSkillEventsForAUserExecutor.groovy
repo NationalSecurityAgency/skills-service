@@ -60,23 +60,25 @@ class RemoveSkillEventsForAUserExecutor implements VoidExecutionHandler<RemoveSk
 
         TransactionTemplate cleanupTransaction = new TransactionTemplate(transactionManager)
         cleanupTransaction.propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
-        List<SkillDefMin> imports = cleanupTransaction.execute {
+        List<Integer> importedSkillIds = cleanupTransaction.execute {
             List<SkillDefMin> skills = data.skillRefIds.collect { Integer id -> skillDefRepo.findSkillDefMinById(id) }.findAll { it != null }
             List<SkillDefMin> nativeSkills = skills.findAll { SkillDefMin skill -> !skill.copiedFrom }
             if (nativeSkills) {
-                // Each request covers one project, whose ID may have changed since it was queued.
-                removeNativeCredit(data, nativeSkills.first().projectId, nativeSkills.collect { SkillDefMin skill -> skill.id })
+                removeNativeCredit(data, nativeSkills.collect { SkillDefMin skill -> skill.id })
             }
-            return skills.findAll { SkillDefMin skill -> skill.copiedFrom != null }
+            return skills.findAll { SkillDefMin skill -> skill.copiedFrom != null }.collect { SkillDefMin skill -> skill.id }
         }
         // Imported reconciliation may award dependent quiz credit and wait for the learner lock.
         // Release the compaction and reporting locks before entering that path.
-        if (imports) {
+        if (importedSkillIds) {
             cleanupTransaction.executeWithoutResult {
-                imports.each { SkillDefMin skill ->
-                    // An old deletion request must not erase newer source credit.
-                    importedSkillsAchievementsHandler.handleAchievementsForImportedSkills(data.userId, skill,
-                            new SkillDate(date: new Date(), isProvided: false), false, false)
+                importedSkillIds.each { Integer skillRefId ->
+                    SkillDefMin skill = skillDefRepo.findSkillDefMinById(skillRefId)
+                    if (skill?.copiedFrom != null) {
+                        // An old deletion request must not erase newer source credit.
+                        importedSkillsAchievementsHandler.handleAchievementsForImportedSkills(data.userId, skill,
+                                new SkillDate(date: new Date(), isProvided: false), false, false)
+                    }
                 }
             }
         }
@@ -85,9 +87,14 @@ class RemoveSkillEventsForAUserExecutor implements VoidExecutionHandler<RemoveSk
         log.info("Profiled RemoveSkillEventsForAUserExecutor for [{}-{}]:\n{}", data.projectId, data.userId, CProf.prettyPrint())
     }
 
-    private void removeNativeCredit(RemoveSkillEventsForUserRequest data, String projectId, List<Integer> nativeSkillIds) {
+    private void removeNativeCredit(RemoveSkillEventsForUserRequest data, List<Integer> nativeSkillIds) {
         // Serialize activity cleanup with compaction before taking the reporting lock.
         lockingService.lockEventCompaction()
+        // Project renames take the same lock. Resolve the current ID from a surviving skill.
+        String projectId = nativeSkillIds.findResult { Integer id -> skillDefRepo.findSkillDefMinById(id)?.projectId }
+        if (!projectId) {
+            return
+        }
         lockingService.lockForSkillReporting(data.userId, projectId)
         // Passing quiz reports hold this lock through commit. A retake that reports after
         // cleanup will see the removed credit and can award it again.
