@@ -146,7 +146,7 @@ class UserEventSpec extends DefaultIntSpec {
 
         when:
         // Compaction has reached the weekly upsert and cannot see a daily bucket inserted now.
-        compactWhileBucketIsLocked(firstUserId, skillRefId, weekStart, EventType.WEEKLY) {
+        compactWhileWeeklyBucketIsLocked(firstUserId, skillRefId, weekStart) {
             assert skillsService.addSkill(skill, learner.userName, performedOn).body.skillApplied
         }
 
@@ -173,33 +173,56 @@ class UserEventSpec extends DefaultIntSpec {
         activityCount(projectId, skillId, queryStart) == 2
     }
 
-    def "compaction rolls up an increment to a daily bucket while waiting to delete it"() {
+    def "compaction skips a daily bucket held by a report that writes multiple buckets"() {
         Map skill = SkillsFactory.createSkill(1, 1, 1, 0, 40, 0)
         String projectId = skill.projectId
         String skillId = skill.skillId
         skillsService.createProjectAndSubjectAndSkills(SkillsFactory.createProject(1), SkillsFactory.createSubject(1, 1), [skill])
         String user = getRandomUsers(1)[0]
-        Date performedOn = StartDateUtil.computeStartDate(new Date() - (maxDailyDays + 14), EventType.DAILY)
-        assert skillsService.addSkill(skill, user, performedOn).body.skillApplied
+        Date weekStart = StartDateUtil.computeStartDate(new Date() - (maxDailyDays + 14), EventType.WEEKLY)
+        Date firstDay = weekStart + 1
+        Date secondDay = weekStart + 2
+        assert skillsService.addSkill(skill, user, firstDay).body.skillApplied
+        assert skillsService.addSkill(skill, user, secondDay).body.skillApplied
         String userId = skillsService.getUsername(user)
         Integer skillRefId = skillDefRepo.findByProjectIdAndSkillIdAndType(projectId, skillId, SkillDef.ContainerType.Skill).id
+        ExecutorService caller = Executors.newSingleThreadExecutor()
 
         when:
-        compactWhileBucketIsLocked(userId, skillRefId, performedOn, EventType.DAILY) {
-            eventService.recordEvent(projectId, skillRefId, userId, performedOn)
+        new TransactionTemplate(transactionManager).executeWithoutResult {
+            eventService.recordEvent(projectId, skillRefId, userId, firstDay)
+            // Compaction must finish while the report still holds the first bucket's lock.
+            Future<?> compaction = caller.submit({ eventService.compactDailyEvents() } as Runnable)
+            compaction.get(20, TimeUnit.SECONDS)
+            eventService.recordEvent(projectId, skillRefId, userId, secondDay)
         }
 
         then:
-        activityCount(projectId, skillId, performedOn - 7) == 2
-        userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, performedOn, EventType.DAILY) == null
+        activityCount(projectId, skillId, weekStart) == 4
+        userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, firstDay, EventType.DAILY)?.count == 2
+        userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, secondDay, EventType.DAILY)?.count == 1
+        userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, weekStart, EventType.WEEKLY)?.count == 1
+
+        when:
+        eventService.compactDailyEvents()
+
+        then:
+        activityCount(projectId, skillId, weekStart) == 4
+        userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, firstDay, EventType.DAILY) == null
+        userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, secondDay, EventType.DAILY) == null
+        userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, weekStart, EventType.WEEKLY)?.count == 4
+
+        cleanup:
+        caller?.shutdown()
+        assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
     }
 
-    private void compactWhileBucketIsLocked(String userId, Integer skillRefId, Date bucketTime, EventType type, Closure concurrentWrite) {
+    private void compactWhileWeeklyBucketIsLocked(String userId, Integer skillRefId, Date bucketTime, Closure concurrentWrite) {
         ExecutorService caller = Executors.newSingleThreadExecutor()
         Future<?> compaction
         try {
             new TransactionTemplate(transactionManager).executeWithoutResult {
-                assert userEventsRepo.findAndLockByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, bucketTime, type)
+                assert userEventsRepo.findAndLockByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, bucketTime, EventType.WEEKLY)
                 int barrierPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
                 compaction = caller.submit({ eventService.compactDailyEvents() } as Runnable)
                 new PollingConditions(timeout: 15).eventually {

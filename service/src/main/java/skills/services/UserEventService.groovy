@@ -262,6 +262,7 @@ class UserEventService {
 
     /**
      * Compacts daily events older than compactDailyEventsOlderThan into weekly events.
+     * Locked daily buckets are left for a later run.
      */
     @CompileStatic
     @Transactional
