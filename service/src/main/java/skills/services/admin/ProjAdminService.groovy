@@ -445,12 +445,13 @@ class ProjAdminService {
         }
     }
 
-    private  List<ProjectResult> loadProjectsForRoot(Map<String, Integer> projectIdSortOrder, String userId, Boolean isNotCommunityMember) {
+    private List<ProjectResult> loadProjectsForRoot(Map<String, Integer> projectIdSortOrder, String userId, Boolean isNotCommunityMember, List<String> additionalProjectIds) {
         List<SettingsResult> pinnedProjectSettings = settingsService.getUserProjectSettingsForGroup(userId, rootUserPinnedProjectGroup)
         List<String> pinnedProjects = pinnedProjectSettings.collect { it.projectId }
-        List<SettingsResult> projectSettings = settingsService.getProjectSettingForAllProjectsInList("project-deletion-protection", pinnedProjects)
+        List<String> projectIds = (pinnedProjects + additionalProjectIds).unique()
+        List<SettingsResult> projectSettings = settingsService.getProjectSettingForAllProjectsInList("project-deletion-protection", projectIds)
 
-        List<ProjSummaryResult> projects = projDefRepo.getAllSummariesByProjectIdIn(pinnedProjects)
+        List<ProjSummaryResult> projects = projDefRepo.getAllSummariesByProjectIdIn(projectIds)
         if (isNotCommunityMember) {
             projects = projects.findAll { !it.protectedCommunityEnabled}
         }
@@ -511,7 +512,7 @@ class ProjAdminService {
     }
 
     @Transactional(readOnly = true)
-    List<ProjectResult> getProjects() {
+    List<ProjectResult> getProjects(List<String> additionalProjectIdsForRoot = []) {
         UserInfo userInfo = userInfoService.getCurrentUser()
         boolean isRoot = userInfoService.isCurrentUserASuperDuperUser()
 
@@ -521,7 +522,7 @@ class ProjAdminService {
         boolean isNotCommunityMember = !userCommunityService.isUserCommunityMember(userInfoService.currentUserId);
         List<ProjectResult> finalRes
         if (isRoot) {
-            finalRes = loadProjectsForRoot(projectIdSortOrder, userId, isNotCommunityMember)
+            finalRes = loadProjectsForRoot(projectIdSortOrder, userId, isNotCommunityMember, additionalProjectIdsForRoot)
         } else {
             // sql join with UserRoles and there is 1-many relationship that needs to be normalized
             List<ProjSummaryResult> projects = projDefRepo.getProjectSummariesByUser(userId)

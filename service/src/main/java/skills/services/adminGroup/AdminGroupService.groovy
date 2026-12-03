@@ -226,7 +226,7 @@ class AdminGroupService {
     @Transactional()
     void deleteAdminGroup(String adminGroupId) {
         AdminGroupDef adminGroupDef = findAdminGroupDef(adminGroupId)
-        userRoleRepository.findProjectIdsByAdminGroupId(adminGroupId).each { projectId ->
+        userRoleRepository.findProjectIdsByAdminGroupId(adminGroupId).sort(false).each { projectId ->
             adminGroupRoleService.removeProjectFromAdminGroup(adminGroupId, projectId)
         }
         userRoleRepository.findQuizIdsByAdminGroupId(adminGroupId).each { quizId ->
@@ -247,11 +247,12 @@ class AdminGroupService {
 
     @Transactional(readOnly = true)
     AdminGroupProjectResult getAdminGroupProjects(String adminGroupId) {
-        List<ProjectResult> projects = projAdminService.getProjects()
         List<String> assignedProjectIds = userRoleRepository.findProjectIdsByAdminGroupId(adminGroupId)
+        List<ProjectResult> projects = projAdminService.getProjects(assignedProjectIds)
+        boolean isRoot = userInfoService.isCurrentUserASuperDuperUser()
         return new AdminGroupProjectResult(
                 adminGroupId: adminGroupId,
-                availableProjects: projects.findAll { it.projectId !in assignedProjectIds },
+                availableProjects: projects.findAll { it.projectId !in assignedProjectIds && (!isRoot || it.pinned) },
                 assignedProjects: projects.findAll { it.projectId in assignedProjectIds },)
     }
 

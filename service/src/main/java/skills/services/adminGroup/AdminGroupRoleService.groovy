@@ -21,6 +21,7 @@ import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import skills.auth.UserAuthService
+import skills.auth.UserInfo
 import skills.auth.UserInfoService
 import skills.auth.UserNameService
 import skills.controller.exceptions.ErrorCode
@@ -32,6 +33,7 @@ import skills.controller.result.model.UserRoleRes
 import skills.services.AccessSettingsStorageService
 import skills.services.GlobalBadgeRoleService
 import skills.services.GlobalBadgesService
+import skills.services.LockingService
 import skills.services.admin.ProjAdminService
 import skills.services.admin.UserCommunityService
 import skills.services.quiz.QuizDefService
@@ -103,6 +105,9 @@ class AdminGroupRoleService {
 
     @Autowired
     UserCommunityService userCommunityService
+
+    @Autowired
+    LockingService lockingService
 
     @Transactional(readOnly = true)
     List<UserRoleRes> getAdminGroupMemberUserRoles(String adminGroupId) {
@@ -224,7 +229,13 @@ class AdminGroupRoleService {
     @Transactional()
     void removeProjectFromAdminGroup(String adminGroupId, String projectId) {
         ProjDef projDef = projectDefRepo.findByProjectIdIgnoreCase(projectId)
-        if (!projDef || !userAuthService.isUserProjectAdmin(userInfoService.currentUser, projDef.projectId)) {
+        UserInfo caller = userInfoService.currentUser
+        if (!projDef || !userAuthService.isUserProjectAdmin(caller, projDef.projectId)) {
+            throw new AccessDeniedException("Access is denied")
+        }
+        lockingService.lockProject(projDef.projectId)
+        // Another removal may have revoked the caller's project role while this request waited for the lock.
+        if (!userAuthService.isUserProjectAdmin(caller, projDef.projectId)) {
             throw new AccessDeniedException("Access is denied")
         }
         removeProjectOrQuizOrGlobalBadgeFromAdminGroup(adminGroupId, projDef.projectId, RoleName.ROLE_PROJECT_ADMIN)
@@ -272,8 +283,11 @@ class AdminGroupRoleService {
             if (!userRoleRepo.existsByProjectIdAndAdminGroupIdAndRoleName(projectOrQuizOrGlobalBadgeId, adminGroupDef.adminGroupId, roleName)) {
                 throw new AccessDeniedException("Project [${projectOrQuizOrGlobalBadgeId}] is not assigned to admin group [${adminGroupDef.adminGroupId}]")
             }
+            boolean callerHadGroupRole = userRoleRepo.findByUserIdAndRoleNameAndProjectIdAndAdminGroupId(
+                    currentUser, roleName, projectOrQuizOrGlobalBadgeId, adminGroupDef.adminGroupId) != null
             userRoleRepo.deleteByProjectIdAndAdminGroupIdAndRoleName(projectOrQuizOrGlobalBadgeId, adminGroupDef.adminGroupId, RoleName.ROLE_PROJECT_ADMIN)
-            if (!userRoleRepo.isUserProjectGroupAdmin(currentUser, projectOrQuizOrGlobalBadgeId)) {
+            boolean callerLostAdminAccess = callerHadGroupRole && !userRoleRepo.isUserProjectAdmin(currentUser, projectOrQuizOrGlobalBadgeId)
+            if (callerLostAdminAccess || !userRoleRepo.existsByProjectIdAndRoleName(projectOrQuizOrGlobalBadgeId, roleName)) {
                 accessSettingsStorageService.addUserRole(currentUser, projectOrQuizOrGlobalBadgeId, RoleName.ROLE_PROJECT_ADMIN)
             }
         } else if (roleName == RoleName.ROLE_GLOBAL_BADGE_ADMIN) {
