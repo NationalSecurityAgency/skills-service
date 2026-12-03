@@ -167,6 +167,10 @@ class ProjAdminService {
 
         ProjDefParent savedProjDef
         if (isEdit) {
+            if (previousProjId != projectRequest.projectId) {
+                // Take the compaction lock before the project update can cascade to event rows.
+                lockingService.lockEventCompaction()
+            }
             Props.copy(projectRequest, projectDefinition)
             log.debug("Updating [{}]", projectDefinition)
 
