@@ -20,7 +20,6 @@ import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
-import org.springframework.data.jpa.repository.QueryHints
 import org.springframework.data.repository.CrudRepository
 import org.springframework.data.repository.query.Param
 import org.springframework.lang.Nullable
@@ -34,8 +33,8 @@ import skills.storage.model.WeekCountItem
 import skills.storage.model.MonthlyCountItem
 
 import jakarta.persistence.LockModeType
-import jakarta.persistence.QueryHint
 
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.stream.Stream
 
@@ -535,14 +534,29 @@ interface UserEventsRepo extends CrudRepository<UserEvent, Integer> {
     @Nullable
     Stream<UserEvent> findAllBySkillRefIdAndEventType(Integer skillRefId, EventType type)
 
-    @QueryHints(value = [
-        @QueryHint(name = "org.hibernate.cacheable", value = "false"),
-        @QueryHint(name = "org.hibernate.readOnly", value = "true")
-    ])
-    @Nullable
-    Stream<UserEvent> findAllByEventTypeAndEventTimeLessThan(EventType type, Date start)
-
-    void deleteByEventTypeAndEventTimeLessThan(EventType type, Date start)
+    // Roll up the exact rows and counts removed, including concurrent updates seen by DELETE.
+    // Match StartDateUtil and WeekNumberUtil: weeks start on Sunday and are numbered from weekEpoch.
+    @Modifying
+    @Query(value = '''
+        WITH removed AS (
+            DELETE FROM user_events
+            WHERE event_type = 'DAILY' AND event_time < :cutoff
+            RETURNING user_id, project_id, skill_ref_id, event_time, count AS event_count
+        ), weekly AS (
+            SELECT user_id, project_id, skill_ref_id, event_count,
+                   date_trunc('week', event_time + interval '1 day') - interval '1 day' AS week_start
+            FROM removed
+        )
+        INSERT INTO user_events (user_id, project_id, skill_ref_id, event_time, event_type, count, week_number)
+        SELECT user_id, project_id, skill_ref_id, week_start, 'WEEKLY',
+               -- Preserve the null propagation of the per-row additions.
+               CASE WHEN count(event_count) = count(*) THEN sum(event_count) END,
+               (cast(week_start AS date) - cast(:weekEpoch AS date)) / 7
+        FROM weekly
+        GROUP BY user_id, project_id, skill_ref_id, week_start
+        ON CONFLICT ON CONSTRAINT user_events_unique_row DO UPDATE SET count = user_events.count + excluded.count
+    ''', nativeQuery = true)
+    int compactDailyEvents(@Param('cutoff') LocalDateTime cutoff, @Param('weekEpoch') LocalDate weekEpoch)
 
     void deleteAllByUserIdAndProjectId(String projectId, String userId)
 
