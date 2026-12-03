@@ -715,7 +715,7 @@ describe('Performed Skills Table Tests', () => {
         { includeLocalEvents: false, laterPage: true, scenario: 'later page with selected rows' },
     ].forEach(({ includeLocalEvents, laterPage, scenario }) => {
         it(`delete all skill events warns when only imported events remain - ${scenario}`, () => {
-            const userId = Cypress.env('proxyUser');
+            const userId = Cypress.expose('proxyUser');
             cy.createProject(2);
             cy.createSubject(2, 1);
             cy.createSkill(2, 1, 1, { numPerformToCompletion: 100 });
@@ -827,7 +827,7 @@ describe('Performed Skills Table Tests', () => {
     });
 
     it('delete selected mixed skill events warns that imported events will remain', () => {
-        const userId = Cypress.env('proxyUser');
+        const userId = Cypress.expose('proxyUser');
         cy.createProject(2);
         cy.createSubject(2, 1);
         cy.createSkill(2, 1, 1);
