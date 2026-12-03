@@ -22,6 +22,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import groovy.json.JsonOutput
 import org.slf4j.LoggerFactory
+import org.springframework.ai.openai.OpenAiChatModel
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -99,55 +100,69 @@ class OpenAIContentLoggingIT extends DefaultAiIntSpec {
     }
 
     @Unroll
-    def 'grading failure from provider HTTP #providerStatus keeps sensitive text out of rendered logs'() {
+    def 'grading failure from provider HTTP #providerStatus (empty choices: #emptyChoices) keeps sensitive text out of rendered logs'() {
         given:
         SkillsService client = createService(getRandomUsers(1)[0])
         Map quiz = QuizDefFactory.createQuiz(1)
         client.createQuizDef(quiz)
-        client.createQuizQuestionDefs([QuizDefFactory.createTextInputQuestion(1, 1)])
+        String questionMarker = 'PRIVATE_GRADING_QUESTION_LOGGING_PROBE'
+        String correctAnswerMarker = 'PRIVATE_GRADING_CORRECT_ANSWER_LOGGING_PROBE'
+        String studentAnswerMarker = 'PRIVATE_GRADING_STUDENT_ANSWER_LOGGING_PROBE'
+        Map question = QuizDefFactory.createTextInputQuestion(1, 1)
+        question.question = questionMarker
+        client.createQuizQuestionDefs([question])
         Integer questionId = client.getQuizQuestionDefs(quiz.quizId).questions[0].id
 
         String responseMarker = 'PRIVATE_GRADING_RESPONSE_LOGGING_PROBE'
         String body = providerStatus == 200 ? JsonOutput.toJson([
                 id: 'grading-logging-probe', object: 'chat.completion', model: 'mock-grading-model',
-                choices: [[index: 0, finish_reason: 'stop', message: [role: 'assistant', content: responseMarker]]]
+                choices: emptyChoices ? [] : [[index: 0, finish_reason: 'stop', message: [role: 'assistant', content: responseMarker]]]
         ]) : JsonOutput.toJson([error: [message: responseMarker, type: 'invalid_request_error']])
         mockLlmServer.mockServer.stubFor(post(urlPathEqualTo('/v1/chat/completions')).atPriority(1)
                 .willReturn(aResponse().withStatus(providerStatus).withHeader('Content-Type', 'application/json').withBody(body)))
 
         Logger serviceLogger = (Logger) LoggerFactory.getLogger(OpenAIService)
         Logger handlerLogger = (Logger) LoggerFactory.getLogger(RestExceptionHandler)
+        Logger modelLogger = (Logger) LoggerFactory.getLogger(OpenAiChatModel)
         ListAppender<ILoggingEvent> appender = new ListAppender<>()
         appender.start()
         serviceLogger.addAppender(appender)
         handlerLogger.addAppender(appender)
+        modelLogger.addAppender(appender)
         PatternLayout layout = new PatternLayout(context: serviceLogger.loggerContext, pattern: '%msg%n%ex')
         layout.start()
 
         when:
         client.wsHelper.adminPost("/quiz-definitions/${quiz.quizId}/testTextInputAiGrading/${questionId}", [
-                correctAnswer: 'The expected answer', minimumConfidenceLevel: 90, studentAnswer: 'The submitted answer'
+                correctAnswer: correctAnswerMarker, minimumConfidenceLevel: 90, studentAnswer: studentAnswerMarker
         ])
 
         then:
         SkillsClientException exception = thrown()
         exception.httpStatus == HttpStatus.BAD_REQUEST
         exception.res.body.explanation == safeMessage
-        mockLlmServer.mockServer.verify(1, postRequestedFor(urlEqualTo('/v1/chat/completions')))
+        mockLlmServer.mockServer.verify(1, postRequestedFor(urlEqualTo('/v1/chat/completions'))
+                .withRequestBody(containing(questionMarker))
+                .withRequestBody(containing(correctAnswerMarker))
+                .withRequestBody(containing(studentAnswerMarker)))
         List<String> renderedLogs = appender.list.collect { ILoggingEvent event -> layout.doLayout(event) }
-        renderedLogs.any { it.startsWith(logMessage) && it.contains('ExceptionType=[') }
+        renderedLogs.any { it.startsWith(logMessage) && (emptyChoices || it.contains('ExceptionType=[')) }
         renderedLogs.any { it.contains("${SkillException.name}: ${safeMessage}") }
-        renderedLogs.every { !it.contains(responseMarker) }
+        [questionMarker, correctAnswerMarker, studentAnswerMarker, responseMarker].every { String marker ->
+            renderedLogs.every { String log -> !log.contains(marker) }
+        }
 
         cleanup:
         serviceLogger?.detachAppender(appender)
         handlerLogger?.detachAppender(appender)
+        modelLogger?.detachAppender(appender)
         appender?.stop()
         layout?.stop()
 
         where:
-        providerStatus | safeMessage                                     | logMessage
-        400            | 'Failed to grade text input answer from OpenAI' | 'Failed to call OpenAI for text input grading.'
-        200            | 'Failed to parse LLM response'                  | 'Failed to parse JSON response from LLM.'
+        providerStatus | emptyChoices | safeMessage                                     | logMessage
+        400            | false        | 'Failed to grade text input answer from OpenAI' | 'Failed to call OpenAI for text input grading.'
+        200            | false        | 'Failed to parse LLM response'                  | 'Failed to parse JSON response from LLM.'
+        200            | true         | 'Failed to get response from OpenAI'            | 'No choices returned for text input grading.'
     }
 }

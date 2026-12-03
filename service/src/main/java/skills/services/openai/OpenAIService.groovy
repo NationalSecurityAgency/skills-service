@@ -270,6 +270,7 @@ class OpenAIService {
 
         List<Generation> genList = chatResponse.getResults()
         if (!genList) {
+            log.warn("No choices returned for text input grading. Model=[{}]", gradingModel)
             throw new SkillException("Failed to get response from OpenAI")
         }
         String res = (String) genList.get(0).getOutput().getText()
