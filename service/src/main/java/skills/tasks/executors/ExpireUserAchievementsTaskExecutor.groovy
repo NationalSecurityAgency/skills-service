@@ -16,7 +16,6 @@
 package skills.tasks.executors
 
 import callStack.profiler.CProf
-import callStack.profiler.Profile
 import callStack.profiler.ProfileEvent
 import com.github.kagkarlsson.scheduler.task.ExecutionContext
 import com.github.kagkarlsson.scheduler.task.TaskInstance
@@ -54,7 +53,7 @@ class ExpireUserAchievementsTaskExecutor implements VoidExecutionHandler<ExpireU
     LockingService lockingService
 
     @Override
-    @Profile
+    @Transactional
     void execute(TaskInstance<ExpireUserAchievements> taskInstance, ExecutionContext executionContext) {
         CProf.clear()
         String profName = "expireUserAchievementsReport".toString()

@@ -15,7 +15,10 @@
  */
 package skills.intTests.skillExpiration
 
+import com.github.kagkarlsson.scheduler.task.TaskInstance
+import com.github.kagkarlsson.scheduler.task.helper.RecurringTask
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
@@ -36,7 +39,9 @@ import skills.storage.model.SkillDef.SelfReportingType
 import skills.storage.model.UserPerformedSkill
 import skills.storage.repos.ProjectParticipationRepo
 import skills.storage.repos.UserPerformedSkillRepo
+import skills.tasks.data.ExpireUserAchievements
 import skills.tasks.executors.ExpireUserAchievementsTaskExecutor
+import spock.lang.Unroll
 import spock.util.concurrent.PollingConditions
 
 import java.util.concurrent.Callable
@@ -52,6 +57,9 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
 
 
     @Autowired ExpireUserAchievementsTaskExecutor expirationExecutor
+    @Autowired
+    @Qualifier('expireUserAchievements')
+    RecurringTask<ExpireUserAchievements> expirationTask
     @Autowired SettingsService settingsService
     @Autowired ProjectParticipationRepo participationRepo
     @Autowired UserPerformedSkillRepo userPerformedSkillRepo
@@ -441,7 +449,8 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
     }
 
-    def "scheduled expiration removes quiz credit and the passed attempt without an audit actor"() {
+    @Unroll
+    def "#entryPoint expiration removes quiz credit and the passed attempt without an audit actor"() {
         Map quiz = QuizDefFactory.createQuiz(1)
         skillsService.createQuizDef(quiz)
         skillsService.createQuizQuestionDefs(QuizDefFactory.createChoiceQuestions(1, 1, 2))
@@ -456,13 +465,21 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
                 new ExpirationAttrs(expirationType: ExpirationAttrs.MONTHLY, every: 1, nextExpirationDate: new Date() - 1))
 
         when:
-        expirationExecutor.removeExpiredUserAchievements()
+        if (entryPoint == 'scheduled') {
+            TaskInstance<ExpireUserAchievements> instance = new TaskInstance<>(expirationTask.name, RecurringTask.INSTANCE)
+            expirationTask.execute(instance, null)
+        } else {
+            expirationExecutor.removeExpiredUserAchievements()
+        }
         waitForAsyncTasksCompletion.waitForAllScheduleTasks()
 
         then:
         learner.getSkillsSummaryForCurrentUser('TestProject1').points == 0
         skillsService.getQuizRuns(quiz.quizId).totalCount == 0
         skillsService.getExpiredSkills('TestProject1', '', '').data*.skillId == [skill.skillId]
+
+        where:
+        entryPoint << ['scheduled', 'direct']
     }
 
     def "Honor System conversion keeps approved credit and applies the pending request once"() {
