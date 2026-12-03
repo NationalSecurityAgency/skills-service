@@ -120,14 +120,17 @@ public class AddSkillHelper {
     }
 
     private boolean canSkipApproval(String contextProjectId, String projectId) {
+        UserInfo caller = userInfoService.getCurrentUser();
+        if (caller == null || caller.isProxied()) {
+            return false;
+        }
         if (userInfoService.isCurrentUserASuperDuperUser()) {
             return true;
         }
         if (projectId.equalsIgnoreCase(contextProjectId)) {
             return userInfoService.isCurrentUserAProjectAdmin();
         }
-        UserInfo caller = userInfoService.getCurrentUser();
-        return caller != null && userAuthService.isUserProjectAdmin(caller, projectId, false);
+        return userAuthService.isUserProjectAdmin(caller, projectId, false);
     }
 
     private String toDateString(Long timestamp) {

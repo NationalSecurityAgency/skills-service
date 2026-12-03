@@ -110,7 +110,10 @@ class UserCommunityAuthorizationManager implements AuthorizationManager<RequestA
                 badgeId = extractRes.skillId
             }
         }
-        return authorizeUserForResources(getUsername(authentication.get()), projectId, quizId, adminGroupId, badgeId)
+        String username = getUsername(authentication.get())
+        AuthorizationDecision projectDecision = authorizeUserForResources(username, projectId, quizId, adminGroupId, badgeId)
+        AuthorizationDecision destinationDecision = authorizeUserForResources(username, AuthUtils.getCrossProjectReportDestination(request), null)
+        return destinationDecision ?: projectDecision
     }
 
     // Community policy only: callers must separately validate authentication, account status, and roles.
