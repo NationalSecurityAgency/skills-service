@@ -145,6 +145,7 @@ class QuizSkillAchievements_RemoveSkillEventSpecs extends QuizSkillAchievementsB
         List<UserAchievement> projAchievements_t0 = userAchievedRepo.findAll().findAll( { it.projectId == proj2.projectId && !it.skillId })
 
         skillsService.deleteSkillEvent([projectId: proj.projectId, skillId: skills[0].skillId, userId: userServices[0].userName, timestamp: toRemove.performedOn.time ])
+        waitForAsyncTasksCompletion.waitForAllScheduleTasks()
 
         def quiz1Runs_t1 = skillsService.getQuizRuns(quiz1.quizId)
         def quiz2Runs_t1 = skillsService.getQuizRuns(quiz2.quizId)
