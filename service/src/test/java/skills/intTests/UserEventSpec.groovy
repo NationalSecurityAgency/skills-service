@@ -141,8 +141,8 @@ class UserEventSpec extends DefaultIntSpec {
         eventService.compactDailyEvents()
         assert skillsService.addSkill(skill, users[0], weekStart + 1).body.skillApplied
         Integer skillRefId = skillDefRepo.findByProjectIdAndSkillIdAndType(projectId, skillId, SkillDef.ContainerType.Skill).id
-        String firstUserId = skillsService.getUsername(users[0])
-        String learnerId = skillsService.getUsername(learner.userName)
+        String firstUserId = userAttrsRepo.findByUserIdIgnoreCase(users[0]).userId
+        String learnerId = userAttrsRepo.findByUserIdIgnoreCase(users[1]).userId
 
         when:
         // Compaction has reached the weekly upsert and cannot see a daily bucket inserted now.
@@ -184,7 +184,7 @@ class UserEventSpec extends DefaultIntSpec {
         Date secondDay = weekStart + 2
         assert skillsService.addSkill(skill, user, firstDay).body.skillApplied
         assert skillsService.addSkill(skill, user, secondDay).body.skillApplied
-        String userId = skillsService.getUsername(user)
+        String userId = userAttrsRepo.findByUserIdIgnoreCase(user).userId
         Integer skillRefId = skillDefRepo.findByProjectIdAndSkillIdAndType(projectId, skillId, SkillDef.ContainerType.Skill).id
         ExecutorService caller = Executors.newSingleThreadExecutor()
 
@@ -230,7 +230,7 @@ class UserEventSpec extends DefaultIntSpec {
         Date secondDay = weekStart + 2
         assert skillsService.addSkill(skill, user, firstDay).body.skillApplied
         assert skillsService.addSkill(skill, user, secondDay).body.skillApplied
-        String userId = skillsService.getUsername(user)
+        String userId = userAttrsRepo.findByUserIdIgnoreCase(user).userId
         Integer skillRefId = skillDefRepo.findByProjectIdAndSkillIdAndType(projectId, skillId, SkillDef.ContainerType.Skill).id
         ExecutorService caller = Executors.newSingleThreadExecutor()
         Future<?> rename

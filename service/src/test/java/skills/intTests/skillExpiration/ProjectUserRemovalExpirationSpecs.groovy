@@ -687,17 +687,21 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         String projectId = 'TestProject1'
         Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
         skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [skill])
-        List<String> users = getRandomUsers(2).sort()
-        SkillsService firstLearner = createService(users[0])
-        SkillsService secondLearner = createService(users[1])
+        List<String> users = getRandomUsers(2)
         users.each { String userId -> assert skillsService.addSkill(skill, userId, new Date() - 10).body.skillApplied }
+        Map<String, String> usernamesByStoredId = users.collectEntries { String username ->
+            [(userAttrsRepo.findByUserIdIgnoreCase(username).userId): username]
+        }
+        // Calendar expiration processes learners in stored user ID order.
+        List<String> storedUserIds = usernamesByStoredId.keySet().sort()
+        SkillsService firstLearner = createService(usernamesByStoredId[storedUserIds[0]])
+        SkillsService secondLearner = createService(usernamesByStoredId[storedUserIds[1]])
         skillAttributeService.saveAttrs(projectId, skill.skillId, SkillAttributesDef.SkillAttributesType.AchievementExpiration,
                 new ExpirationAttrs(expirationType: expirationType, every: 1, nextExpirationDate: new Date() - 1))
         SkillAttributesDef attributes = expirationService.getSkillAttributesForExpirationCheck().first()
-        String secondUsername = skillsService.getUsername(users[1])
         jdbcTemplate.execute("""create function calendar_expiration_test_failure() returns trigger language plpgsql as \$\$
             begin
-                if new.user_id = '${secondUsername}' then
+                if new.user_id = '${storedUserIds[1]}' then
                     raise exception 'injected calendar expiration failure';
                 end if;
                 return new;
@@ -714,18 +718,18 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         failure.message.contains('injected calendar expiration failure')
         firstLearner.getSkillsSummaryForCurrentUser(projectId).points == 0
         secondLearner.getSkillsSummaryForCurrentUser(projectId).points == 100
-        skillsService.getExpiredSkills(projectId, '', '').data*.userId == [users[0]]
+        skillsService.getExpiredSkills(projectId, '', '').data*.userId == [storedUserIds[0]]
 
         when:
         jdbcTemplate.execute('drop trigger calendar_expiration_test_failure on expired_user_achievement')
         // The report is backdated, but its credit was recorded after the persisted cutoff.
-        assert skillsService.addSkill(skill, users[0], new Date() - 10).body.skillApplied
+        assert skillsService.addSkill(skill, firstLearner.userName, new Date() - 10).body.skillApplied
         expirationService.checkAndExpireIfNecessary(expirationService.getSkillAttributesForExpirationCheck().first())
 
         then:
         firstLearner.getSkillsSummaryForCurrentUser(projectId).points == 100
         secondLearner.getSkillsSummaryForCurrentUser(projectId).points == 0
-        skillsService.getExpiredSkills(projectId, '', '').data*.userId.sort() == users
+        skillsService.getExpiredSkills(projectId, '', '').data*.userId.sort() == storedUserIds
         skillAttributeService.getExpirationAttrs(projectId, skill.skillId).nextExpirationDate.after(new Date())
 
         cleanup:
@@ -1048,7 +1052,6 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         skillsService.createProjectAndSubjectAndSkills(createProject(2), createSubject(2, 1), [destination])
         String userId = getRandomUsers(1)[0]
         SkillsService learner = createService(userId)
-        String username = skillsService.getUsername(userId)
         Map attempt = learner.startQuizAttempt(quiz.quizId).body
         learner.reportQuizAnswer(quiz.quizId, attempt.id, attempt.questions[0].answerOptions[0].id)
         assert learner.completeQuizAttempt(quiz.quizId, attempt.id).body.passed
@@ -1058,14 +1061,14 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         UserPerformedSkill destinationEvent = userPerformedSkillRepo.findById(destinationEventId).orElseThrow()
         Date performedOn = new Date() - 14
         // Backdate the destination credit and move its activity to a bucket eligible for compaction.
-        userEventService.removeEvent(destinationEvent.performedOn, username, destinationEvent.skillRefId)
+        userEventService.removeEvent(destinationEvent.performedOn, destinationEvent.userId, destinationEvent.skillRefId)
         destinationEvent.performedOn = performedOn
         userPerformedSkillRepo.saveAndFlush(destinationEvent)
-        userEventService.recordEvent(destination.projectId, destinationEvent.skillRefId, username, performedOn, 2)
+        userEventService.recordEvent(destination.projectId, destinationEvent.skillRefId, destinationEvent.userId, performedOn, 2)
         Date queryStart = performedOn - 7
         assert userEventService.getUserEventCountsForSkillId(destination.projectId, destination.skillId, queryStart)*.count.sum(0) == 2
         String reportingLock = new TransactionTemplate(transactionManager).execute {
-            lockingService.lockForSkillReporting(username, destination.projectId).lock
+            lockingService.lockForSkillReporting(destinationEvent.userId, destination.projectId).lock
         }
 
         ExecutorService callers = Executors.newFixedThreadPool(2)
