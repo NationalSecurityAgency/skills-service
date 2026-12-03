@@ -21,6 +21,7 @@ import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import skills.auth.UserAuthService
+import skills.auth.UserInfo
 import skills.auth.UserInfoService
 import skills.auth.UserNameService
 import skills.controller.exceptions.ErrorCode
@@ -228,11 +229,13 @@ class AdminGroupRoleService {
     @Transactional()
     void removeProjectFromAdminGroup(String adminGroupId, String projectId) {
         ProjDef projDef = projectDefRepo.findByProjectIdIgnoreCase(projectId)
-        if (!projDef) {
+        UserInfo caller = userInfoService.currentUser
+        if (!projDef || !userAuthService.isUserProjectAdmin(caller, projDef.projectId)) {
             throw new AccessDeniedException("Access is denied")
         }
         lockingService.lockProject(projDef.projectId)
-        if (!userAuthService.isUserProjectAdmin(userInfoService.currentUser, projDef.projectId)) {
+        // Another removal may have revoked the caller's project role while this request waited for the lock.
+        if (!userAuthService.isUserProjectAdmin(caller, projDef.projectId)) {
             throw new AccessDeniedException("Access is denied")
         }
         removeProjectOrQuizOrGlobalBadgeFromAdminGroup(adminGroupId, projDef.projectId, RoleName.ROLE_PROJECT_ADMIN)
