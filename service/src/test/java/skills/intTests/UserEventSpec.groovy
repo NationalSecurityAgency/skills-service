@@ -217,6 +217,78 @@ class UserEventSpec extends DefaultIntSpec {
         assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
     }
 
+    def "project ID changes wait for event compaction (case-only: #caseOnly)"() {
+        Map project = SkillsFactory.createProject(1)
+        Map skill = SkillsFactory.createSkill(1, 1, 1, 0, 40, 0)
+        String projectId = project.projectId
+        String skillId = skill.skillId
+        String newProjectId = caseOnly ? projectId.toUpperCase(Locale.ROOT) : 'RenamedProject'
+        skillsService.createProjectAndSubjectAndSkills(project, SkillsFactory.createSubject(1, 1), [skill])
+        String user = getRandomUsers(1)[0]
+        Date weekStart = StartDateUtil.computeStartDate(new Date() - (maxDailyDays + 14), EventType.WEEKLY)
+        Date firstDay = weekStart + 1
+        Date secondDay = weekStart + 2
+        assert skillsService.addSkill(skill, user, firstDay).body.skillApplied
+        assert skillsService.addSkill(skill, user, secondDay).body.skillApplied
+        String userId = skillsService.getUsername(user)
+        Integer skillRefId = skillDefRepo.findByProjectIdAndSkillIdAndType(projectId, skillId, SkillDef.ContainerType.Skill).id
+        ExecutorService caller = Executors.newSingleThreadExecutor()
+        Future<?> rename
+
+        when:
+        new TransactionTemplate(transactionManager).executeWithoutResult {
+            lockingService.lockEventCompaction()
+            int compactionPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
+            rename = caller.submit({ skillsService.updateProject(project + [projectId: newProjectId], projectId) } as Runnable)
+            new PollingConditions(timeout: 15).eventually {
+                assert jdbcTemplate.queryForObject('''select count(*) from pg_locks
+                    where not granted and ? = any(pg_blocking_pids(pid))''', Integer, compactionPid) > 0
+            }
+            // Compaction must be able to insert a new weekly bucket while the rename is waiting.
+            jdbcTemplate.execute("SET LOCAL lock_timeout = '5s'")
+            eventService.compactDailyEvents()
+        }
+        rename.get(20, TimeUnit.SECONDS)
+
+        then:
+        skillsService.getProject(newProjectId).projectId == newProjectId
+        activityCount(newProjectId, skillId, weekStart - 7) == 2
+        userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, firstDay, EventType.DAILY) == null
+        userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, secondDay, EventType.DAILY) == null
+        UserEvent weekly = userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, weekStart, EventType.WEEKLY)
+        weekly?.projectId == newProjectId
+        weekly?.count == 2
+
+        cleanup:
+        caller?.shutdown()
+        assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
+
+        where:
+        caseOnly << [false, true]
+    }
+
+    def "project name changes can finish while the event compaction lock is held"() {
+        Map project = SkillsFactory.createProject(1)
+        skillsService.createProject(project)
+        String projectId = project.projectId
+        String newName = 'Renamed Project'
+        ExecutorService caller = Executors.newSingleThreadExecutor()
+
+        when:
+        new TransactionTemplate(transactionManager).executeWithoutResult {
+            lockingService.lockEventCompaction()
+            Future<?> edit = caller.submit({ skillsService.updateProject(project + [name: newName], projectId) } as Runnable)
+            edit.get(20, TimeUnit.SECONDS)
+        }
+
+        then:
+        skillsService.getProject(projectId).name == newName
+
+        cleanup:
+        caller?.shutdown()
+        assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
+    }
+
     private void compactWhileWeeklyBucketIsLocked(String userId, Integer skillRefId, Date bucketTime, Closure concurrentWrite) {
         ExecutorService caller = Executors.newSingleThreadExecutor()
         Future<?> compaction
