@@ -1326,7 +1326,7 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [skill])
         String userId = getRandomUsers(1)[0]
         SkillsService learner = createService(userId)
-        String username = skillsService.getUsername(userId)
+        String username = skillsService.getUsername(userId).toLowerCase(Locale.ROOT)
         jdbcTemplate.execute('create sequence quiz_deadline_retry_test_attempts')
         jdbcTemplate.execute("""create function quiz_deadline_retry_test_failure() returns trigger language plpgsql as \$\$
             begin
@@ -1350,7 +1350,7 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
 
         then:
         result.passed
-        jdbcTemplate.queryForObject('select last_value from quiz_deadline_retry_test_attempts', Long) == 2L
+        jdbcTemplate.queryForObject('select case when is_called then last_value else 0 end from quiz_deadline_retry_test_attempts', Long) == 2L
         learner.getSkillsSummaryForCurrentUser(skill.projectId).points == 100
 
         cleanup:
