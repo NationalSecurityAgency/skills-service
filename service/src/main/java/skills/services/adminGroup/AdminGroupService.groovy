@@ -226,7 +226,7 @@ class AdminGroupService {
     @Transactional()
     void deleteAdminGroup(String adminGroupId) {
         AdminGroupDef adminGroupDef = findAdminGroupDef(adminGroupId)
-        userRoleRepository.findProjectIdsByAdminGroupId(adminGroupId).each { projectId ->
+        userRoleRepository.findProjectIdsByAdminGroupId(adminGroupId).sort(false).each { projectId ->
             adminGroupRoleService.removeProjectFromAdminGroup(adminGroupId, projectId)
         }
         userRoleRepository.findQuizIdsByAdminGroupId(adminGroupId).each { quizId ->

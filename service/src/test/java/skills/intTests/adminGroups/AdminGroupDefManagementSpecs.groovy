@@ -546,8 +546,9 @@ class AdminGroupDefManagementSpecs extends DefaultIntSpec {
                 && adminGroupProjectsAfterRemove.availableProjects.find { it.projectId == proj2.projectId }
     }
 
-    def "root can remove an unpinned project without changing their existing project roles (direct admin: #directAdmin)"() {
-        SkillsService root = createRootSkillService(getRandomUsers(1)[0])
+    def "root removes an unpinned project and leaves a project admin (root has direct grant: #directAdmin, another admin remains: #anotherAdmin)"() {
+        List<String> users = getRandomUsers(2)
+        SkillsService root = createRootSkillService(users[0])
         Map adminGroup = createAdminGroup(1)
         Map project = createProject(1)
         skillsService.createAdminGroupDef(adminGroup)
@@ -558,20 +559,25 @@ class AdminGroupDefManagementSpecs extends DefaultIntSpec {
             skillsService.addUserRole(root.userName, project.projectId, projectAdminRole)
             root.unpinProject(project.projectId)
         }
+        if (anotherAdmin) {
+            SkillsService remainingAdmin = createService(users[1])
+            skillsService.addUserRole(remainingAdmin.userName, project.projectId, projectAdminRole)
+        }
 
         when:
         def groupProjects = root.deleteProjectFromAdminGroup(adminGroup.adminGroupId, project.projectId).body
-        def rootProjectRoles = root.getUserRolesForProjectAndUser(project.projectId, root.userName)
+        def projectAdmins = root.getUserRolesForProject(project.projectId, [RoleName.ROLE_PROJECT_ADMIN])
 
         then:
         groupProjects.assignedProjects == []
         groupProjects.availableProjects == []
-        rootProjectRoles*.roleName == expectedRoles
+        projectAdmins.data*.userId == [users[expectedAdminIndex].toLowerCase()]
 
         where:
-        directAdmin | expectedRoles
-        false       | []
-        true        | [RoleName.ROLE_PROJECT_ADMIN.name()]
+        directAdmin | anotherAdmin | expectedAdminIndex
+        false       | false        | 0
+        true        | false        | 0
+        false       | true         | 1
     }
 
     def "member cannot remove project from admin group"() {

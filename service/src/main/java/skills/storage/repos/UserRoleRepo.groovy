@@ -80,6 +80,8 @@ interface UserRoleRepo extends CrudRepository<UserRole, Integer> {
 
     boolean existsByProjectIdAndAdminGroupIdAndRoleName(String projectId, String adminGroupId, RoleName roleName)
 
+    boolean existsByProjectIdAndRoleName(String projectId, RoleName roleName)
+
     boolean existsByGlobalBadgeIdAndAdminGroupIdAndRoleName(String globalBadgeId, String adminGroupId, RoleName roleName)
 
     void deleteByQuizIdAndAdminGroupIdAndRoleName(String quizId, String adminGroupId, RoleName roleName)

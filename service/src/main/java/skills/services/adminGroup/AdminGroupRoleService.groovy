@@ -32,6 +32,7 @@ import skills.controller.result.model.UserRoleRes
 import skills.services.AccessSettingsStorageService
 import skills.services.GlobalBadgeRoleService
 import skills.services.GlobalBadgesService
+import skills.services.LockingService
 import skills.services.admin.ProjAdminService
 import skills.services.admin.UserCommunityService
 import skills.services.quiz.QuizDefService
@@ -103,6 +104,9 @@ class AdminGroupRoleService {
 
     @Autowired
     UserCommunityService userCommunityService
+
+    @Autowired
+    LockingService lockingService
 
     @Transactional(readOnly = true)
     List<UserRoleRes> getAdminGroupMemberUserRoles(String adminGroupId) {
@@ -224,7 +228,11 @@ class AdminGroupRoleService {
     @Transactional()
     void removeProjectFromAdminGroup(String adminGroupId, String projectId) {
         ProjDef projDef = projectDefRepo.findByProjectIdIgnoreCase(projectId)
-        if (!projDef || !userAuthService.isUserProjectAdmin(userInfoService.currentUser, projDef.projectId)) {
+        if (!projDef) {
+            throw new AccessDeniedException("Access is denied")
+        }
+        lockingService.lockProject(projDef.projectId)
+        if (!userAuthService.isUserProjectAdmin(userInfoService.currentUser, projDef.projectId)) {
             throw new AccessDeniedException("Access is denied")
         }
         removeProjectOrQuizOrGlobalBadgeFromAdminGroup(adminGroupId, projDef.projectId, RoleName.ROLE_PROJECT_ADMIN)
@@ -275,7 +283,8 @@ class AdminGroupRoleService {
             boolean callerHadGroupRole = userRoleRepo.findByUserIdAndRoleNameAndProjectIdAndAdminGroupId(
                     currentUser, roleName, projectOrQuizOrGlobalBadgeId, adminGroupDef.adminGroupId) != null
             userRoleRepo.deleteByProjectIdAndAdminGroupIdAndRoleName(projectOrQuizOrGlobalBadgeId, adminGroupDef.adminGroupId, RoleName.ROLE_PROJECT_ADMIN)
-            if (callerHadGroupRole && !userRoleRepo.isUserProjectAdmin(currentUser, projectOrQuizOrGlobalBadgeId)) {
+            boolean callerLostAdminAccess = callerHadGroupRole && !userRoleRepo.isUserProjectAdmin(currentUser, projectOrQuizOrGlobalBadgeId)
+            if (callerLostAdminAccess || !userRoleRepo.existsByProjectIdAndRoleName(projectOrQuizOrGlobalBadgeId, roleName)) {
                 accessSettingsStorageService.addUserRole(currentUser, projectOrQuizOrGlobalBadgeId, RoleName.ROLE_PROJECT_ADMIN)
             }
         } else if (roleName == RoleName.ROLE_GLOBAL_BADGE_ADMIN) {
