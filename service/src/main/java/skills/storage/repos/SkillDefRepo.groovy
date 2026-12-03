@@ -652,6 +652,7 @@ interface SkillDefRepo extends CrudRepository<SkillDef, Integer>, PagingAndSorti
         s.readOnly as readOnly
         from SkillDef s where s.id = ?1
     ''')
+    @Nullable
     SkillDefMin findSkillDefMinById(int id)
 
     @Query('''
