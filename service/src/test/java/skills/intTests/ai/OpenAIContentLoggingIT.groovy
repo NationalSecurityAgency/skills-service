@@ -124,6 +124,8 @@ class OpenAIContentLoggingIT extends DefaultAiIntSpec {
         Logger serviceLogger = (Logger) LoggerFactory.getLogger(OpenAIService)
         Logger handlerLogger = (Logger) LoggerFactory.getLogger(RestExceptionHandler)
         Logger modelLogger = (Logger) LoggerFactory.getLogger(OpenAiChatModel)
+        Level originalModelLevel = modelLogger.level
+        modelLogger.level = Level.DEBUG
         ListAppender<ILoggingEvent> appender = new ListAppender<>()
         appender.start()
         serviceLogger.addAppender(appender)
@@ -139,6 +141,8 @@ class OpenAIContentLoggingIT extends DefaultAiIntSpec {
 
         then:
         SkillsClientException exception = thrown()
+        modelLogger.isDebugEnabled()
+        modelLogger.isWarnEnabled()
         exception.httpStatus == HttpStatus.BAD_REQUEST
         exception.res.body.explanation == safeMessage
         mockLlmServer.mockServer.verify(1, postRequestedFor(urlEqualTo('/v1/chat/completions'))
@@ -156,6 +160,9 @@ class OpenAIContentLoggingIT extends DefaultAiIntSpec {
         serviceLogger?.detachAppender(appender)
         handlerLogger?.detachAppender(appender)
         modelLogger?.detachAppender(appender)
+        if (modelLogger) {
+            modelLogger.level = originalModelLevel
+        }
         appender?.stop()
         layout?.stop()
 

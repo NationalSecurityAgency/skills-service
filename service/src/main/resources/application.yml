@@ -38,8 +38,6 @@ server:
 logging:
   level:
     org.springframework.core.LocalVariableTableParameterNameDiscoverer: ERROR
-    # Spring AI logs the full prompt at WARN when a completion has no choices.
-    org.springframework.ai.openai.OpenAiChatModel: ERROR
 
 spring:
   ai:
