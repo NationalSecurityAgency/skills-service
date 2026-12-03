@@ -56,6 +56,12 @@ class AuthUtils {
             '/admin/admin-group-definitions/{adminGroupId}/projects/{projectId}',
     ].collect { String pattern -> (RequestMatcher) PathPatternRequestMatcher.pathPattern(pattern) }
 
+    private static final String CROSS_PROJECT_REPORT_PATH = '/api/projects/{projectId}/crossProject/{crossProjectId}/skills/{skillId}'
+    private static final List<RequestMatcher> CROSS_PROJECT_REPORT_MATCHERS = [
+            PathPatternRequestMatcher.pathPattern(HttpMethod.POST, CROSS_PROJECT_REPORT_PATH),
+            PathPatternRequestMatcher.pathPattern(HttpMethod.PUT, CROSS_PROJECT_REPORT_PATH),
+    ]
+
     private static final RequestMatcher RESOURCE_CREATION_MATCHER = new OrRequestMatcher([
             '/app/projects/{id}',
             '/app/quiz-definitions/{id}',
@@ -65,6 +71,10 @@ class AuthUtils {
 
     static String getProjectIdForProtection(HttpServletRequest request) {
         return getPathVariable(request, 'projectId', PROJECT_PROTECTION_MATCHERS)
+    }
+
+    static String getCrossProjectReportDestination(HttpServletRequest request) {
+        return getPathVariable(request, 'crossProjectId', CROSS_PROJECT_REPORT_MATCHERS)
     }
 
     static String getPathVariable(HttpServletRequest request, String variable, List<RequestMatcher> matchers) {
