@@ -80,8 +80,13 @@ describe('Remove a project user', () => {
     });
 
     it('removes a zero-point visit-only participant without removing their admin access, and permits re-entry', () => {
+        const userId = Cypress.expose('proxyUser');
+        const userProgress = `[data-cy="usersTable"] [data-cy="usr_progress-${userId}"] [data-cy="progressCurrentPoints"]`;
+
         cy.request('POST', '/api/projects/proj1/progress/initialize', {});
-        cy.visit(`/administrator/projects/proj1/users/${Cypress.env('proxyUser')}`);
+        cy.visit('/administrator/projects/proj1/users');
+        cy.get(userProgress).should('have.text', '0');
+        cy.visit(`/administrator/projects/proj1/users/${encodeURIComponent(userId)}`);
         cy.get('[data-cy="overallPoints"] [data-cy="earnedPoints"]').should('have.text', '0');
         cy.get(removeButton).should('be.enabled');
         confirmRemoval();
@@ -92,7 +97,7 @@ describe('Remove a project user', () => {
         cy.visit('/progress-and-rankings/projects/proj1');
         cy.get('[data-cy="overallPoints"] [data-cy="earnedPoints"]').should('have.text', '0');
         cy.visit('/administrator/projects/proj1/users');
-        cy.get('[data-cy="usersTable"]').should('contain.text', Cypress.env('proxyUser'));
+        cy.get(userProgress).should('have.text', '0');
     });
 
     ['RUNNING', 'FAILED'].forEach((state) => {
