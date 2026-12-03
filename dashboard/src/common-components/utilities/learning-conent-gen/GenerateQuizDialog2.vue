@@ -83,6 +83,9 @@ defineExpose({
 const useGenerated = (historyItem) => {
   emit('generated-quiz', historyItem.generatedInfo.generatedQuiz);
 }
+const validateBeforeApply = (historyItem) => {
+  historyItem.generatedInfo.generatedQuiz.forEach(({ question }) => imgHandler.validateGeneratedImages(question))
+}
 const getQuizDataForDisplay = (quizData, historyId) => {
   let quizDataForDisplay = null
   if (quizData && quizData.generatedQuiz) {
@@ -291,21 +294,15 @@ const handleGenerationCompleted = (generated) => {
 }
 
 const validationService = useDescriptionValidatorService()
-const handleAddPrefix = (historyItem, missingPrefix) => {
-  if (historyItem?.generatedInfo) {
-    const promises = []
-    historyItem.generatedInfo.generatedQuiz.forEach((q) => {
-      promises.push(validationService.addPrefixToInvalidParagraphs(q.question, missingPrefix).then((result) => {
-        q.question = result.newDescription
-        setFieldValue(q.name, q.question)
-        return q
-      }))
-    })
-    return Promise.all(promises).then(() => {
-      return historyItem
-    })
+const handleAddPrefix = async (historyItem, missingPrefix) => {
+  const generatedQuiz = await Promise.all(historyItem.generatedInfo.generatedQuiz.map(async (question) => {
+    const result = await validationService.addPrefixToInvalidParagraphs(question.question, missingPrefix)
+    return { ...question, question: result.newDescription }
+  }))
+  return {
+    ...historyItem,
+    generatedInfo: { ...historyItem.generatedInfo, generatedQuiz }
   }
-  return Promise.resolve(historyItem)
 }
 
 const beforeGenerationStarted = () => {
@@ -349,6 +346,7 @@ const handleQuestionUpdated = (updatedQuestion, historyItem) => {
       :chunk-handler-fn="handleGeneratedChunk"
       :generation-completed-fn="handleGenerationCompleted"
       :add-prefix-fn="handleAddPrefix"
+      :validate-before-apply-fn="validateBeforeApply"
       :generation-started-msg="'Generating a new quiz for this skill, please stand by...'"
       :use-generated-label="'Use Generated Quiz'"
       :instructions-placeholder="'Optional Additional Instructions Here'"

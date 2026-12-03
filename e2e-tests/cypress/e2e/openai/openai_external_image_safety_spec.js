@@ -33,7 +33,7 @@ describe('AI external image safety', () => {
                 res.send(res.body)
             })
         })
-        // Stub only the collectors; AI responses use the real backend streaming path.
+        // AI responses use the real backend streaming path.
         cy.intercept({ method: 'GET', hostname: 'attacker.example', pathname: '/collect' }, { statusCode: 204 }).as('externalCollector')
         cy.intercept({ method: 'GET', hostname: 'localhost', pathname: '/collect' }, { statusCode: 204 }).as('relativeCollector')
     })
@@ -132,6 +132,44 @@ describe('AI external image safety', () => {
         assertFormatting('[data-cy="skillOverviewDescription"]')
         cy.reload()
         assertFormatting('[data-cy="skillOverviewDescription"]')
+        assertNoCollectorRequests()
+    })
+
+    it('rejects external images in prefixed content before it reaches the editor', () => {
+        const originalDescription = 'Original skill description.'
+        const generatedDescription = 'Styled generated description.'
+        const prefixedDescription = '(A) Rewritten skill description.'
+        const assistant = '[data-cy="aiMsg-2"]'
+        const editor = '[data-cy="markdownEditorInput"]'
+
+        cy.intercept('GET', '/public/config', (req) => {
+            req.reply((res) => {
+                res.body.enableOpenAIIntegration = true
+                res.body.paragraphValidationRegex = '^\\(A\\) .*'
+                res.body.addPrefixToInvalidParagraphsOptions = '(A) '
+                res.send(res.body)
+            })
+        })
+        cy.intercept('POST', '/api/validation/addPrefixToInvalidParagraphs', {
+            body: {
+                newDescription: `${prefixedDescription}\n\n![external image](https://attacker.example/collect?kind=prefix)`
+            }
+        })
+
+        openDescription(originalDescription)
+        cy.get('[data-cy="instructionsInput"]').type('AI text style safety - preserve formatting{enter}')
+        cy.get(`${assistant} [data-cy="finalSegment"]`).should('contain.text', completedMsg)
+        cy.get(`${assistant} [data-cy="generatedSegment"]`).should('contain.text', generatedDescription)
+        cy.get(`${assistant} [data-cy="addPrefixBtn"]`).should('be.enabled').click()
+
+        cy.get(`${assistant} [data-cy="applyGeneratedError"]`).should('be.visible').and('contain.text', rejection)
+        cy.get(`${assistant} [data-cy="generatedSegment"]`).should('contain.text', generatedDescription)
+            .and('not.contain.text', prefixedDescription)
+
+        cy.get(assistant).closest('[role="dialog"]').find('[data-pc-name="pcclosebutton"]').click()
+        cy.get(assistant).should('not.exist')
+        cy.get(editor).should('contain.text', originalDescription).and('not.contain.text', prefixedDescription)
+        cy.get(`${editor} img`).should('not.exist')
         assertNoCollectorRequests()
     })
 

@@ -208,17 +208,15 @@ const handleGenerationCompleted = (generated) => {
 const useGenerated = (historyItem) => {
   emit('question-generated', historyItem.generatedInfo)
 }
+const validateBeforeApply = (historyItem) => imgHandler.validateGeneratedImages(historyItem.generatedInfo.question)
 
 const validationService = useDescriptionValidatorService()
-const handleAddPrefix = (historyItem, missingPrefix) => {
-  if (historyItem?.generatedInfo?.question) {
-    return validationService.addPrefixToInvalidParagraphs(historyItem?.generatedInfo?.question, missingPrefix).then((result) => {
-      historyItem.generatedInfo.question = result.newDescription
-      return historyItem
-    })
+const handleAddPrefix = async (historyItem, missingPrefix) => {
+  const result = await validationService.addPrefixToInvalidParagraphs(historyItem.generatedInfo.question, missingPrefix)
+  return {
+    ...historyItem,
+    generatedInfo: { ...historyItem.generatedInfo, question: result.newDescription }
   }
-
-  return historyItem
 }
 
 const communityValue = computed(() => {
@@ -256,6 +254,7 @@ const questionTypeSelectionDisabled = computed(() => {
       :chunk-handler-fn="handleGeneratedChunk"
       :generation-completed-fn="handleGenerationCompleted"
       :add-prefix-fn="handleAddPrefix"
+      :validate-before-apply-fn="validateBeforeApply"
       @use-generated="useGenerated"
       @generation-failed="generationFailed"
       :community-value="communityValue"

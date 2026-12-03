@@ -63,6 +63,10 @@ const props = defineProps({
     type: Function,
     default: null,
   },
+  validateBeforeApplyFn: {
+    type: Function,
+    required: true,
+  },
   communityValue: {
     type: String,
     default: null
@@ -226,6 +230,7 @@ const addChatItem = (origMsg, role = ChatRole.ASSISTANT, isGenerating = false, u
     generateValueChangedNotes: '',
     generatedInfo: {}, // arbitrary object for clients of this component
     finalMsg: '',
+    applyError: '',
     failedToGenerate: false,
     cancelled: false,
   }
@@ -377,32 +382,36 @@ const focusOnInstructionsInput = () => {
   }
 }
 
-const useGenerated = (historyId) => {
+const useGenerated = async (historyId, prefix = null) => {
   const historyItem = chatHistory.value.find(item => item.id === historyId)
-  emit('use-generated', historyItem)
-  announcer.polite('Using generated content. Closing dialog.')
-  close()
-}
+  if (!historyItem || isAddingPrefix.value) return
 
-const addPrefix = (info) => {
-  isAddingPrefix.value = true
-  const historyId = info.id
-  const missingPrefix = info.prefix
-  const historyItem = chatHistory.value.find(item => item.id === historyId)
-  if (historyItem?.generatedValue) {
-    return props.addPrefixFn(historyItem, missingPrefix).then((result) => {
-      historyItem.generatedValue = result.generatedValue
-      useGenerated(historyItem.id)
-      isAddingPrefix.value = false
-    })
+  historyItem.applyError = ''
+  isAddingPrefix.value = prefix !== null
+  try {
+    const contentToApply = isAddingPrefix.value ? await props.addPrefixFn(historyItem, prefix) : historyItem
+    if (!model.value || !isLastChatItem(historyItem)) return
+    props.validateBeforeApplyFn(contentToApply)
+    emit('use-generated', contentToApply)
+    announcer.polite('Using generated content. Closing dialog.')
+    close()
+  } catch (error) {
+    log.error(`Failed to apply generated content: ${error}`)
+    historyItem.applyError = error?.userMessage || 'Could not apply the generated content. Please try again.'
+    announcer.assertive(`Error: ${historyItem.applyError}`)
+  } finally {
+    isAddingPrefix.value = false
   }
 }
+const addPrefix = ({ id, prefix }) => useGenerated(id, prefix)
 
 const isLoading = computed(() => aiModelsState.loadingModels)
 const showChat = computed(() => !isLoading.value && !aiModelsState.failedToLoad)
 const finalMsgSeverity = (historyItem) => historyItem.failedToGenerate ? 'error' : historyItem.cancelled ? 'warn' : 'info'
 
-const isSendEnabled = computed(() => ((props.allowInitialSubmitWithoutInput && chatHistory.value?.length === 1) || instructions.value?.trim()?.length > 0) || isGenerating.value)
+const isSendEnabled = computed(() => !isAddingPrefix.value && (
+    isGenerating.value || (props.allowInitialSubmitWithoutInput && chatHistory.value?.length === 1) || instructions.value?.trim()?.length > 0
+))
 
 const hasPoweredByInfo = computed(() => appConfig.openaiFooterPoweredByLink && appConfig.openaiFooterPoweredByLinkText)
 const hasFooter = computed(() => appConfig.openaiFooterMsg || hasPoweredByInfo.value)
@@ -467,6 +476,9 @@ const hasFooter = computed(() => appConfig.openaiFooterMsg || hasPoweredByInfo.v
             <div v-if="historyItem.finalMsg" data-cy="finalSegment">
               <Message :closable="false" :severity="finalMsgSeverity(historyItem)" aria-live="polite">
                 <markdown-text :text="historyItem.finalMsg" :instanceId="`${historyItem.id}-finalMsg`" aria-hidden="true"/>
+              </Message>
+              <Message v-if="historyItem.applyError" :closable="false" severity="error" data-cy="applyGeneratedError">
+                {{ historyItem.applyError }}
               </Message>
               <div v-if="isLastChatItem(historyItem) && !historyItem.failedToGenerate && !historyItem.cancelled"
                    class="flex justify-start items-center gap-3 mt-2">

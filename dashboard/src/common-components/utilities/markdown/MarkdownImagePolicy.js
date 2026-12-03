@@ -19,6 +19,7 @@ export const restrictedMarkdownImagesKey = Symbol('restrictedMarkdownImages')
 
 // SVG is deliberately excluded: only inline raster images may load automatically.
 const inlineImage = /^data:image\/(?:png|jpe?g|gif|webp|bmp|avif|x-icon);base64,[a-z\d+/=]+$/i
+export const isAllowedInlineMarkdownImage = (src) => inlineImage.test(src || '')
 const resourceTags = 'iframe,embed,object,video,audio,source,track,link,style,script,svg,math,template'
 
 // Keep text formatting without admitting CSS resource loads. Validate the raw
@@ -77,7 +78,7 @@ const applyImagePolicy = (html) => {
     element.remove()
   })
   template.content.querySelectorAll('*').forEach((element) => {
-    if (element.localName === 'img' && !inlineImage.test(element.getAttribute('src') || '')) {
+    if (element.localName === 'img' && !isAllowedInlineMarkdownImage(element.getAttribute('src'))) {
       blocked = true
       element.replaceWith(document.createTextNode(`[Image blocked: ${element.getAttribute('alt') || 'external or unsupported image'}]`))
       return

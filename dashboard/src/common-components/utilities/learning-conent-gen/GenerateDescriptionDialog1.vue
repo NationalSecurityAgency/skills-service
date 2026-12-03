@@ -117,7 +117,6 @@ const handleGenerationCompleted = (generated) => {
   }
   const {genValue, getValueNotes} = AssistantGenUtil.handleWhatChangedSection(generated.generatedValue)
   const { text: generatedValue } = imgHandler.reinsertImages(genValue, extractedImageState.extractedImages, appConfig.descriptionMaxLength)
-  // Reject before this content can be applied to an unrestricted editor.
   imgHandler.validateGeneratedImages(generatedValue)
   const generateValueChangedNotes = getValueNotes
 
@@ -130,17 +129,12 @@ const handleGenerationCompleted = (generated) => {
 const useGenerated = (historyItem) => {
   emit('generated-desc', historyItem.generatedValue)
 }
+const validateBeforeApply = (historyItem) => imgHandler.validateGeneratedImages(historyItem.generatedValue)
 
 const validationService = useDescriptionValidatorService()
-const handleAddPrefix = (historyItem, missingPrefix) => {
-  if (historyItem?.generatedValue) {
-    return validationService.addPrefixToInvalidParagraphs(historyItem?.generatedValue, missingPrefix).then((result) => {
-      historyItem.generatedValue = result.newDescription
-      return historyItem
-    })
-  }
-
-  return historyItem
+const handleAddPrefix = async (historyItem, missingPrefix) => {
+  const result = await validationService.addPrefixToInvalidParagraphs(historyItem.generatedValue, missingPrefix)
+  return { ...historyItem, generatedValue: result.newDescription }
 }
 
 </script>
@@ -153,6 +147,7 @@ const handleAddPrefix = (historyItem, missingPrefix) => {
       :chunk-handler-fn="handleGeneratedChunk"
       :generation-completed-fn="handleGenerationCompleted"
       :add-prefix-fn="handleAddPrefix"
+      :validate-before-apply-fn="validateBeforeApply"
       :community-value="communityValue"
       @use-generated="useGenerated"
   >

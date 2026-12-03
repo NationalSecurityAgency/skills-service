@@ -16,7 +16,7 @@
 import {useLog} from "@/components/utils/misc/useLog.js";
 import Viewer from '@toast-ui/editor/dist/toastui-editor-viewer';
 import {useCommonMarkdownOptions} from '@/common-components/utilities/markdown/UseCommonMarkdownOptions.js';
-import {hasBlockedMarkdownImages} from '@/common-components/utilities/markdown/MarkdownImagePolicy.js';
+import {hasBlockedMarkdownImages, isAllowedInlineMarkdownImage} from '@/common-components/utilities/markdown/MarkdownImagePolicy.js';
 
 
 export const useImgHandler = () => {
@@ -141,14 +141,13 @@ export const useImgHandler = () => {
         return error;
     }
 
-    const renderInertMarkdown = (markdown) => {
+    const renderInertMarkdown = (markdown, inspectMarkdownNodes = false) => {
         const renderedHtml = [];
         // Use the same renderer as the preview, but NEVER attach its generated HTML
         // to a live element. Even detached image elements can initiate requests.
         const viewer = new Viewer({
             ...useCommonMarkdownOptions().markdownOptions,
             el: document.createElement('div'),
-            initialValue: markdown,
             usageStatistics: false,
             customHTMLSanitizer: (html) => {
                 renderedHtml.push(html);
@@ -156,14 +155,41 @@ export const useImgHandler = () => {
             }
         });
         try {
-            return renderedHtml.join('');
+            viewer.setMarkdown(markdown);
+            return {
+                html: renderedHtml.join(''),
+                blockedNodes: inspectMarkdownNodes && hasBlockedEditorNodes(viewer.toastMark.getRootNode())
+            };
         } finally {
             viewer.destroy();
         }
     }
 
+    const hasBlockedEditorNodes = (root) => {
+        // Toast UI's viewer and editor use the same Markdown parser. WYSIWYG
+        // consumes image destinations directly and sanitizes raw HTML nodes
+        // separately, so the combined preview HTML cannot cover those inputs.
+        const walker = root.walker();
+        for (let entry = walker.next(); entry; entry = walker.next()) {
+            if (!entry.entering) continue;
+            const { node } = entry;
+            if (node.type === 'image') {
+                if (!isAllowedInlineMarkdownImage(node.destination)) return true;
+                // Both converters treat image children as alt text.
+                walker.resumeAt(node, false);
+            } else if ((node.type === 'htmlInline' || node.type === 'htmlBlock') && hasBlockedMarkdownImages(node.literal)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     const validateGeneratedImages = (markdown) => {
-        if (hasBlockedMarkdownImages(renderInertMarkdown(markdown))) {
+        if (typeof markdown !== 'string') {
+            throw new Error('Expected generated Markdown to be a string.');
+        }
+        const { html, blockedNodes } = renderInertMarkdown(markdown, true);
+        if (blockedNodes || hasBlockedMarkdownImages(html)) {
             const error = new Error('Generated content contains external or unsupported images.');
             error.userMessage = 'The AI included external or unsupported images. Please ask it to regenerate without external images, using only the original inline images.';
             throw error;
@@ -171,7 +197,7 @@ export const useImgHandler = () => {
     }
 
     const validateImagePlacement = (markdown, probeUrls) => {
-        const html = renderInertMarkdown(markdown);
+        const { html } = renderInertMarkdown(markdown);
         // Template contents are inert, including images and other remote resources.
         const template = document.createElement('template');
         template.innerHTML = html;
