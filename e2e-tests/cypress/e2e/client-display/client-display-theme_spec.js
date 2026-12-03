@@ -142,26 +142,26 @@ describe('Client Display Tests', () => {
             const m = moment.utc('2020-09-12 11', 'YYYY-MM-DD HH');
 
             cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-                userId: Cypress.env('proxyUser'),
+                userId: Cypress.expose('proxyUser'),
                 timestamp: m.clone()
                     .add(1, 'day')
                     .format('x')
             });
             cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-                userId: Cypress.env('proxyUser'),
+                userId: Cypress.expose('proxyUser'),
                 timestamp: m.clone()
                     .add(2, 'day')
                     .format('x')
             });
 
             cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-                userId: Cypress.env('proxyUser'),
+                userId: Cypress.expose('proxyUser'),
                 timestamp: m.clone()
                     .add(1, 'day')
                     .format('x')
             });
             cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-                userId: Cypress.env('proxyUser'),
+                userId: Cypress.expose('proxyUser'),
                 timestamp: m.clone()
                     .add(2, 'day')
                     .format('x')
@@ -174,7 +174,7 @@ describe('Client Display Tests', () => {
     });
 
     beforeEach(() => {
-        Cypress.env('disabledUILoginProp', true);
+        Cypress.expose('disabledUILoginProp', true);
         cy.request('POST', '/app/projects/proj1', {
             projectId: 'proj1',
             name: 'proj1'
@@ -326,11 +326,11 @@ describe('Client Display Tests', () => {
         });
         const m = moment('2020-09-12 11', 'YYYY-MM-DD HH');
         cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: m.format('x')
         });
         cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: m.subtract(4, 'day')
                 .format('x')
         });
@@ -367,10 +367,10 @@ describe('Client Display Tests', () => {
         cy.assignSkillToBadge(1, 1, 3);
         cy.enableBadge(1, 1);
 
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'now');
 
         visitSkillsDisplaySnapshotPage('/subjects/subj1/?enableTheme=true');
 
@@ -403,7 +403,7 @@ describe('Client Display Tests', () => {
         matchSkillsDisplaySnapshot('[data-cy="skillsProgressList"]');
     });
 
-    if (!Cypress.env('oauthMode')) {
+    if (!Cypress.expose('oauthMode')) {
         it('rank and leaderboard opt-out', () => {
             cy.request('POST', '/app/userInfo/settings', [{
                 'settingGroup': 'user.prefs',
@@ -554,11 +554,11 @@ describe('Client Display Tests', () => {
         cy.assignSkillToBadge(1, 3, 6);
         cy.enableBadge(1, 3);
 
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
 
         visitSkillsDisplaySnapshotPage('/?enableTheme=true');
         cy.cdClickBadges();
@@ -612,10 +612,10 @@ describe('Client Display Tests', () => {
         cy.addSkillToGroup(1, 1, 1, 2);
         cy.createSkillsGroup(1, 1, 1, { enabled: true });
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday');
 
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'yesterday');
 
         visitSkillsDisplaySnapshotPage('/subjects/subj1/?enableTheme=true');
         cy.get('[data-cy="skillCompletedCheck-group1"]')
@@ -640,10 +640,10 @@ describe('Client Display Tests', () => {
             enabled: true
         });
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday');
 
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'yesterday');
 
         visitSkillsDisplaySnapshotPage('/subjects/subj1/?enableTheme=true');
         cy.get('[data-cy="skillCompletedCheck-group1"]')

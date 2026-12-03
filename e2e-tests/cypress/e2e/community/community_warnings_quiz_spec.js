@@ -182,7 +182,7 @@ describe('Quiz - Community Attachment Warning Tests', () => {
         cy.validateDivineDragonWarning()
     })
 
-    if (!Cypress.env('oauthMode')) {
+    if (!Cypress.expose('oauthMode')) {
         it('questions grading input', () => {
             cy.createTextInputQuestionDef(1, 1)
             cy.createTextInputQuestionDef(2, 1)

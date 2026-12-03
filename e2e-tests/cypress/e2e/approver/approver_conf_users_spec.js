@@ -39,7 +39,7 @@ describe('Approver Config Users Tests', () => {
         cy.register('user3', pass);
         cy.fixture('vars.json')
             .then((vars) => {
-                if (!Cypress.env('oauthMode')) {
+                if (!Cypress.expose('oauthMode')) {
                     cy.log('NOT in oauthMode, using form login');
                     cy.login(vars.defaultUser, vars.defaultPass);
                 } else {
@@ -198,7 +198,7 @@ describe('Approver Config Users Tests', () => {
 
 
         cy.fixture('vars.json').then((vars) => {
-            const defaultUser = Cypress.env('oauthMode') ? 'foo' : vars.defaultUser
+            const defaultUser = Cypress.expose('oauthMode') ? 'foo' : vars.defaultUser
 
             cy.get(`[data-cy="expandedChild_${user1}"] [data-cy="userIdInput"] [data-cy="existingUserInputDropdown"] [data-pc-section="dropdown"]`).click();
             cy.get('[data-pc-section="overlay"] [data-pc-section="option"]').contains(defaultUser).click();

@@ -62,7 +62,7 @@ describe('Admin Group Member Management Tests', () => {
           cy.register('user2', pass);
           cy.fixture('vars.json')
             .then((vars) => {
-              if (!Cypress.env('oauthMode')) {
+              if (!Cypress.expose('oauthMode')) {
                 cy.log('NOT in oauthMode, using form login');
                 cy.login(vars.defaultUser, vars.defaultPass);
               } else {
@@ -72,8 +72,8 @@ describe('Admin Group Member Management Tests', () => {
             });
           cy.createAdminGroupDef(1, { name: 'My Awesome Admin Group' });
 
-          const oauthMode = Cypress.env('oauthMode');
-          const defaultUser = oauthMode ? Cypress.env('proxyUser') : vars.defaultUser;
+          const oauthMode = Cypress.expose('oauthMode');
+          const defaultUser = oauthMode ? Cypress.expose('proxyUser') : vars.defaultUser;
 
           cy.request('PUT', `/admin/admin-group-definitions/adminGroup1/users/user1/roles/ROLE_ADMIN_GROUP_OWNER`);
           cy.request('PUT', `/admin/admin-group-definitions/adminGroup1/users/user2/roles/ROLE_ADMIN_GROUP_OWNER`);
@@ -165,7 +165,7 @@ describe('Admin Group Member Management Tests', () => {
         cy.wait(500);
         cy.contains('No results found')
 
-        const expectedUserName = Cypress.env('oauthMode') ? 'foo bar' : 'skills@';
+        const expectedUserName = Cypress.expose('oauthMode') ? 'foo bar' : 'skills@';
         cy.get(`${tableSelector} thead th`).contains('Role').click();
         cy.validateTable(tableSelector, [
             [{ colIndex: 0,  value: 'root@' }, { colIndex: 1,  value: 'Member' }],
@@ -176,7 +176,7 @@ describe('Admin Group Member Management Tests', () => {
         cy.get('[data-cy="roleDropDown_root@skills.org"]').click()
         cy.get('[data-pc-section="overlay"] [data-pc-section="option"]').contains('Owner').click();
         cy.wait('@addOwner')
-        if (Cypress.env('oauthMode')) {
+        if (Cypress.expose('oauthMode')) {
             cy.validateTable(tableSelector, [
                 [{ colIndex: 0,  value: expectedUserName }, { colIndex: 1,  value: 'Owner' }],
                 [{ colIndex: 0,  value: 'root@' }, { colIndex: 1,  value: 'Owner' }],
@@ -220,9 +220,9 @@ describe('Admin Group Member Management Tests', () => {
         cy.wait(500);
         cy.contains('No results found')
 
-        const expectedUserName = Cypress.env('oauthMode') ? 'foo bar' : 'skills@';
+        const expectedUserName = Cypress.expose('oauthMode') ? 'foo bar' : 'skills@';
         cy.get(`${tableSelector} thead th`).contains('Role').click();
-        if (Cypress.env('oauthMode')) {
+        if (Cypress.expose('oauthMode')) {
             cy.validateTable(tableSelector, [
                 [{ colIndex: 0,  value: expectedUserName }, { colIndex: 1,  value: 'Owner' }],
                 [{ colIndex: 0,  value: 'root@' }, { colIndex: 1,  value: 'Owner' }],
@@ -252,7 +252,7 @@ describe('Admin Group Member Management Tests', () => {
                 cy.register('user2', pass);
                 cy.fixture('vars.json')
                     .then((vars) => {
-                        if (!Cypress.env('oauthMode')) {
+                        if (!Cypress.expose('oauthMode')) {
                             cy.log('NOT in oauthMode, using form login');
                             cy.login(vars.defaultUser, vars.defaultPass);
                         } else {
@@ -262,8 +262,8 @@ describe('Admin Group Member Management Tests', () => {
                     });
                 cy.createAdminGroupDef(1, { name: 'My Awesome Admin Group' });
 
-                const oauthMode = Cypress.env('oauthMode');
-                const defaultUser = oauthMode ? Cypress.env('proxyUser') : vars.defaultUser;
+                const oauthMode = Cypress.expose('oauthMode');
+                const defaultUser = oauthMode ? Cypress.expose('proxyUser') : vars.defaultUser;
 
                 cy.request('PUT', `/admin/admin-group-definitions/adminGroup1/users/user1/roles/ROLE_ADMIN_GROUP_MEMBER`);
                 cy.request('PUT', `/admin/admin-group-definitions/adminGroup1/users/user2/roles/ROLE_ADMIN_GROUP_MEMBER`);
@@ -297,7 +297,7 @@ describe('Admin Group Member Management Tests', () => {
         cy.register('user2', pass);
         cy.fixture('vars.json')
             .then((vars) => {
-                if (!Cypress.env('oauthMode')) {
+                if (!Cypress.expose('oauthMode')) {
                     cy.log('NOT in oauthMode, using form login');
                     cy.login(vars.defaultUser, vars.defaultPass);
                 } else {
@@ -333,7 +333,7 @@ describe('Admin Group Member Management Tests', () => {
                 cy.register('4user', pass);
                 cy.register('5user', pass);
 
-                const oauthMode = Cypress.env('oauthMode');
+                const oauthMode = Cypress.expose('oauthMode');
                 const defaultUserForDisplay = oauthMode ? 'foo' : vars.defaultUser;
                 if (!oauthMode) {
                     cy.log('NOT in oauthMode, using form login');

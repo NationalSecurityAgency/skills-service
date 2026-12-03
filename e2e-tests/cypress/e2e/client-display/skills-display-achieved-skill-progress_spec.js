@@ -29,9 +29,9 @@ describe('Achieved Skills Progress Tests', () => {
     cy.createSubject(1, 2)
     cy.createSkill(1, 2, 4, { numPerformToCompletion: 1 })
     cy.createSkill(1, 2, 5, { numPerformToCompletion: 1 })
-    cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now')
-    cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now')
-    cy.doReportSkill({ project: 1, skill: 4, subjNum: 2, userId: Cypress.env('proxyUser'), date: 'now' })
+    cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now')
+    cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now')
+    cy.doReportSkill({ project: 1, skill: 4, subjNum: 2, userId: Cypress.expose('proxyUser'), date: 'now' })
 
     cy.cdVisit('/')
     cy.get('[data-cy="numAchievedSkills"]').should('have.text', '3')

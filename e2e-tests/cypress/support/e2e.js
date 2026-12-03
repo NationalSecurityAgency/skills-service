@@ -46,16 +46,16 @@ Cypress.on('window:before:load', (win) => {
 
 before(function () {
     // Stateless iframe rejection specs never reach authentication or backend data.
-    if (Cypress.env('iframeTestSetup') === 'stateless') return;
+    if (Cypress.expose('iframeTestSetup') === 'stateless') return;
     cy.fixture('vars.json').then((vars) => {
         cy.register(vars.rootUser, vars.defaultPass, true);
-        if (!Cypress.env('verifyEmail')) {
+        if (!Cypress.expose('verifyEmail')) {
             cy.register(vars.defaultUser, vars.defaultPass);
-            if (!Cypress.env('oauthMode')) {
-                Cypress.env('proxyUser', 'skills@skills.org')
+            if (!Cypress.expose('oauthMode')) {
+                Cypress.expose('proxyUser', 'skills@skills.org')
             } else {
-                Cypress.env('proxyUser', 'foo-hydra')
-                Cypress.env('hydraAuthenticated', false)
+                Cypress.expose('proxyUser', 'foo-hydra')
+                Cypress.expose('hydraAuthenticated', false)
             }
         }
     });
@@ -75,7 +75,7 @@ beforeEach(function () {
     clear();
 
     // Opt-in, spec-local setup. Other specs retain the full email/root bootstrap.
-    const iframeSetup = Cypress.env('iframeTestSetup');
+    const iframeSetup = Cypress.expose('iframeTestSetup');
     if (['stateless', 'isolated', 'shared'].includes(iframeSetup)) {
         if (iframeSetup === 'isolated') {
             cy.resetDb();
@@ -83,7 +83,7 @@ beforeEach(function () {
         } else if (iframeSetup === 'shared') {
             // The spec creates its baseline once. Only authentication is restored;
             // every test still gets a fresh document, storage, intercepts and iframe.
-            cy.session(['iframe-admin', Boolean(Cypress.env('oauthMode'))], () => {
+            cy.session(['iframe-admin', Boolean(Cypress.expose('oauthMode'))], () => {
                 cy.loginAsAdminUser();
             }, {
                 validate() {
@@ -96,7 +96,7 @@ beforeEach(function () {
         return;
     }
 
-    let disable = Cypress.env('disableResetDb');
+    let disable = Cypress.expose('disableResetDb');
 
     if (!disable) {
         cy.resetDb();
@@ -121,7 +121,7 @@ beforeEach(function () {
         });
         cy.logout();
 
-        if (!Cypress.env('verifyEmail')) {
+        if (!Cypress.expose('verifyEmail')) {
             cy.loginAsAdminUser()
         }
     });
@@ -132,20 +132,20 @@ beforeEach(function () {
 
 afterEach(function () {
     cy.log(`[${Cypress.currentTest.title}] [${moment.utc().toISOString()}] end`)
-    Cypress.env('hydraAuthenticated', false);
+    Cypress.expose('hydraAuthenticated', false);
     const aliases = cy.state('aliases');
     // TODO: put this back when the time is right
-    // if (!Cypress.env('ignoreConsoleErrors')) {
+    // if (!Cypress.expose('ignoreConsoleErrors')) {
     //     if (aliases && aliases.consoleError) {
     //         cy.get('@consoleError').should('not.be.called')
     //     }
-    //     Cypress.env('ignoreConsoleErrors', false); // reset flag
+    //     Cypress.expose('ignoreConsoleErrors', false); // reset flag
     // }
-    // if (!Cypress.env('ignoreConsoleWarnings')) {
+    // if (!Cypress.expose('ignoreConsoleWarnings')) {
     //     if (aliases && aliases.consoleWarn) {
     //         cy.get('@consoleWarn').should('not.be.called')
     //     }
-    //     Cypress.env('ignoreConsoleWarnings', false);  // reset flag
+    //     Cypress.expose('ignoreConsoleWarnings', false);  // reset flag
     // }
 });
 

@@ -324,7 +324,7 @@ describe('Client Display Skills Imported from Catalog Tests', () => {
             .click();
         cy.get('[data-cy="skillDescription-skill1"] [data-cy="requestApprovalBtn"]');
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
         cy.waitForBackendAsyncTasksToComplete();
 
         cy.get('[data-cy="skillDescription-skill1"] [data-cy="requestApprovalBtn"]')
@@ -335,7 +335,7 @@ describe('Client Display Skills Imported from Catalog Tests', () => {
             .contains('This skill was already submitted for approval and is still pending approval');
 
         cy.cdClickSkill(1);
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
         cy.waitForBackendAsyncTasksToComplete();
         cy.get('[data-cy="requestApprovalBtn"]')
             .click();
@@ -378,7 +378,7 @@ describe('Client Display Skills Imported from Catalog Tests', () => {
             .click();
         cy.get('[data-cy="skillDescription-skill1"] [data-cy="requestApprovalBtn"]');
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
         cy.waitForBackendAsyncTasksToComplete();
         cy.approveRequest(2);
         cy.waitForBackendAsyncTasksToComplete();
@@ -391,7 +391,7 @@ describe('Client Display Skills Imported from Catalog Tests', () => {
             .contains('This skill reached its maximum points');
 
         cy.cdClickSkill(1);
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
         cy.waitForBackendAsyncTasksToComplete();
         cy.approveRequest(2);
         cy.waitForBackendAsyncTasksToComplete();

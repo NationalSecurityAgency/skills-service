@@ -16,7 +16,7 @@
 
 describe('Project learning path in skills display', () => {
   beforeEach(() => {
-    Cypress.env('disabledUILoginProp', true)
+    Cypress.expose('disabledUILoginProp', true)
     cy.createProject(1)
     cy.createSubject(1, 1)
   })
@@ -32,7 +32,7 @@ describe('Project learning path in skills display', () => {
 
     cy.addLearningPathItem(1, 1, 2)
     cy.addLearningPathItem(1, 1, 3)
-    cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now')
+    cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now')
 
     cy.cdVisit('/')
     cy.get('[data-cy="numAchievedLearningPathItems"]').should('have.text', '1')
@@ -83,9 +83,9 @@ describe('Project learning path in skills display', () => {
     cy.addLearningPathItem(1, 1, 2)
     cy.addLearningPathItem(1, 2, 3)
 
-    cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now')
-    cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now')
-    cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'now')
+    cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now')
+    cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now')
+    cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'now')
 
     cy.cdVisit('/')
     cy.get('[data-cy="numAchievedLearningPathItems"]').should('have.text', '2')
@@ -129,8 +129,8 @@ describe('Project learning path in skills display', () => {
       cy.createSkill(1, 1, 3, { numPerformToCompletion: 1 })
       cy.addLearningPathItem(1, 1, 2)
       cy.addLearningPathItem(1, 2, 3)
-      cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now')
-      cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now')
+      cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now')
+      cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now')
       cy.configureDarkMode(mode === 'dark')
 
       cy.visit(`/test-skills-display/proj1${mode === 'themed' ? '/?enableTheme=true' : ''}`)
@@ -169,8 +169,8 @@ describe('Project learning path in skills display', () => {
     cy.createSkill(1, 1, 1, { numPerformToCompletion: 1 })
     cy.createSkill(1, 1, 2, { numPerformToCompletion: 1 })
     cy.addLearningPathItem(1, 1, 2)
-    cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now')
-    cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now')
+    cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now')
+    cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now')
 
     cy.cdVisit('/')
     cy.get('[data-cy="numAchievedLearningPathItems"]').should('have.text', '2')
@@ -203,7 +203,7 @@ describe('Project learning path in skills display', () => {
     cy.createSkill(1, 1, 3, { version: 1, numPerformToCompletion: 1 })
     cy.addLearningPathItem(1, 1, 2)
     cy.addLearningPathItem(1, 2, 3)
-    cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now')
+    cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now')
 
     cy.intercept('GET', '/api/projects/proj1/summary*').as('versionedSummary')
     cy.intercept('GET', '/api/projects/proj1/dependency/graph*').as('versionedGraph')
@@ -267,8 +267,8 @@ describe('Project learning path in skills display', () => {
     cy.createSkill(1, 1, 2)
     cy.addLearningPathItem(1, 1, 2)
 
-    cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday')
-    cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now')
+    cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday')
+    cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now')
 
     cy.visit('/test-skills-display/proj1/?enableTheme=true')
     cy.get('[data-cy="skillsTitle"]').should('be.visible')

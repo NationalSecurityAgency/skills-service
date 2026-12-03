@@ -56,7 +56,7 @@ describe('Skills Display Training Wide Search Tests', () => {
         cy.addTagToSkills(1, ['skill1', 'skill3'], 1)
         cy.addTagToSkills(1, ['skill2', 'skill3', 'skill1Subj2'], 2)
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now')
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now')
 
         cy.visit('/progress-and-rankings/projects/proj1');
         cy.get('[data-cy="skillsDisplayHome"] [data-cy="skillsTitle"] [data-cy="title"]').should('have.text', 'Project: This is project 1');
@@ -132,7 +132,7 @@ describe('Skills Display Training Wide Search Tests', () => {
         cy.addTagToSkills(1, ['skill1', 'skill3'], 1)
         cy.addTagToSkills(1, ['skill2', 'skill3', 'skill1Subj2'], 2)
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now')
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now')
 
         cy.cdVisit('/');
         cy.contains('Overall Point');
@@ -206,7 +206,7 @@ describe('Skills Display Training Wide Search Tests', () => {
         cy.addTagToSkills(1, ['skill1', 'skill3'], 1)
         cy.addTagToSkills(1, ['skill2', 'skill3', 'skill1Subj2'], 2)
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now')
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now')
 
         cy.visit('/progress-and-rankings/projects/proj1');
         cy.get('[data-cy="skillsDisplayHome"] [data-cy="skillsTitle"] [data-cy="title"]').should('have.text', 'Project: This is project 1');
@@ -444,10 +444,10 @@ describe('Skills Display Training Wide Search Tests', () => {
 
         cy.createSkillsGroup(1, 1, 30)
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'))
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'))
-        cy.reportSkill(1, 11, Cypress.env('proxyUser'))
-        cy.reportSkill(1, 12, Cypress.env('proxyUser'))
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'))
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'))
+        cy.reportSkill(1, 11, Cypress.expose('proxyUser'))
+        cy.reportSkill(1, 12, Cypress.expose('proxyUser'))
 
         cy.visit('/progress-and-rankings/projects/proj1');
         cy.get('[data-cy="skillsDisplayHome"] [data-cy="skillsTitle"] [data-cy="title"]').should('have.text', 'Project: This is project 1');

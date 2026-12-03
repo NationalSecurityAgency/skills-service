@@ -19,14 +19,14 @@ describe('Quiz Read Only Role Tests', () => {
     const password = 'password'
 
     before(() => {
-        Cypress.env('disableResetDb', true);
+        Cypress.expose('disableResetDb', true);
         cy.resetDb();
         cy.resetEmail();
 
         cy.logout();
         cy.fixture('vars.json')
             .then((vars) => {
-                if (!Cypress.env('oauthMode')) {
+                if (!Cypress.expose('oauthMode')) {
                     cy.log('NOT in oauthMode, using form login');
                     cy.login(vars.defaultUser, vars.defaultPass);
                 } else {
@@ -52,7 +52,7 @@ describe('Quiz Read Only Role Tests', () => {
 
         cy.fixture('vars.json')
             .then((vars) => {
-                if (!Cypress.env('oauthMode')) {
+                if (!Cypress.expose('oauthMode')) {
                     cy.log('NOT in oauthMode, using form login');
                     cy.login(vars.defaultUser, vars.defaultPass);
                 } else {
@@ -74,7 +74,7 @@ describe('Quiz Read Only Role Tests', () => {
     });
 
     after(() => {
-        Cypress.env('disableResetDb', false);
+        Cypress.expose('disableResetDb', false);
     });
 
     beforeEach(() => {

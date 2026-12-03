@@ -22,7 +22,7 @@ const dateFormatter = value => moment.utc(value)
 describe('Client Display Skills Filtering Tests', () => {
 
     beforeEach(() => {
-        Cypress.env('disabledUILoginProp', true);
+        Cypress.expose('disabledUILoginProp', true);
         cy.request('POST', '/app/projects/proj1', {
             projectId: 'proj1',
             name: 'proj1'
@@ -91,24 +91,24 @@ describe('Client Display Skills Filtering Tests', () => {
         cy.refreshCounts();
         cy.validateCounts(6, 0, 0, 0, 0, 1, 1, 0, 0, 0);
 
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
         cy.refreshCounts();
         cy.validateCounts(5, 0, 1, 0, 0, 1, 1, 0, 0, 0);
 
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'yesterday');
         cy.refreshCounts();
         cy.validateCounts(4, 0, 2, 0, 0, 1, 1, 0, 0, 0);
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday');
         cy.refreshCounts();
         cy.validateCounts(3, 1, 2, 0, 0, 1, 1, 0, 0, 0);
 
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
         cy.refreshCounts();
         cy.validateCounts(3, 2, 1, 0, 0, 1, 1, 0, 0, 0);
 
-        cy.reportSkill(1, 5, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 5, Cypress.expose('proxyUser'), 'now');
         cy.refreshCounts();
         cy.validateCounts(3, 2, 1, 1, 0, 1, 1, 0, 0, 0);
 
@@ -157,14 +157,14 @@ describe('Client Display Skills Filtering Tests', () => {
         cy.createSkill(1, 1, 5, { selfReportingType: 'Approval' });
         cy.createSkill(1, 1, 6, { selfReportingType: 'HonorSystem' });
 
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'now');
 
-        cy.reportSkill(1, 5, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 5, Cypress.expose('proxyUser'), 'now');
         cy.createBadge(1, 1);
         cy.assignSkillToBadge(1, 1, 1);
         cy.assignSkillToBadge(1, 1, 2);
@@ -246,10 +246,10 @@ describe('Client Display Skills Filtering Tests', () => {
         cy.createSkill(1, 1, 5, { selfReportingType: 'Approval' });
         cy.createSkill(1, 1, 6, { selfReportingType: 'HonorSystem' });
 
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'now');
 
         cy.cdVisit('/');
         cy.cdClickSubj(0);
@@ -310,10 +310,10 @@ describe('Client Display Skills Filtering Tests', () => {
         cy.createSkill(1, 1, 5, { selfReportingType: 'Approval' });
         cy.createSkill(1, 1, 6, { selfReportingType: 'HonorSystem' });
 
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'now');
 
         cy.cdVisit('/');
         cy.cdClickSubj(0);
@@ -389,12 +389,12 @@ describe('Client Display Skills Filtering Tests', () => {
         cy.createSkill(1, 1, 5, { selfReportingType: 'Approval' });
         cy.createSkill(1, 1, 6, { selfReportingType: 'HonorSystem' });
 
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'now');
 
         cy.cdVisit('/', true);
         cy.cdClickSubj(0, 'Subject 1', true);
@@ -645,10 +645,10 @@ describe('Client Display Skills Filtering Tests', () => {
             selfReportingType: 'HonorSystem'
         });
 
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'now');
 
         cy.cdVisit('/');
         cy.cdClickSubj(0);
@@ -696,9 +696,9 @@ describe('Client Display Skills Filtering Tests', () => {
             selfReportingType: 'HonorSystem'
         });
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'now');
 
         cy.cdVisit('/');
         cy.cdClickSubj(0);
@@ -744,10 +744,10 @@ describe('Client Display Skills Filtering Tests', () => {
             selfReportingType: 'HonorSystem'
         });
 
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'now');
 
         cy.cdVisit('/');
         cy.cdClickSubj(0);
@@ -795,10 +795,10 @@ describe('Client Display Skills Filtering Tests', () => {
             selfReportingType: 'HonorSystem'
         });
 
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'now');
 
         cy.cdVisit('/');
         cy.cdClickSubj(0);
@@ -846,10 +846,10 @@ describe('Client Display Skills Filtering Tests', () => {
             selfReportingType: 'HonorSystem'
         });
 
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'now');
 
         cy.cdVisit('/');
         cy.cdClickSubj(0);
@@ -902,12 +902,12 @@ describe('Client Display Skills Filtering Tests', () => {
         cy.assignSkillToBadge(1, 1, 5);
         cy.enableBadge(1, 1);
 
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'now');
 
         cy.cdVisit('/', true);
         cy.cdClickBadges();
@@ -959,14 +959,14 @@ describe('Client Display Skills Filtering Tests', () => {
         cy.assignSkillToBadge(1, 1, 4);
         cy.enableBadge(1, 1);
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'now');
 
         cy.cdVisit('/', true);
         cy.cdClickBadges();
@@ -1011,8 +1011,8 @@ describe('Client Display Skills Filtering Tests', () => {
         cy.resetDb();
         cy.fixture('vars.json')
             .then((vars) => {
-                if (!Cypress.env('oauthMode')) {
-                    cy.register(Cypress.env('proxyUser'), vars.defaultPass, false);
+                if (!Cypress.expose('oauthMode')) {
+                    cy.register(Cypress.expose('proxyUser'), vars.defaultPass, false);
                 }
             });
         cy.loginAsProxyUser();
@@ -1034,14 +1034,14 @@ describe('Client Display Skills Filtering Tests', () => {
 
         cy.loginAsProxyUser();
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'now');
 
         cy.cdVisit('/', true);
         cy.cdClickBadges();
@@ -1146,10 +1146,10 @@ describe('Client Display Skills Filtering Tests', () => {
         cy.assignSkillToBadge(1, 1, 4);
         cy.assignSkillToBadge(1, 1, 5);
 
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'now');
 
         visitSkillsDisplaySnapshotPage('/');
         cy.cdClickSubj(0);
@@ -1201,10 +1201,10 @@ describe('Client Display Skills Filtering Tests', () => {
         cy.assignSkillToBadge(1, 1, 4);
         cy.assignSkillToBadge(1, 1, 5);
 
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), '8 days ago');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), '9 days ago');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), '8 days ago');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), '9 days ago');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), '8 days ago');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), '9 days ago');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), '8 days ago');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), '9 days ago');
 
         visitSkillsDisplaySnapshotPage('/subjects/subj1');
         cy.get('[data-cy="filterMenu"] [data-cy="filterBtn"]')

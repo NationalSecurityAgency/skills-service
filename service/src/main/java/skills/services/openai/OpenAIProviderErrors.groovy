@@ -18,6 +18,7 @@ package skills.services.openai
 import com.openai.errors.OpenAIServiceException
 import com.openai.errors.OpenAIIoException
 import groovy.util.logging.Slf4j
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Component
@@ -31,6 +32,9 @@ import java.util.concurrent.TimeoutException
 @Component
 @Slf4j
 class OpenAIProviderErrors {
+    @Value('${skills.openai.logPromptAndResponseText:false}')
+    boolean logPromptAndResponseText
+
     ResponseStatusException translate(Throwable failure, String operation = 'chat', String model = null, String baseUrl = null) {
         List<Throwable> causes = []
         Throwable current = failure
@@ -52,14 +56,18 @@ class OpenAIProviderErrors {
         if (status == 404) {
             message = 'The AI provider returned HTTP 404 (Not Found). The requested API endpoint or model may be unavailable. Please contact your administrator.'
         }
-        String requestId = (upstream?.headers()?.values('x-request-id') ?: restError?.responseHeaders?.get('x-request-id'))?.find()
-        String providerCode = readDiagnostic { upstream?.code()?.orElse(null) }
-        String providerType = readDiagnostic { upstream?.type()?.orElse(null) }
+        String providerDetails = ''
+        // Provider-controlled identifiers can contain sensitive text even when they match the allowed syntax.
+        if (logPromptAndResponseText) {
+            String requestId = readDiagnostic { (upstream?.headers()?.values('x-request-id') ?: restError?.responseHeaders?.get('x-request-id'))?.find() }
+            String providerCode = readDiagnostic { upstream?.code()?.orElse(null) }
+            String providerType = readDiagnostic { upstream?.type()?.orElse(null) }
+            providerDetails = ", providerCode=[${providerCode}], providerType=[${providerType}], providerRequestId=[${requestId}]"
+        }
         Throwable root = upstream ?: restError ?: causes.last()
-        // Log routing context and structured diagnostics, never provider bodies or credentials.
-        log.warn('AI provider request failed: operation=[{}], providerBaseUrl=[{}], model=[{}], exceptionType=[{}], providerStatus=[{}], providerCode=[{}], providerType=[{}], providerRequestId=[{}]. {}',
+        log.warn('AI provider request failed: operation=[{}], providerBaseUrl=[{}], model=[{}], exceptionType=[{}], providerStatus=[{}]{}. {}',
                 safeIdentifier(operation), safeBaseUrl(baseUrl), safeIdentifier(model), root.class.simpleName, status,
-                providerCode, providerType, safeIdentifier(requestId),
+                providerDetails,
                 status == 404 ? 'Verify skills.openai.host (including the API base path), gateway routing, and the selected model/deployment and its access permissions.' : message)
         String retryAfter = (upstream?.headers()?.values('retry-after') ?: restError?.responseHeaders?.get('Retry-After'))?.find { validRetryAfter(it) }
         return new ProviderException(result, message, retryAfter)

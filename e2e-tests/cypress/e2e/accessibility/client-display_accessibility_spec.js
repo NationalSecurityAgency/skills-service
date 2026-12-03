@@ -20,7 +20,7 @@ const dateFormatter = value => moment.utc(value)
 
 describe('Client Display Accessibility tests', () => {
     beforeEach(() => {
-        Cypress.env('disabledUILoginProp', true);
+        Cypress.expose('disabledUILoginProp', true);
         cy.request('POST', '/app/projects/proj1', {
             projectId: 'proj1',
             name: 'proj1'
@@ -104,20 +104,20 @@ describe('Client Display Accessibility tests', () => {
         cy.request('POST', `/admin/projects/proj1/skill4/prerequisite/proj1/skill2`);
 
         cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: new Date().getTime()
         });
         cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: new Date().getTime() - 1000 * 60 * 60 * 24
         });
 
         cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: new Date().getTime()
         });
         cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: new Date().getTime() - 1000 * 60 * 60 * 24
         });
 
@@ -319,7 +319,7 @@ describe('Client Display Accessibility tests', () => {
                 project: 1,
                 skill: 11,
                 subjNum: 2,
-                userId: Cypress.env('proxyUser'),
+                userId: Cypress.expose('proxyUser'),
                 date: 'now',
                 failOnError: true,
                 approvalRequestedMsg: null
@@ -328,7 +328,7 @@ describe('Client Display Accessibility tests', () => {
                 project: 1,
                 skill: 11,
                 subjNum: 2,
-                userId: Cypress.env('proxyUser'),
+                userId: Cypress.expose('proxyUser'),
                 date: 'yesterday',
                 failOnError: true,
                 approvalRequestedMsg: null
@@ -337,7 +337,7 @@ describe('Client Display Accessibility tests', () => {
                 project: 1,
                 skill: 22,
                 subjNum: 2,
-                userId: Cypress.env('proxyUser'),
+                userId: Cypress.expose('proxyUser'),
                 date: 'yesterday',
                 failOnError: true,
                 approvalRequestedMsg: null
@@ -373,7 +373,7 @@ describe('Client Display Accessibility tests', () => {
                 project: 1,
                 skill: 11,
                 subjNum: 2,
-                userId: Cypress.env('proxyUser'),
+                userId: Cypress.expose('proxyUser'),
                 date: 'yesterday',
                 failOnError: true,
                 approvalRequestedMsg: null
@@ -382,7 +382,7 @@ describe('Client Display Accessibility tests', () => {
                 project: 1,
                 skill: 11,
                 subjNum: 2,
-                userId: Cypress.env('proxyUser'),
+                userId: Cypress.expose('proxyUser'),
                 date: 'now',
                 failOnError: true,
                 approvalRequestedMsg: null
@@ -391,7 +391,7 @@ describe('Client Display Accessibility tests', () => {
                 project: 1,
                 skill: 12,
                 subjNum: 2,
-                userId: Cypress.env('proxyUser'),
+                userId: Cypress.expose('proxyUser'),
                 date: 'yesterday',
                 failOnError: true,
                 approvalRequestedMsg: null

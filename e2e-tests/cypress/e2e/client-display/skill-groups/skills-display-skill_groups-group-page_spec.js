@@ -31,10 +31,10 @@ describe('Skills Display Skills Groups Page Tests', () => {
         cy.addSkillToGroup(1, 1, 1, 3);
 
         // Add progress to several skills
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
 
         cy.cdVisit('/subjects/subj1/groups/group1');
 
@@ -106,9 +106,9 @@ describe('Skills Display Skills Groups Page Tests', () => {
         });
 
         // Add progress to skills with different timing
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now'); // Today's points for skill 1
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday'); // Overall points for skill 1
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now'); // Today's points for skill 2
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now'); // Today's points for skill 1
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday'); // Overall points for skill 1
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now'); // Today's points for skill 2
 
         cy.cdVisit('/subjects/subj1/groups/group1');
 
@@ -583,7 +583,7 @@ describe('Skills Display Skills Groups Page Tests', () => {
         cy.get('[data-cy="breadcrumb-bar"] [data-cy=breadcrumb-skill1]').should('not.exist');
     });
 
-    if (!Cypress.env('oauthMode')) {
+    if (!Cypress.expose('oauthMode')) {
         it('logout, navigate directly to Skills Group page, login and validate page rendering', () => {
             const groupDescription = "This is a test skills group description for logout/login flow";
 
@@ -601,8 +601,8 @@ describe('Skills Display Skills Groups Page Tests', () => {
             });
 
             // Add some progress to skills
-            cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
-            cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
+            cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
+            cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
 
             // Logout first
             cy.logout();
@@ -671,9 +671,9 @@ describe('Skills Display Skills Groups Page Tests', () => {
       });
       cy.createSkillsGroup(1, 1, 1, { numSkillsRequired: 2 });
 
-      cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday');
-      cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-      cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'yesterday');
+      cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday');
+      cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+      cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'yesterday');
 
 
       cy.cdVisit('/subjects/subj1/groups/group1');

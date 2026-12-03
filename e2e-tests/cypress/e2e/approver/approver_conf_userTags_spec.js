@@ -40,7 +40,7 @@ describe('Approver Config User Tags Tests', () => {
         cy.register('user3', pass);
         cy.fixture('vars.json')
             .then((vars) => {
-                if (!Cypress.env('oauthMode')) {
+                if (!Cypress.expose('oauthMode')) {
                     cy.log('NOT in oauthMode, using form login');
                     cy.login(vars.defaultUser, vars.defaultPass);
                 } else {

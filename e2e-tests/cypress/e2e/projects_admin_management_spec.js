@@ -173,7 +173,7 @@ describe('Projects Admin Management Tests', () => {
         cy.get(rowSelector)
             .should('have.length', 2)
             .as('cyRows');
-        if (!Cypress.env('oauthMode')) {
+        if (!Cypress.expose('oauthMode')) {
             cy.get('@cyRows')
                 .eq(0)
                 .find('td')
@@ -313,7 +313,7 @@ describe('Projects Admin Management Tests', () => {
         cy.get('[data-pc-section="overlay"] [aria-label="Approver"]').click();
         cy.get('[data-cy="addUserBtn"]').click();
         cy.wait('@addApprover');
-        const expectedUserName = Cypress.env('oauthMode') ? 'foo bar' : 'skills@';
+        const expectedUserName = Cypress.expose('oauthMode') ? 'foo bar' : 'skills@';
         cy.get(`${tableSelector} thead th`).contains('Role').click();
         cy.validateTable(tableSelector, [
             [{ colIndex: 1,  value: expectedUserName }, { colIndex: 2,  value: 'Administrator' }],
@@ -430,7 +430,7 @@ describe('Projects Admin Management Tests', () => {
         cy.wait('@loadAdminGroupsForProject');
         cy.wait('@loadCurrentUsersAdminGroups');
 
-        const expectedUserName = Cypress.env('oauthMode') ? 'foo' : 'skills@';
+        const expectedUserName = Cypress.expose('oauthMode') ? 'foo' : 'skills@';
         cy.validateTable(tableSelector, [
             [{ colIndex: 1,  value: expectedUserName }, { colIndex: 2,  value: 'Administrator' }],
         ], 5, true, null, false);
@@ -463,7 +463,7 @@ describe('Projects Admin Management Tests', () => {
         cy.register('user1', pass);
         cy.fixture('vars.json')
             .then((vars) => {
-                if (!Cypress.env('oauthMode')) {
+                if (!Cypress.expose('oauthMode')) {
                     cy.log('NOT in oauthMode, using form login');
                     cy.login(vars.defaultUser, vars.defaultPass);
                 } else {
@@ -502,7 +502,7 @@ describe('Projects Admin Management Tests', () => {
         cy.wait('@loadAdminGroupsForProject');
         cy.wait('@loadCurrentUsersAdminGroups');
 
-        const expectedUserName = Cypress.env('oauthMode') ? 'foo' : 'skills@';
+        const expectedUserName = Cypress.expose('oauthMode') ? 'foo' : 'skills@';
         cy.get(`${tableSelector} thead th`).contains('Role').click();
         cy.validateTable(tableSelector, [
             [{ colIndex: 1,  value: expectedUserName }, { colIndex: 2,  value: 'Administrator' }],

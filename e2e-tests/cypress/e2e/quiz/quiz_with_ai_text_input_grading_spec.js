@@ -18,11 +18,11 @@ describe('Display quiz that has ai-graded answers', () => {
 
     const otherUser = 'user1@skills.net'
     before(() => {
-        Cypress.env('disableResetDb', true);
+        Cypress.expose('disableResetDb', true);
         cy.resetDb();
         cy.fixture('vars.json')
           .then((vars) => {
-              if (!Cypress.env('oauthMode')) {
+              if (!Cypress.expose('oauthMode')) {
                   cy.log('NOT in oauthMode, using form login');
                   cy.login(vars.defaultUser, vars.defaultPass);
               } else {
@@ -55,7 +55,7 @@ describe('Display quiz that has ai-graded answers', () => {
         cy.logout()
         cy.fixture('vars.json')
           .then((vars) => {
-              if (!Cypress.env('oauthMode')) {
+              if (!Cypress.expose('oauthMode')) {
                   cy.log('NOT in oauthMode, using form login');
                   cy.login(vars.defaultUser, vars.defaultPass);
               } else {
@@ -68,7 +68,7 @@ describe('Display quiz that has ai-graded answers', () => {
     })
 
     after(() => {
-        Cypress.env('disableResetDb', false);
+        Cypress.expose('disableResetDb', false);
     });
 
     it('ai graded question on trainee quiz attempt pages', () => {

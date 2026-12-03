@@ -34,7 +34,7 @@ describe('Client Display Prerequisites Snapshot Tests', () => {
     };
 
     beforeEach(() => {
-        Cypress.env('disabledUILoginProp', true);
+        Cypress.expose('disabledUILoginProp', true);
         cy.createProject(1);
         cy.createSubject(1, 1);
 
@@ -56,7 +56,7 @@ describe('Client Display Prerequisites Snapshot Tests', () => {
         cy.addLearningPathItem(1, 4, 2)
         cy.addLearningPathItem(1, 5, 2)
 
-        cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'now');
 
         navToTheFirstSkill();
         cy.contains('Prerequisites');
@@ -93,9 +93,9 @@ describe('Client Display Prerequisites Snapshot Tests', () => {
         cy.addLearningPathItem(1, 4, 2)
         cy.addLearningPathItem(1, 5, 2)
 
-        cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 5, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 5, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
 
         navToTheFirstSkill();
         cy.contains('Prerequisites');
@@ -132,10 +132,10 @@ describe('Client Display Prerequisites Snapshot Tests', () => {
         cy.addLearningPathItem(1, 4, 2)
         cy.addLearningPathItem(1, 5, 2)
 
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 5, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 5, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
 
         navToTheFirstSkill();
         cy.contains('Prerequisites');
@@ -175,10 +175,10 @@ describe('Client Display Prerequisites Snapshot Tests', () => {
         cy.addLearningPathItem(2, 2, 1)
 
 
-        cy.reportSkill(1, 3, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(2, 2, Cypress.env('proxyUser'), 'now');
-        cy.reportSkill(2, 1, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 3, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(2, 2, Cypress.expose('proxyUser'), 'now');
+        cy.reportSkill(2, 1, Cypress.expose('proxyUser'), 'now');
 
         navToTheFirstSkill();
         cy.contains('Prerequisites');
@@ -308,7 +308,7 @@ describe('Client Display Prerequisites Snapshot Tests', () => {
     it('deps are added to partially achieved skill', () => {
         cy.createSkill(1, 1, 1);
         cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-            userId: Cypress.env('proxyUser'),
+            userId: Cypress.expose('proxyUser'),
             timestamp: new Date().getTime()
         });
         cy.createSkill(1, 1, 2);
@@ -363,8 +363,8 @@ describe('Client Display Prerequisites Snapshot Tests', () => {
 
     it('deps are added to fully achieved skill', () => {
         cy.createSkill(1, 1, 1);
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), '8 days ago');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), '10 days ago');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), '8 days ago');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), '10 days ago');
         cy.createSkill(1, 1, 2);
         cy.request('POST', `/admin/projects/proj1/skill1/prerequisite/proj1/skill2`);
 
@@ -399,8 +399,8 @@ describe('Client Display Prerequisites Snapshot Tests', () => {
             .should('not.exist');
 
         // now let's achieve the dependent skill
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), '8 days ago');
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), '10 days ago');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), '8 days ago');
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), '10 days ago');
         cy.cdBack('Subject 1');
         cy.cdClickSkill(0);
         cy.contains('Very Great Skill 1');
@@ -426,8 +426,8 @@ describe('Client Display Prerequisites Snapshot Tests', () => {
         cy.addLearningPathItem(1, 3, 2, false, true)
         cy.addLearningPathItem(1, 4, 3)
 
-        cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'yesterday')
-        cy.reportSkill(1, 4, Cypress.env('proxyUser'), 'now')
+        cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'yesterday')
+        cy.reportSkill(1, 4, Cypress.expose('proxyUser'), 'now')
 
         cy.viewport(1200, 2000);
         visitSkillsDisplaySnapshotPage('/subjects/subj1/skills/skill2');

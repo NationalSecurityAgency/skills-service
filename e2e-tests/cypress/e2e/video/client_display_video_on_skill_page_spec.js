@@ -104,7 +104,7 @@ describe('Display Video on Skill Page Tests', () => {
         cy.createSkill(1, 1, 1, {numPerformToCompletion : 1})
         const vidAttr = { videoUrl: testVideo, transcript: 'another' }
         cy.saveVideoAttrs(1, 1, vidAttr)
-        cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.env('proxyUser') })
+        cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.expose('proxyUser') })
 
         cy.cdVisit('/subjects/subj1/skills/skill1');
         cy.get('[data-cy="skillProgress-ptsOverProgressBard"]').contains('100 / 100 Points')
@@ -126,7 +126,7 @@ describe('Display Video on Skill Page Tests', () => {
         const vidAttr = { videoUrl: testVideo, transcript: 'read me' }
         cy.saveVideoAttrs(1, 1, vidAttr)
         cy.createSkill(1, 1, 1, {numPerformToCompletion : 1, selfReportingType: 'Video'})
-        // cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.env('proxyUser') })
+        // cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.expose('proxyUser') })
 
         cy.cdVisit('/subjects/subj1/skills/skill1');
         // cy.get('[data-cy="skillProgress-ptsOverProgressBard"]').contains('100 / 100 Points')
@@ -227,7 +227,7 @@ describe('Display Video on Skill Page Tests', () => {
         cy.createSkill(1, 1, 1, { numPerformToCompletion : 1, selfReportingType: 'Video' });
 
         cy.addLearningPathItem(1, 2, 1)
-        cy.doReportSkill({ project: 1, skill: 2, subjNum: 1, userId: Cypress.env('proxyUser') })
+        cy.doReportSkill({ project: 1, skill: 2, subjNum: 1, userId: Cypress.expose('proxyUser') })
 
         cy.cdVisit('/subjects/subj1/skills/skill1');
         cy.get('[data-cy="skillVideo-skill1"] [data-cy="videoPlayer"] [title="Play Video"]')

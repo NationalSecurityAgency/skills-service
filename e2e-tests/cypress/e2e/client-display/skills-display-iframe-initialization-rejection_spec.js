@@ -17,7 +17,7 @@
 import { useIframeParentFixture } from '../../support/iframe-tests';
 
 // These contracts fail before token acquisition; no accounts or project data are needed.
-Cypress.env('iframeTestSetup', 'stateless');
+Cypress.expose('iframeTestSetup', 'stateless');
 
 describe('Skills Display iframe initialization rejection', () => {
   useIframeParentFixture();

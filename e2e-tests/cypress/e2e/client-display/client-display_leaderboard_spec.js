@@ -56,8 +56,8 @@ describe('Client Display Leaderboard Tests', () => {
         cy.createSubject(1, 1);
         cy.createSkill(1, 1, 1);
 
-        const proxyUser = Cypress.env('proxyUser');
-        const userToValidate = Cypress.env('oauthMode') ? 'foo' : proxyUser;
+        const proxyUser = Cypress.expose('proxyUser');
+        const userToValidate = Cypress.expose('oauthMode') ? 'foo' : proxyUser;
         cy.log(`user is: [${proxyUser}]`);
 
         cy.reportSkill(1, 1, proxyUser, '2021-02-24 10:00');
@@ -77,8 +77,8 @@ describe('Client Display Leaderboard Tests', () => {
         cy.createSubject(1, 1);
         cy.createSkill(1, 1, 1);
 
-        const proxyUser = Cypress.env('proxyUser');
-        const userToValidate = Cypress.env('oauthMode') ? 'foo' : proxyUser;
+        const proxyUser = Cypress.expose('proxyUser');
+        const userToValidate = Cypress.expose('oauthMode') ? 'foo' : proxyUser;
         cy.log(`user is: [${proxyUser}]`);
 
         cy.intercept('GET', '/api/projects/proj1/leaderboard?type=topTen', (req) => {

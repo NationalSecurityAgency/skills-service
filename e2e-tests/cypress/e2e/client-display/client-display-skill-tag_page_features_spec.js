@@ -54,7 +54,7 @@ describe('Client Display Skill Tag Page Features', () => {
     cy.addTagToSkills(1, ['skill1', 'skill3'], 1)
     cy.addTagToSkills(1, ['skill2', 'skill3', 'skill1Subj2'], 2)
 
-    cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now')
+    cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now')
   })
 
   it('displays all project-level skill tags on the project page', () => {
@@ -194,7 +194,7 @@ describe('Client Display Skill Tag Page Features', () => {
   })
 
   it('navigate to project skill tags page from the skill tag overview page', () => {
-    cy.doReportSkill({ project: 1, skill: 1, subjNum: 2, userId: Cypress.env('proxyUser'), date: 'yesterday' })
+    cy.doReportSkill({ project: 1, skill: 1, subjNum: 2, userId: Cypress.expose('proxyUser'), date: 'yesterday' })
     cy.cdVisit('/tags/tag1')
     cy.wait('@loadSkillTag1Summary')
 

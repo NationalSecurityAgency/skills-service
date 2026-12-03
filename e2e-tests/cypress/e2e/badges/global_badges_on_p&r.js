@@ -30,7 +30,7 @@ describe('Global Badge on P&R pages', () => {
         cy.assignProjectToGlobalBadge(1, 2, 1);
         cy.enableGlobalBadge(1);
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'))
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'))
 
         cy.addToMyProjects(1);
         cy.visit('/progress-and-rankings/my-badges');
@@ -67,7 +67,7 @@ describe('Global Badge on P&R pages', () => {
         cy.assignSkillToGlobalBadge(1, 2, 1, )
         cy.enableGlobalBadge(1);
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'))
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'))
 
         cy.addToMyProjects(1);
         cy.visit('/progress-and-rankings/my-badges');
@@ -108,8 +108,8 @@ describe('Global Badge on P&R pages', () => {
         cy.assignProjectToGlobalBadge(1, 2, 1);
         cy.enableGlobalBadge(1);
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'))
-        cy.reportSkill(2, 1, Cypress.env('proxyUser'))
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'))
+        cy.reportSkill(2, 1, Cypress.expose('proxyUser'))
 
         cy.addToMyProjects(1);
         cy.visit('/progress-and-rankings/my-badges');
@@ -143,8 +143,8 @@ describe('Global Badge on P&R pages', () => {
         cy.assignSkillToGlobalBadge(1, 2, 1, )
         cy.enableGlobalBadge(1);
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'))
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'))
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'))
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'))
 
         cy.addToMyProjects(1);
         cy.visit('/progress-and-rankings/my-badges');

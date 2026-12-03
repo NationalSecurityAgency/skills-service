@@ -33,7 +33,7 @@ describe('Navigation Tests', () => {
 
     });
 
-    if (!Cypress.env('oauthMode')) {
+    if (!Cypress.expose('oauthMode')) {
         it('Browser back button works in Skills Display', function () {
             cy.createSkill(1, 1, 1);
             cy.createSkill(1, 1, 2);

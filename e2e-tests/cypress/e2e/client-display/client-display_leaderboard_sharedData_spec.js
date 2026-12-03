@@ -25,17 +25,17 @@ describe('Client Display Leaderboard (with shared data) Tests', () => {
     const rowSelector = `${tableSelector} tbody tr`;
 
     after(() => {
-        Cypress.env('disableResetDb', false);
+        Cypress.expose('disableResetDb', false);
     });
 
     before(() => {
-        Cypress.env('disableResetDb', true);
+        Cypress.expose('disableResetDb', true);
         cy.resetDb();
         cy.fixture('vars.json')
             .then((vars) => {
                 cy.logout();
 
-                if (!Cypress.env('oauthMode')) {
+                if (!Cypress.expose('oauthMode')) {
                     cy.log('NOT in oauthMode, using form login');
                     cy.login(vars.defaultUser, vars.defaultPass);
                 } else {
@@ -108,7 +108,7 @@ describe('Client Display Leaderboard (with shared data) Tests', () => {
         // cy.matchSnapshotImageForElement('[data-cy="leaderboard"]', { blackout: '[data-cy="dateCell"]' });
     });
 
-    if (!Cypress.env('oauthMode')) {
+    if (!Cypress.expose('oauthMode')) {
         it('leaderboard 10 Around Me', () => {
             cy.cdVisit('/rank');
             cy.get('[data-cy="myRankPositionStatCard"]').contains('13')
@@ -145,7 +145,7 @@ describe('Client Display Leaderboard (with shared data) Tests', () => {
                     .should('contain.text', `${i + 8}`);
                 cy.get('@row')
                     .eq(1)
-                    .should('contain.text', i === 5 ? `${Cypress.env('proxyUser')}` : `user${5 - i}@skills.org`);
+                    .should('contain.text', i === 5 ? `${Cypress.expose('proxyUser')}` : `user${5 - i}@skills.org`);
                 cy.get('@row')
                     .eq(2)
                     .should('contain.text', `${format('#,##0.', 500 - (i * 100))} Points`);
@@ -248,7 +248,7 @@ describe('Client Display Leaderboard (with shared data) Tests', () => {
                     .should('contain.text', `${i + 1}`);
                 cy.get('@row')
                     .eq(1)
-                    .should('contain.text', i === 5 ? `${Cypress.env('proxyUser')}` : `user${12 - i}@skills.org`);
+                    .should('contain.text', i === 5 ? `${Cypress.expose('proxyUser')}` : `user${12 - i}@skills.org`);
                 cy.get('@row')
                     .eq(2)
                     .should('contain.text', `${format('#,##0.', 200 - (i * 100))} Points`);

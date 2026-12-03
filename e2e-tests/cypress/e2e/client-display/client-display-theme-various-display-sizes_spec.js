@@ -148,26 +148,26 @@ describe('Client Display Tests', () => {
             const m = moment.utc('2020-09-12 11', 'YYYY-MM-DD HH');
 
             cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-                userId: Cypress.env('proxyUser'),
+                userId: Cypress.expose('proxyUser'),
                 timestamp: m.clone()
                     .add(1, 'day')
                     .format('x')
             });
             cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-                userId: Cypress.env('proxyUser'),
+                userId: Cypress.expose('proxyUser'),
                 timestamp: m.clone()
                     .add(2, 'day')
                     .format('x')
             });
 
             cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-                userId: Cypress.env('proxyUser'),
+                userId: Cypress.expose('proxyUser'),
                 timestamp: m.clone()
                     .add(1, 'day')
                     .format('x')
             });
             cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-                userId: Cypress.env('proxyUser'),
+                userId: Cypress.expose('proxyUser'),
                 timestamp: m.clone()
                     .add(2, 'day')
                     .format('x')
@@ -180,7 +180,7 @@ describe('Client Display Tests', () => {
     });
 
     beforeEach(() => {
-        Cypress.env('disabledUILoginProp', true);
+        Cypress.expose('disabledUILoginProp', true);
         cy.request('POST', '/app/projects/proj1', {
             projectId: 'proj1',
             name: 'proj1'

@@ -29,7 +29,7 @@ describe('Client Display Features Tests', () => {
       return true
     })
 
-    Cypress.env('disabledUILoginProp', true)
+    Cypress.expose('disabledUILoginProp', true)
     cy.request('POST', '/app/projects/proj1', {
       projectId: 'proj1',
       name: 'proj1'
@@ -295,11 +295,11 @@ describe('Client Display Features Tests', () => {
     })
 
     cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-      // userId: Cypress.env('proxyUser'),
+      // userId: Cypress.expose('proxyUser'),
       timestamp: new Date().getTime()
     })
     cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-      // userId: Cypress.env('proxyUser'),
+      // userId: Cypress.expose('proxyUser'),
       timestamp: new Date().getTime() - 1000 * 60 * 60 * 24
     })
     cy.intercept('GET', '/api/projects/proj1/pointHistory**')

@@ -406,7 +406,7 @@ describe('Settings Tests', () => {
         cy.wait('@addRoot');
 
         const rootUser = 'Jack Smith (root@skills.org)';
-        const adminUser = Cypress.env('oauthMode') ? 'Firstname LastName (skills@skills.org)' : 'Zack Smith (skills@skills.org)';
+        const adminUser = Cypress.expose('oauthMode') ? 'Firstname LastName (skills@skills.org)' : 'Zack Smith (skills@skills.org)';
 
         // default sort order is userId asc
         cy.validateTable(rootUsrTableSelector, [
@@ -1909,7 +1909,7 @@ describe('Settings Tests', () => {
         cy.fixture('vars.json')
           .then((vars) => {
               cy.logout();
-              if (!Cypress.env('oauthMode')) {
+              if (!Cypress.expose('oauthMode')) {
                   cy.log('NOT in oauthMode, using form login');
                   cy.login(vars.defaultUser, vars.defaultPass);
               } else {

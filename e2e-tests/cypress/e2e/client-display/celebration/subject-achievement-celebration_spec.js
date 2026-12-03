@@ -44,8 +44,8 @@ describe('Subject Achievement Celebration Tests', () => {
         cy.assignSkillToBadge(1, 1, 1);
         cy.createBadge(1, 1, { enabled: true });
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
 
         cy.cdVisit('/', true)
         cy.get('[data-cy="skillsDisplayHome"] [data-cy="overallLevel"] [data-cy="overallLevelDesc"]').should('have.text', 'Level 1 out of 5')
@@ -69,8 +69,8 @@ describe('Subject Achievement Celebration Tests', () => {
         cy.assignSkillToBadge(1, 1, 1);
         cy.createBadge(1, 1, { enabled: true });
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
 
         cy.cdVisit('/', true)
         cy.get('[data-cy="skillsDisplayHome"] [data-cy="overallLevel"] [data-cy="overallLevelDesc"]').should('have.text', 'Level 0 out of 5')
@@ -93,8 +93,8 @@ describe('Subject Achievement Celebration Tests', () => {
         cy.assignSkillToBadge(1, 1, 1);
         cy.createBadge(1, 1, { enabled: true });
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
 
         cy.cdVisit('/', true)
         cy.get('[data-cy="skillsDisplayHome"] [data-cy="overallLevel"] [data-cy="overallLevelDesc"]').should('have.text', 'Level 1 out of 5')
@@ -124,8 +124,8 @@ describe('Subject Achievement Celebration Tests', () => {
         cy.assignSkillToBadge(1, 1, 1);
         cy.createBadge(1, 1, { enabled: true });
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
 
         cy.cdVisit('/', true)
         cy.get('[data-cy="skillsDisplayHome"] [data-cy="overallLevel"] [data-cy="overallLevelDesc"]').should('have.text', 'Level 1 out of 5')
@@ -162,11 +162,11 @@ describe('Subject Achievement Celebration Tests', () => {
         cy.assignSkillToBadge(2, 2, 1);
         cy.createBadge(2, 2, { enabled: true });
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
 
-        cy.reportSkill(2, 1, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(2, 1, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(2, 1, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(2, 1, Cypress.expose('proxyUser'), 'now');
 
 
         cy.visit('/progress-and-rankings/projects/proj1')
@@ -212,8 +212,8 @@ describe('Subject Achievement Celebration Tests', () => {
             cy.createBadge(1, i, { enabled: true, name: `Neat Things Happen ${i}` });
         }
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
 
         cy.visit('/progress-and-rankings/projects/proj1')
         cy.get('[data-cy="pointHistoryChartWithData"]')

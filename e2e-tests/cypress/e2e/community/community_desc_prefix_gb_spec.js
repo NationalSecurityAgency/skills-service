@@ -91,6 +91,31 @@ describe('Community and Desc Prefix Global Badge Tests', () => {
         cy.validatePrefixOps(null, 'divinedragon', ['A', 'B', 'C', 'D'], [], '', false)
     })
 
+    it('waits for global badge details before allowing edits', () => {
+        let releaseBadgeResponse;
+        let badgeRequested = false;
+        const badgeResponseGate = new Cypress.Promise((resolve) => {
+            releaseBadgeResponse = resolve;
+        });
+        cy.intercept('GET', '/admin/badges/globalBadge1', (req) => {
+            badgeRequested = true;
+            req.continue(() => badgeResponseGate);
+        });
+
+        cy.visit('/administrator/globalBadges/globalBadge1');
+        cy.wrap(null).should(() => {
+            expect(badgeRequested).to.equal(true);
+        });
+        cy.get('[data-cy="pageHeader"] [aria-label="Loading"]').should('be.visible');
+        cy.get('[data-cy="btn_edit-badge"]').should('not.exist').then(() => {
+            releaseBadgeResponse();
+        });
+        cy.get('[data-cy="pageHeader"] [data-cy="title"]').should('contain', 'Global Badge 1');
+        cy.get('[data-cy="btn_edit-badge"]').should('be.enabled').click();
+        cy.get('[data-pc-name="dialog"] [data-cy="name"]').should('have.value', 'Global Badge 1');
+        cy.get('[data-pc-name="dialog"] [data-cy="markdownEditorInput"]').should('be.visible');
+    });
+
     it('edit a global badge - all dragons - gb page', () => {
         cy.visit('/administrator/globalBadges/globalBadge1')
         cy.get('@getConfig')
@@ -124,4 +149,3 @@ describe('Community and Desc Prefix Global Badge Tests', () => {
         cy.validateDivineDragonPrefixOps('[data-cy="btn_edit-badge"]', '', true)
     })
 });
-

@@ -19,7 +19,7 @@ describe('Grade Quizzes', () => {
 
     let defaultUser
     beforeEach(() => {
-        defaultUser = Cypress.env('oauthMode') ? 'foo': Cypress.env('proxyUser')
+        defaultUser = Cypress.expose('oauthMode') ? 'foo': Cypress.expose('proxyUser')
     })
 
     it('quiz without Input Text questions', () => {

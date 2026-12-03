@@ -76,7 +76,7 @@ const displayEditBadge = () => {
 };
 
 const loadBadge = () => {
-  isLoading.value = false;
+  isLoading.value = true;
   if (route.params.badge) {
     badge.value = route.params.badge;
     isLoading.value = false;

@@ -38,6 +38,19 @@ const { promisify } = require('util');
 
 const execFileAsync = promisify(execFile);
 
+const runDatabaseCommand = (args) => {
+    return execFileAsync('psql', [
+        '-X', '--no-password', '-v', 'ON_ERROR_STOP=1',
+        '-U', 'postgres',
+        '-h', process.env.npm_config_dbhost || 'localhost',
+        '-d', process.env.npm_config_dbname || 'skills',
+        ...args
+    ], {
+        env: { ...process.env, PGPASSWORD: 'skillsPassword', PGCONNECT_TIMEOUT: '5' },
+        timeout: 50000
+    }).then(({ stdout, stderr }) => ({ stdout, stderr, code: 0 }));
+};
+
 const deleteFolderRecursive = function(path) {
     if (fs.existsSync(path)) {
         fs.readdirSync(path).forEach((file, index) => {
@@ -111,10 +124,10 @@ module.exports = (on, config) => {
     });
 
     console.log('----------------------Environment Variables Supplied----------------------');
-    console.log(`${JSON.stringify(config.env, null, 2)}`);
+    console.log(`${JSON.stringify(config.expose, null, 2)}`);
     console.log('------------------------------------------------------------');
 
-    if (config.env.enableAvgLighthouseScore && config.env.enableAvgLighthouseScore === true ) {
+    if (config.expose.enableAvgLighthouseScore && config.expose.enableAvgLighthouseScore === true) {
         console.log('Enabled Average Lighthouse Score Generation');
         on("after:run", () => {
             generateAvgLighthouseScore();
@@ -122,6 +135,21 @@ module.exports = (on, config) => {
     }
 
     on("task", {
+        resetDb() {
+            return runDatabaseCommand(['-f', path.join(__dirname, '../db/reset.sql')]);
+        },
+        clearDb() {
+            return runDatabaseCommand(['-f', path.join(__dirname, '../db/clear.sql')]);
+        },
+        createInviteOnly() {
+            return runDatabaseCommand(['-f', path.join(__dirname, '../db/createInviteOnlyProject.sql')]);
+        },
+        execSql({ sql, isUpdate = false }) {
+            const statement = isUpdate ? sql : `SELECT json_agg(t) FROM (${sql}) t`;
+            return runDatabaseCommand(['-t', '-A', '-c', statement]).then(({ stdout }) => {
+                return isUpdate ? true : JSON.parse(stdout.trim());
+            });
+        },
         countScheduledTasks() {
             // Reuse the existing SQL/exclusions without launching npm or a shell for each poll.
             return execFileAsync('psql', [

@@ -74,8 +74,8 @@ describe('Admin Group Quiz Management Tests', () => {
         }).as('getUserInfo1');
         cy.fixture('vars.json')
             .then((vars) => {
-                const oauthMode = Cypress.env('oauthMode');
-                const defaultUser = oauthMode ? Cypress.env('proxyUser') : vars.defaultUser;
+                const oauthMode = Cypress.expose('oauthMode');
+                const defaultUser = oauthMode ? Cypress.expose('proxyUser') : vars.defaultUser;
                 cy.createQuizDef(1);
                 cy.createQuizDef(2);
                 cy.createAdminGroupDef(1, {name: 'My Awesome Admin Group'});

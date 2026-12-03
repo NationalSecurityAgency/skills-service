@@ -28,8 +28,8 @@ describe('Ability to disable Celebration as a project setting Tests', () => {
         cy.assignSkillToBadge(1, 1, 1);
         cy.createBadge(1, 1, { enabled: true });
 
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'yesterday');
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'yesterday');
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now');
 
         cy.cdVisit('/', true)
         cy.get('[data-cy="skillsDisplayHome"] [data-cy="overallLevel"] [data-cy="overallLevelDesc"]').should('have.text', 'Level 1 out of 5')

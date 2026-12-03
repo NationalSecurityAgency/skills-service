@@ -25,7 +25,7 @@ import {
 } from '../../../support/compact-view';
 
 const defaultSwitch = '[data-cy="compactViewDefaultSwitch"] [data-pc-section="input"]';
-const previewPath = (user = Cypress.env('proxyUser')) => `/administrator/projects/proj1/users/${encodeURIComponent(user)}`;
+const previewPath = (user = Cypress.expose('proxyUser')) => `/administrator/projects/proj1/users/${encodeURIComponent(user)}`;
 
 describe('Compact view admin settings and previews', () => {
   beforeEach(() => {

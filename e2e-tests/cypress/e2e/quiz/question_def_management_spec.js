@@ -762,16 +762,16 @@ describe('Quiz Question CRUD Tests', () => {
         cy.get('[data-cy="btn_Questions"]')
             .tab()
             .type('{downArrow}');
-        cy.wait('@patchQuestion')
-        cy.get('.spinner-border').should('not.exist')
+        cy.wait('@patchQuestion').its('response.statusCode').should('eq', 200)
+        cy.get('[data-pc-name="blockui"][aria-busy="true"]').should('not.exist')
         cy.validateElementsOrder('[data-cy="questionDisplayCard"]', ['question # 2', 'question # 1', 'question # 3']);
         cy.get('[data-cy="questionDisplayCard-2"] [data-cy="sortControlHandle"]').should('have.focus');
         cy.log("Operation: 2")
         cy.get('[data-cy="deleteQuestionButton_1"]')
             .tab()
             .type('{downArrow}');
-        cy.wait('@patchQuestion')
-        cy.get('.spinner-border').should('not.exist')
+        cy.wait('@patchQuestion').its('response.statusCode').should('eq', 200)
+        cy.get('[data-pc-name="blockui"][aria-busy="true"]').should('not.exist')
         cy.validateElementsOrder('[data-cy="questionDisplayCard"]', ['question # 2', 'question # 3', 'question # 1']);
 
         // attempt to move the lowest item - should not change anything
@@ -785,8 +785,8 @@ describe('Quiz Question CRUD Tests', () => {
         cy.get('[data-cy="deleteQuestionButton_1"]')
             .tab()
             .type('{upArrow}');
-        cy.wait('@patchQuestion')
-        cy.get('.spinner-border').should('not.exist')
+        cy.wait('@patchQuestion').its('response.statusCode').should('eq', 200)
+        cy.get('[data-pc-name="blockui"][aria-busy="true"]').should('not.exist')
         cy.validateElementsOrder('[data-cy="questionDisplayCard"]', ['question # 3', 'question # 2', 'question # 1']);
 
         // attempt to move the top item - should not change anything

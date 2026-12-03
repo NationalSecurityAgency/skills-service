@@ -31,6 +31,7 @@ import skills.utils.TestDates
 
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.ZoneId
@@ -747,17 +748,15 @@ class DistinctUsersOverTimeMetricsBuilderSpec extends DefaultIntSpec {
         skillsService.createSubject(subj)
         skillsService.createSkills(skills)
 
-        List<Date> days
-
-        TestDates testDates = new TestDates()
-
-        days = [
-                testDates.getFirstOfMonth(2).plusDays(35).toDate(),
-                testDates.getFirstOfMonth(2).plusDays(28).toDate(),
-                testDates.getFirstOfMonth(2).plusDays(21).toDate(),
-                testDates.getFirstOfMonth(2).plusDays(14).toDate(),
-                testDates.getFirstOfMonth(2).plusDays(7).toDate(),
-                testDates.getFirstOfMonth(2).toDate(),
+        LocalDateTime currentMonth = LocalDate.now().withDayOfMonth(1).atStartOfDay()
+        // Keep events in their intended months even when compaction moves them to the preceding Sunday.
+        List<Date> days = [
+                currentMonth.minusMonths(1).plusDays(14).toDate(),
+                currentMonth.minusMonths(1).plusDays(7).toDate(),
+                currentMonth.minusMonths(2).plusDays(27).toDate(),
+                currentMonth.minusMonths(2).plusDays(21).toDate(),
+                currentMonth.minusMonths(2).plusDays(14).toDate(),
+                currentMonth.minusMonths(2).plusDays(7).toDate(),
         ]
 
         use(TimeCategory) {
@@ -773,74 +772,48 @@ class DistinctUsersOverTimeMetricsBuilderSpec extends DefaultIntSpec {
         assert maxDailyDays == 3, "test data constructed with the assumption that skills.config.compactDailyEventsOlderThan is set to 3"
         userEventService.compactDailyEvents()
 
-        Duration duration = Duration.between(testDates.getFirstOfMonth(3), testDates.getFirstOfMonth())
+        Map props = [
+                (MetricsParams.P_START_TIMESTAMP): currentMonth.minusMonths(3).toDate().time,
+                (MetricsParams.P_SKILL_ID): subj.subjectId,
+                (MetricsParams.P_BY_MONTH): true,
+        ]
+        Map extendedProps = props + [(MetricsParams.P_START_TIMESTAMP): currentMonth.minusMonths(4).toDate().time]
+        List<Long> expectedMonths = (0..3).collect { int index -> currentMonth.minusMonths(3 - index).toDate().time }
+        List<Long> extendedExpectedMonths = [currentMonth.minusMonths(4).toDate().time, *expectedMonths]
 
         when:
-        def res30days = skillsService.getMetricsData(proj.projectId, metricsId, getProps(duration.toDays().toInteger(), subj.subjectId, true))
-        def resOver30days = skillsService.getMetricsData(proj.projectId, metricsId, getProps(duration.toDays().toInteger()+30, subj.subjectId, true))
+        def res30days = skillsService.getMetricsData(proj.projectId, metricsId, props)
+        def resOver30days = skillsService.getMetricsData(proj.projectId, metricsId, extendedProps)
 
         skillsService.archiveUsers([users[2]], proj.projectId)
 
-        def res30daysAfterArchive = skillsService.getMetricsData(proj.projectId, metricsId, getProps(duration.toDays().toInteger(), subj.subjectId, true))
-        def resOver30daysAfterArchive = skillsService.getMetricsData(proj.projectId, metricsId, getProps(duration.toDays().toInteger()+30, subj.subjectId, true))
+        def res30daysAfterArchive = skillsService.getMetricsData(proj.projectId, metricsId, props)
+        def resOver30daysAfterArchive = skillsService.getMetricsData(proj.projectId, metricsId, extendedProps)
 
         then:
-        // Adjust expectations based on current date
-        // If today is the first few days of the month, we expect different monthly groupings
-        LocalDateTime now = LocalDateTime.now()
-        int currentDayOfMonth = now.getDayOfMonth()
+        res30days.users.collect { it.value } == expectedMonths
+        res30days.users.collect { it.count } == [0, 5, 1, 0]
+        res30days.newUsers.collect { it.value } == expectedMonths
+        res30days.newUsers.collect { it.count } == [0, 5, 0, 0]
 
-        if (currentDayOfMonth <= 3) {
-            // First few days of month - expect different grouping
-            res30days.users.size() == 4
-            res30days.users.collect {it.count} == [0, 5, 1, 0]
-            res30days.newUsers.size() == 4
-            res30days.newUsers.collect {it.count} == [0, 5, 0, 0]
+        resOver30days.users.collect { it.value } == extendedExpectedMonths
+        resOver30days.users.collect { it.count } == [0, 0, 5, 1, 0]
+        resOver30days.newUsers.collect { it.value } == extendedExpectedMonths
+        resOver30days.newUsers.collect { it.count } == [0, 0, 5, 0, 0]
 
-            resOver30days.users.size() == 4
-            resOver30days.users.collect {it.count} == [0, 5, 1, 0]
-            resOver30days.newUsers.size() == 4
-            resOver30days.newUsers.collect {it.count} == [0, 5, 0, 0]
-        } else {
-            // Later in month - original expectations
-            res30days.users.size() == 4
-            res30days.users.collect {it.count} == [0, 5, 1, 0]
-            res30days.newUsers.size() == 4
-            res30days.newUsers.collect {it.count} == [0, 5, 0, 0]
+        res30daysAfterArchive.users.collect { it.value } == expectedMonths
+        res30daysAfterArchive.users.collect { it.count } == [0, 4, 1, 0]
+        res30daysAfterArchive.newUsers.collect { it.value } == expectedMonths
+        res30daysAfterArchive.newUsers.collect { it.count } == [0, 4, 0, 0]
 
-            resOver30days.users.size() == 5
-            resOver30days.users.collect {it.count} == [0, 0, 5, 1, 0]
-            resOver30days.newUsers.size() == 5
-            resOver30days.newUsers.collect {it.count} == [0, 0, 5, 0, 0]
-        }
-
-        if (currentDayOfMonth <= 3) {
-            // First few days of month - expect different grouping
-            res30daysAfterArchive.users.size() == 4
-            res30daysAfterArchive.users.collect {it.count} == [0, 4, 1, 0]
-            res30daysAfterArchive.newUsers.size() == 4
-            res30daysAfterArchive.newUsers.collect {it.count} == [0, 4, 0, 0]
-
-            resOver30daysAfterArchive.users.size() == 4
-            resOver30daysAfterArchive.users.collect {it.count} == [0, 4, 1, 0]
-            resOver30daysAfterArchive.newUsers.size() == 4
-            resOver30daysAfterArchive.newUsers.collect {it.count} == [0, 4, 0, 0]
-        } else {
-            // Later in month - original expectations
-            res30daysAfterArchive.users.size() == 4
-            res30daysAfterArchive.users.collect {it.count} == [0, 4, 1, 0]
-            res30daysAfterArchive.newUsers.size() == 4
-            res30daysAfterArchive.newUsers.collect {it.count} == [0, 4, 0, 0]
-
-            resOver30daysAfterArchive.users.size() == 5
-            resOver30daysAfterArchive.users.collect {it.count} == [0, 0, 4, 1, 0]
-            resOver30daysAfterArchive.newUsers.size() == 5
-            resOver30daysAfterArchive.newUsers.collect {it.count} == [0, 0, 4, 0, 0]
-        }
+        resOver30daysAfterArchive.users.collect { it.value } == extendedExpectedMonths
+        resOver30daysAfterArchive.users.collect { it.count } == [0, 0, 4, 1, 0]
+        resOver30daysAfterArchive.newUsers.collect { it.value } == extendedExpectedMonths
+        resOver30daysAfterArchive.newUsers.collect { it.count } == [0, 0, 4, 0, 0]
     }
 
     def "number of users growing over a few months - month and weeks compared"() {
-        List<String> users = getRandomUsers(35)
+        List<String> users = getRandomUsers(34)
         def proj = SkillsFactory.createProject()
         List<Map> skills = SkillsFactory.createSkills(10)
         skills.each { it.pointIncrement = 100; it.numPerformToCompletion = 10 }
@@ -850,32 +823,35 @@ class DistinctUsersOverTimeMetricsBuilderSpec extends DefaultIntSpec {
         skillsService.createSubject(SkillsFactory.createSubject())
         skillsService.createSkills(skills)
 
-        List<Date> days = []
+        LocalDate today = LocalDate.now()
+        LocalDate queryStart = today.withDayOfMonth(1).minusMonths(1)
+        // The weekly query rounds its start to Sunday and excludes users with events at or before it.
+        // Start activity a week later so both query modes include the users' first activity.
+        Date startDate = queryStart.plusDays(7).atStartOfDay().toDate()
+        Date endDate = today.atStartOfDay().toDate()
+        List<Date> days = (startDate..endDate).toList()
 
-        use(TimeCategory) {
-            Date endDate = new Date().clearTime()
-            Date startDate = endDate - 1.months
-            days = (startDate..endDate).toList()
-
-            days.eachWithIndex { Date date, int index ->
-                users.subList(0, 34).each { String user ->
-                    skills.subList(0, 3).each { skill ->
-                        skillsService.addSkill([projectId: proj.projectId, skillId: skill.skillId], user, date)
-                    }
+        days.each { Date date ->
+            users.each { String user ->
+                skills.subList(0, 3).each { Map skill ->
+                    skillsService.addSkill([projectId: proj.projectId, skillId: skill.skillId], user, date)
                 }
             }
         }
 
-        TestDates testDates = new TestDates()
         userEventService.compactDailyEvents()
 
-        Duration monthAgo = Duration.between(testDates.getFirstOfMonth(1), LocalDateTime.now())
+        Map props = [(MetricsParams.P_START_TIMESTAMP): queryStart.atStartOfDay().toDate().time]
+        Map monthlyProps = props + [(MetricsParams.P_BY_MONTH): true]
 
         when:
-        def res30days = skillsService.getMetricsData(proj.projectId, metricsId, getProps(monthAgo.toDays().toInteger(), null, true))
-        def res30daysByDay = skillsService.getMetricsData(proj.projectId, metricsId, getProps(monthAgo.toDays().toInteger()))
+        def res30days = skillsService.getMetricsData(proj.projectId, metricsId, monthlyProps)
+        def res30daysByDay = skillsService.getMetricsData(proj.projectId, metricsId, props)
 
         then:
+        res30days.users.collect { it.count } == [34, 34]
+        res30days.newUsers.collect { it.count } == [34, 0]
+        res30daysByDay.newUsers.collect { it.count }.sum() == 34
 
         def monthlyGroups = groupByMonth(res30days.users)
         def dailyGroups = groupByMonth(res30daysByDay.users)

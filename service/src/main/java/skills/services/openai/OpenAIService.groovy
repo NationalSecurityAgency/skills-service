@@ -173,15 +173,21 @@ class OpenAIService {
                     }
                     String res = (String) genList.get(0).getOutput().getText()
                     res = res?.replaceAll('\\n', '<<newline>>')
-                    log.debug("Response: [{}]", res)
+                    if (logPromptAndResponseText) {
+                        log.debug("Response: [{}]", res)
+                    }
                     return res
                 } catch (Throwable t) {
-                    String chatResponseAsStr = ""
-                    try {
-                        chatResponseAsStr = JsonOutput.toJson(chatResponse)
-                    } catch (Throwable t2) {
+                    if (logPromptAndResponseText) {
+                        String chatResponseAsStr = ""
+                        try {
+                            chatResponseAsStr = JsonOutput.toJson(chatResponse)
+                        } catch (Throwable t2) {
+                        }
+                        log.error("Failed to process response from OpenAI, chatResponse=[${chatResponseAsStr}]", t)
+                    } else {
+                        log.error("Failed to process response from OpenAI. ExceptionType=[{}]", t.class.simpleName)
                     }
-                    log.error("Failed to process response from OpenAI, chatResponse=[${chatResponseAsStr}]", t)
                     throw t
                 }
             }.doOnComplete {
@@ -253,12 +259,18 @@ class OpenAIService {
         try {
             chatResponse = chatModel.call(prompt)
         } catch (Throwable e) {
-            log.error("Failed to call OpenAI for text input grading. Model=[{}]", gradingModel, e)
-            throw new SkillException("Failed to grade text input answer from OpenAI: ${e.message}", e)
+            if (logPromptAndResponseText) {
+                log.error("Failed to call OpenAI for text input grading. Model=[{}]", gradingModel, e)
+                throw new SkillException("Failed to grade text input answer from OpenAI: ${e.message}", e)
+            }
+            log.error("Failed to call OpenAI for text input grading. Model=[{}], ExceptionType=[{}]", gradingModel, e.class.simpleName)
+            // Grading callers can log the thrown exception, including its cause chain.
+            throw new SkillException("Failed to grade text input answer from OpenAI")
         }
 
         List<Generation> genList = chatResponse.getResults()
         if (!genList) {
+            log.warn("No choices returned for text input grading. Model=[{}]", gradingModel)
             throw new SkillException("Failed to get response from OpenAI")
         }
         String res = (String) genList.get(0).getOutput().getText()
@@ -282,10 +294,11 @@ class OpenAIService {
         } catch (Throwable e) {
             if (logPromptAndResponseText) {
                 log.error("Failed to parse JSON response from LLM: {}", res, e)
-            } else {
-                log.error("Failed to parse JSON response from LLM. Model=[{}], ResponseLength=[{}]", gradingModel, res?.length(), e)
+                throw new SkillException("Failed to parse LLM response: ${e.message}", e)
             }
-            throw new SkillException("Failed to parse LLM response: ${e.message}", e)
+            log.error("Failed to parse JSON response from LLM. Model=[{}], ResponseLength=[{}], ExceptionType=[{}]",
+                    gradingModel, res?.length(), e.class.simpleName)
+            throw new SkillException("Failed to parse LLM response")
         }
     }
 

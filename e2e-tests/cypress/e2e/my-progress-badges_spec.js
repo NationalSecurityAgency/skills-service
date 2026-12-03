@@ -74,20 +74,20 @@ describe('My Progress Badges Tests', () => {
     cy.enableBadge(1, 'gem', gemBadge);
 
     cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-      userId: Cypress.env('proxyUser'),
+      userId: Cypress.expose('proxyUser'),
       timestamp: yesterday
     });
     cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-      userId: Cypress.env('proxyUser'),
+      userId: Cypress.expose('proxyUser'),
       timestamp: testTime
     });
 
     cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-      userId: Cypress.env('proxyUser'),
+      userId: Cypress.expose('proxyUser'),
       timestamp: yesterday
     });
     cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-      userId: Cypress.env('proxyUser'),
+      userId: Cypress.expose('proxyUser'),
       timestamp: testTime
     });
 
@@ -114,7 +114,7 @@ describe('My Progress Badges Tests', () => {
     cy.fixture('vars.json')
       .then((vars) => {
         cy.request('POST', '/logout');
-        cy.register(Cypress.env('proxyUser'), vars.defaultPass, false);
+        cy.register(Cypress.expose('proxyUser'), vars.defaultPass, false);
         cy.loginAsProxyUser();
       });
     cy.loginAsProxyUser();

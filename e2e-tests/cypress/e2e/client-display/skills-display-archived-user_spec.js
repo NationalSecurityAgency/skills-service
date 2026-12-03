@@ -22,10 +22,10 @@ describe('Skills Display for Archived User Tests', () => {
         cy.createSkill(1, 1, 1, {numPerformToCompletion: 1})
         cy.createSkill(1, 1, 2, {numPerformToCompletion: 1})
         cy.createSkill(1, 1, 3, {numPerformToCompletion: 1})
-        cy.reportSkill(1, 1, Cypress.env('proxyUser'), 'now')
-        cy.reportSkill(1, 2, Cypress.env('proxyUser'), 'now')
+        cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now')
+        cy.reportSkill(1, 2, Cypress.expose('proxyUser'), 'now')
 
-        cy.archiveUser(Cypress.env('proxyUser'))
+        cy.archiveUser(Cypress.expose('proxyUser'))
         cy.cdVisit('/')
         cy.get('[data-cy="userArchivedMessage"]')
         cy.get('[data-cy="myRankBtn"]').should('not.exist')

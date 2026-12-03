@@ -54,7 +54,7 @@ describe('Quiz User Role Management Tests', () => {
           cy.register('user2', pass);
           cy.fixture('vars.json')
             .then((vars) => {
-              if (!Cypress.env('oauthMode')) {
+              if (!Cypress.expose('oauthMode')) {
                 cy.log('NOT in oauthMode, using form login');
                 cy.login(vars.defaultUser, vars.defaultPass);
               } else {
@@ -65,8 +65,8 @@ describe('Quiz User Role Management Tests', () => {
           cy.createQuizDef(1);
           cy.createQuizQuestionDef(1, 1);
 
-          const oauthMode = Cypress.env('oauthMode');
-          const defaultUser = oauthMode ? Cypress.env('proxyUser') : vars.defaultUser;
+          const oauthMode = Cypress.expose('oauthMode');
+          const defaultUser = oauthMode ? Cypress.expose('proxyUser') : vars.defaultUser;
 
           cy.request('POST', `/admin/quiz-definitions/quiz1/users/user1/roles/ROLE_QUIZ_ADMIN`);
           cy.request('POST', `/admin/quiz-definitions/quiz1/users/user2/roles/ROLE_QUIZ_ADMIN`);
@@ -104,7 +104,7 @@ describe('Quiz User Role Management Tests', () => {
         cy.register('user2', pass);
         cy.fixture('vars.json')
             .then((vars) => {
-                if (!Cypress.env('oauthMode')) {
+                if (!Cypress.expose('oauthMode')) {
                     cy.log('NOT in oauthMode, using form login');
                     cy.login(vars.defaultUser, vars.defaultPass);
                 } else {
@@ -139,7 +139,7 @@ describe('Quiz User Role Management Tests', () => {
                 cy.register('4user', pass);
                 cy.register('5user', pass);
 
-                const oauthMode = Cypress.env('oauthMode');
+                const oauthMode = Cypress.expose('oauthMode');
                 const defaultUserForDisplay = oauthMode ? 'foo' : 'skills@skills.org';
                 if (!oauthMode) {
                     cy.log('NOT in oauthMode, using form login');
@@ -211,7 +211,7 @@ describe('Quiz User Role Management Tests', () => {
         cy.wait('@loadCurrentUsersAdminGroups');
 
 
-        const expectedUserName = Cypress.env('oauthMode') ? 'foo' : 'skills@';
+        const expectedUserName = Cypress.expose('oauthMode') ? 'foo' : 'skills@';
         cy.validateTable(tableSelector, [
             [{ colIndex: 1,  value: expectedUserName }],
         ], 5, true, null, false);

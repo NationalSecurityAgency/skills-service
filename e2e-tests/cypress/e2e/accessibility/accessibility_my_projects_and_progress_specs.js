@@ -193,7 +193,7 @@ describe('Accessibility My Projects and Progress And Ranking Home Tests', () => 
 
                 cy.createSubject(i, 1);
                 cy.createSkill(i, 1, 100, {numPerformToCompletion: 1});
-                cy.reportSkill(i, 100, Cypress.env('proxyUser'), 'now')
+                cy.reportSkill(i, 100, Cypress.expose('proxyUser'), 'now')
 
                 cy.createBadge(i, 1);
                 cy.assignSkillToBadge(i, 1, 100);
@@ -206,7 +206,7 @@ describe('Accessibility My Projects and Progress And Ranking Home Tests', () => 
                 cy.createSkill(1, 1, i, {numPerformToCompletion: 1});
             }
             for (let i = 0; i < numSkills; i++) {
-                cy.reportSkill(1, i, Cypress.env('proxyUser'), 'now')
+                cy.reportSkill(1, i, Cypress.expose('proxyUser'), 'now')
             }
 
             cy.visit('/progress-and-rankings');
@@ -240,20 +240,20 @@ describe('Accessibility My Projects and Progress And Ranking Home Tests', () => 
             cy.request('POST', `/admin/projects/proj1/skill4/prerequisite/proj1/skill2`);
 
             cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-                userId: Cypress.env('proxyUser'),
+                userId: Cypress.expose('proxyUser'),
                 timestamp: new Date().getTime()
             });
             cy.request('POST', `/api/projects/proj1/skills/skill1`, {
-                userId: Cypress.env('proxyUser'),
+                userId: Cypress.expose('proxyUser'),
                 timestamp: new Date().getTime() - 1000 * 60 * 60 * 24
             });
 
             cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-                userId: Cypress.env('proxyUser'),
+                userId: Cypress.expose('proxyUser'),
                 timestamp: new Date().getTime()
             });
             cy.request('POST', `/api/projects/proj1/skills/skill3`, {
-                userId: Cypress.env('proxyUser'),
+                userId: Cypress.expose('proxyUser'),
                 timestamp: new Date().getTime() - 1000 * 60 * 60 * 24
             });
 
@@ -289,7 +289,7 @@ describe('Accessibility My Projects and Progress And Ranking Home Tests', () => 
             cy.fixture('vars.json')
                 .then((vars) => {
                     cy.request('POST', '/logout');
-                    cy.register(Cypress.env('proxyUser'), vars.defaultPass, false);
+                    cy.register(Cypress.expose('proxyUser'), vars.defaultPass, false);
                     cy.loginAsProxyUser();
                 });
             cy.loginAsProxyUser();
@@ -305,7 +305,7 @@ describe('Accessibility My Projects and Progress And Ranking Home Tests', () => 
             }
 
             const dateFormat = 'YYYY-MM-DD HH:mm';
-            const user = Cypress.env('proxyUser');
+            const user = Cypress.expose('proxyUser');
             cy.reportSkill(1, 1, user, moment.utc()
                 .subtract(2, 'days')
                 .format(dateFormat));

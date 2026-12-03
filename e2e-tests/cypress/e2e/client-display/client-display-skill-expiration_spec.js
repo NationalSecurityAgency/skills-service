@@ -21,7 +21,7 @@ const dateFormatter = value => moment.utc(value)
 describe('Client Display Expiration Tests', () => {
 
     beforeEach(() => {
-        Cypress.env('disabledUILoginProp', true);
+        Cypress.expose('disabledUILoginProp', true);
         cy.createProject(1);
         cy.createSubject(1, 1);
 
@@ -143,10 +143,10 @@ describe('Client Display Expiration Tests', () => {
         cy.configureExpiration(1, 0, 90, 'DAILY');
         cy.configureExpiration(3, 0, 1, 'DAILY');
 
-        cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.env('proxyUser'), date: sixtyDaysAgo.format('YYYY-MM-DD HH:mm') })
-        cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.env('proxyUser'), date: sixtyDaysAgo.add(1, 'day').format('YYYY-MM-DD HH:mm') })
+        cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.expose('proxyUser'), date: sixtyDaysAgo.format('YYYY-MM-DD HH:mm') })
+        cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.expose('proxyUser'), date: sixtyDaysAgo.add(1, 'day').format('YYYY-MM-DD HH:mm') })
 
-        cy.doReportSkill({ project: 1, skill: 3, subjNum: 1, userId: Cypress.env('proxyUser'), date: moment.utc().format('YYYY-MM-DD HH:mm') })
+        cy.doReportSkill({ project: 1, skill: 3, subjNum: 1, userId: Cypress.expose('proxyUser'), date: moment.utc().format('YYYY-MM-DD HH:mm') })
 
         cy.cdVisit('/', true);
         cy.cdClickSubj(0, 'Subject 1', true);
@@ -223,8 +223,8 @@ describe('Client Display Expiration Tests', () => {
     it('post achievement expiration warning message will show if the most recently reported skill was NOT within the grace period', () => {
         cy.configureExpiration(1, 0, 90, 'DAILY');
         const outsideTheGracePeriod = moment.utc().subtract(29, 'day')
-        cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.env('proxyUser'), date: outsideTheGracePeriod.format('YYYY-MM-DD HH:mm') })
-        cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.env('proxyUser'), date: outsideTheGracePeriod.add(1, 'day').format('YYYY-MM-DD HH:mm') })
+        cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.expose('proxyUser'), date: outsideTheGracePeriod.format('YYYY-MM-DD HH:mm') })
+        cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.expose('proxyUser'), date: outsideTheGracePeriod.add(1, 'day').format('YYYY-MM-DD HH:mm') })
 
         cy.cdVisit('/', true);
         cy.cdClickSubj(0, 'Subject 1', true);
@@ -241,8 +241,8 @@ describe('Client Display Expiration Tests', () => {
     it('post achievement expiration date will NOT show if the most recently reported skill was within the grace period', () => {
         cy.configureExpiration(1, 0, 90, 'DAILY');
         const withinTheGracePeriod = moment.utc().subtract(28, 'day')
-        cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.env('proxyUser'), date: withinTheGracePeriod.format('YYYY-MM-DD HH:mm') })
-        cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.env('proxyUser'), date: withinTheGracePeriod.add(1, 'day').format('YYYY-MM-DD HH:mm') })
+        cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.expose('proxyUser'), date: withinTheGracePeriod.format('YYYY-MM-DD HH:mm') })
+        cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.expose('proxyUser'), date: withinTheGracePeriod.add(1, 'day').format('YYYY-MM-DD HH:mm') })
 
         cy.cdVisit('/', true);
         cy.cdClickSubj(0, 'Subject 1', true);
@@ -262,11 +262,11 @@ describe('Client Display Expiration Tests', () => {
         cy.configureExpiration(3, 0, 3, 'DAILY');
         const yesterday = moment.utc().subtract(1, 'day')
         const twoDaysAgo = moment.utc().subtract(2, 'day')
-        cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.env('proxyUser'), date: yesterday.format('YYYY-MM-DD HH:mm') })
-        cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.env('proxyUser'), date: twoDaysAgo.format('YYYY-MM-DD HH:mm') })
-        cy.doReportSkill({ project: 1, skill: 2, subjNum: 1, userId: Cypress.env('proxyUser'), date: yesterday.format('YYYY-MM-DD HH:mm') })
-        cy.doReportSkill({ project: 1, skill: 2, subjNum: 1, userId: Cypress.env('proxyUser'), date: twoDaysAgo.format('YYYY-MM-DD HH:mm') })
-        cy.doReportSkill({ project: 1, skill: 3, subjNum: 1, userId: Cypress.env('proxyUser'), date: yesterday.format('YYYY-MM-DD HH:mm') })
+        cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.expose('proxyUser'), date: yesterday.format('YYYY-MM-DD HH:mm') })
+        cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.expose('proxyUser'), date: twoDaysAgo.format('YYYY-MM-DD HH:mm') })
+        cy.doReportSkill({ project: 1, skill: 2, subjNum: 1, userId: Cypress.expose('proxyUser'), date: yesterday.format('YYYY-MM-DD HH:mm') })
+        cy.doReportSkill({ project: 1, skill: 2, subjNum: 1, userId: Cypress.expose('proxyUser'), date: twoDaysAgo.format('YYYY-MM-DD HH:mm') })
+        cy.doReportSkill({ project: 1, skill: 3, subjNum: 1, userId: Cypress.expose('proxyUser'), date: yesterday.format('YYYY-MM-DD HH:mm') })
 
         const currentHourOfDay = moment.utc().hour()
         const hourOfRun = 1
@@ -309,11 +309,11 @@ describe('Client Display Expiration Tests', () => {
         cy.configureExpiration(3, 0, 3, 'DAILY');
         const yesterday = moment.utc().subtract(1, 'day')
         const twoDaysAgo = moment.utc().subtract(2, 'day')
-        cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.env('proxyUser'), date: yesterday.format('YYYY-MM-DD HH:mm') })
-        cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.env('proxyUser'), date: twoDaysAgo.format('YYYY-MM-DD HH:mm') })
-        cy.doReportSkill({ project: 1, skill: 2, subjNum: 1, userId: Cypress.env('proxyUser'), date: yesterday.format('YYYY-MM-DD HH:mm') })
-        cy.doReportSkill({ project: 1, skill: 2, subjNum: 1, userId: Cypress.env('proxyUser'), date: twoDaysAgo.format('YYYY-MM-DD HH:mm') })
-        cy.doReportSkill({ project: 1, skill: 3, subjNum: 1, userId: Cypress.env('proxyUser'), date: yesterday.format('YYYY-MM-DD HH:mm') })
+        cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.expose('proxyUser'), date: yesterday.format('YYYY-MM-DD HH:mm') })
+        cy.doReportSkill({ project: 1, skill: 1, subjNum: 1, userId: Cypress.expose('proxyUser'), date: twoDaysAgo.format('YYYY-MM-DD HH:mm') })
+        cy.doReportSkill({ project: 1, skill: 2, subjNum: 1, userId: Cypress.expose('proxyUser'), date: yesterday.format('YYYY-MM-DD HH:mm') })
+        cy.doReportSkill({ project: 1, skill: 2, subjNum: 1, userId: Cypress.expose('proxyUser'), date: twoDaysAgo.format('YYYY-MM-DD HH:mm') })
+        cy.doReportSkill({ project: 1, skill: 3, subjNum: 1, userId: Cypress.expose('proxyUser'), date: yesterday.format('YYYY-MM-DD HH:mm') })
 
         cy.expireSkills();
         cy.cdVisit('/');

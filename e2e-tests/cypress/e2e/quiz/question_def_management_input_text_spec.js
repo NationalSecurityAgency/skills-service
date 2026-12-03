@@ -27,7 +27,9 @@ describe('Quiz Input Text Question Tests', () => {
         cy.get('[data-cy="btn_Questions"]').click()
         cy.get('[data-cy="pageHeaderStat_Questions"] [data-cy="statValue"]').should('have.text', '0')
 
-        cy.get('[data-cy="questionText"]').type('What is 2 + 2?')
+        cy.typeInMarkdownEditor('[data-cy="questionText"]', 'What is 2 + 2?')
+        cy.get('[data-cy="questionText"] .toastui-editor-ww-container .toastui-editor-contents')
+            .should('have.text', 'What is 2 + 2?')
 
         cy.get('[data-cy="answer-0"] [data-cy="answerText"]')
         cy.get('[data-cy="answerTypeSelector"]').click()

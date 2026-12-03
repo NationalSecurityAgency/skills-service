@@ -25,7 +25,7 @@ describe('Display History of My quiz attempts Tests', () => {
     const tableSelector = '[data-cy="myQuizAttemptsTable"]'
     let defaultUser
     beforeEach(() => {
-        defaultUser = Cypress.env('proxyUser')
+        defaultUser = Cypress.expose('proxyUser')
     })
 
     it('No Attempts', () => {

@@ -15,13 +15,16 @@
  */
 package skills.intTests.ai
 
-import org.springframework.test.context.TestPropertySource
-import skills.intTests.utils.MockLlmServer
-import spock.lang.Unroll
 import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.test.context.TestPropertySource
+import skills.intTests.utils.MockLlmServer
+import skills.intTests.utils.SkillsClientException
 import skills.services.openai.OpenAIProviderErrors
+import spock.lang.Unroll
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*
 
@@ -30,6 +33,9 @@ import static com.github.tomakehurst.wiremock.client.WireMock.*
 ])
 class AiProviderErrorsIT extends DefaultAiIntSpec {
     ChatClient client
+
+    @Autowired
+    OpenAIProviderErrors providerErrors
 
     def setup() {
         client = new ChatClient(localPort, certificateRegistry)
@@ -97,12 +103,52 @@ class AiProviderErrorsIT extends DefaultAiIntSpec {
         diagnostic.contains('localhost:50001/v1')
         diagnostic.contains('model=[model1]')
         diagnostic.contains('exceptionType=[NotFoundException]')
-        diagnostic.contains('providerRequestId=[provider-request-404]')
+        diagnostic.contains('providerStatus=[404]')
+        !diagnostic.contains('provider-request-404')
         diagnostic.contains('Verify skills.openai.host')
 
         cleanup:
         logger.detachAppender(appender)
         appender.stop()
+    }
+
+    @Unroll
+    def 'provider error metadata logging respects enabled=#enabled'() {
+        given:
+        Logger logger = (Logger) LoggerFactory.getLogger(OpenAIProviderErrors)
+        ListAppender<ILoggingEvent> appender = new ListAppender<>()
+        appender.start()
+        logger.addAppender(appender)
+        boolean originalContentLogging = providerErrors.logPromptAndResponseText
+        providerErrors.logPromptAndResponseText = enabled
+        mockLlmServer.mockServer.stubFor(post(urlPathEqualTo('/v1/chat/completions')).atPriority(1)
+                .willReturn(aResponse().withStatus(429).withHeader('Content-Type', 'application/json')
+                        .withHeader('x-request-id', 'private-provider-request-id').withHeader('Retry-After', '7')
+                        .withBody('{"error":{"message":"private-provider-message","type":"private-provider-type","code":"private-provider-code"}}')))
+
+        when:
+        def response = client.exchange(chatRequest())
+
+        then:
+        response.statusCode.value() == 429
+        response.headers.getFirst('Retry-After') == '7'
+        response.body.contains('usage limit reached')
+        !response.body.contains('private-provider-')
+        String diagnostic = appender.list.find { it.formattedMessage.startsWith('AI provider request failed:') }?.formattedMessage
+        diagnostic.contains('providerStatus=[429]')
+        diagnostic.contains('providerCode=[private-provider-code]') == enabled
+        diagnostic.contains('providerType=[private-provider-type]') == enabled
+        diagnostic.contains('providerRequestId=[private-provider-request-id]') == enabled
+        !diagnostic.contains('private-provider-message')
+        enabled || !diagnostic.contains('private-provider-')
+
+        cleanup:
+        providerErrors.logPromptAndResponseText = originalContentLogging
+        logger.detachAppender(appender)
+        appender.stop()
+
+        where:
+        enabled << [false, true]
     }
 
     @Unroll
@@ -147,17 +193,31 @@ class AiProviderErrorsIT extends DefaultAiIntSpec {
 
     def 'model discovery also sanitizes provider failures'() {
         given:
+        Logger logger = (Logger) LoggerFactory.getLogger(OpenAIProviderErrors)
+        ListAppender<ILoggingEvent> appender = new ListAppender<>()
+        appender.start()
+        logger.addAppender(appender)
         mockLlmServer.mockServer.stubFor(get(urlPathEqualTo('/v1/models')).atPriority(1)
                 .willReturn(aResponse().withStatus(503).withHeader('Content-Type', 'application/json')
+                        .withHeader('x-request-id', 'private-provider-request-id')
                         .withBody('{"error":"private-provider-detail"}')))
 
         when:
         skillsService.getAiModels()
 
         then:
-        skills.intTests.utils.SkillsClientException exception = thrown()
+        SkillsClientException exception = thrown()
+        exception.httpStatus.value() == 503
         exception.resBody.contains('temporarily unavailable')
-        !exception.resBody.contains('private-provider-detail')
+        !exception.resBody.contains('private-provider-')
+        String diagnostic = appender.list.find { it.formattedMessage.startsWith('AI provider request failed:') }?.formattedMessage
+        diagnostic.contains('operation=[models]')
+        diagnostic.contains('providerStatus=[503]')
+        !diagnostic.contains('private-provider-')
+
+        cleanup:
+        logger.detachAppender(appender)
+        appender.stop()
     }
 
     def 'provider stream failure preserves partial output and sends terminal error event'() {

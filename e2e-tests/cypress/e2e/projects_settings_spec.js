@@ -577,7 +577,7 @@ describe('Project Settings Tests', () => {
         cy.fixture('vars.json')
           .then((vars) => {
               cy.request('POST', '/logout');
-              cy.register(Cypress.env('proxyUser'), vars.defaultPass, false);
+              cy.register(Cypress.expose('proxyUser'), vars.defaultPass, false);
               cy.loginAsProxyUser();
           });
         cy.loginAsProxyUser();

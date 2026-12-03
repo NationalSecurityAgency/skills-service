@@ -42,8 +42,8 @@ describe('Client Display Badges Visible on Skill Summaries', () => {
         cy.resetDb();
         cy.fixture('vars.json')
             .then((vars) => {
-                if (!Cypress.env('oauthMode')) {
-                    cy.register(Cypress.env('proxyUser'), vars.defaultPass, false);
+                if (!Cypress.expose('oauthMode')) {
+                    cy.register(Cypress.expose('proxyUser'), vars.defaultPass, false);
                 }
             });
         cy.loginAsProxyUser();
@@ -70,8 +70,8 @@ describe('Client Display Badges Visible on Skill Summaries', () => {
       cy.resetDb()
       cy.fixture('vars.json')
         .then((vars) => {
-          if (!Cypress.env('oauthMode')) {
-            cy.register(Cypress.env('proxyUser'), vars.defaultPass, false)
+          if (!Cypress.expose('oauthMode')) {
+            cy.register(Cypress.expose('proxyUser'), vars.defaultPass, false)
           }
         })
       cy.loginAsProxyUser()
@@ -115,8 +115,8 @@ describe('Client Display Badges Visible on Skill Summaries', () => {
       cy.resetDb();
       cy.fixture('vars.json')
         .then((vars) => {
-          if (!Cypress.env('oauthMode')) {
-            cy.register(Cypress.env('proxyUser'), vars.defaultPass, false);
+          if (!Cypress.expose('oauthMode')) {
+            cy.register(Cypress.expose('proxyUser'), vars.defaultPass, false);
           }
         });
       cy.loginAsProxyUser();

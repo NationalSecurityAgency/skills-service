@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 <script setup>
-import {computed, onMounted, ref, watch} from 'vue'
+import {computed, onBeforeUnmount, onMounted, ref, watch} from 'vue'
 import {useSkillsDisplayPointHistoryState} from '@/skills-display/stores/UseSkillsDisplayPointHistoryState.js'
 import {useSkillsDisplayThemeState} from '@/skills-display/stores/UseSkillsDisplayThemeState.js'
 import {useRoute} from 'vue-router'
@@ -33,6 +33,12 @@ const appConfig = useAppConfig()
 const pointHistoryState = useSkillsDisplayPointHistoryState()
 const themeState = useSkillsDisplayThemeState()
 const route = useRoute()
+// Keep in-flight requests tied to this chart, even after navigation changes the route.
+const subjectId = route.params.subjectId
+let disposed = false
+onBeforeUnmount(() => {
+  disposed = true
+})
 const attributes = useSkillsDisplayAttributesState()
 const skillsDisplayInfo = useSkillsDisplayInfo()
 const chartSupportColors = useChartSupportColors()
@@ -69,9 +75,11 @@ const splashChartData = ({
 
 
 onMounted(() => {
-  pointHistoryState.loadPointHistory(route.params.subjectId)
+  pointHistoryState.loadPointHistory(subjectId)
       .then(() => {
-        setupData()
+        if (!disposed) {
+          setupData()
+        }
       })
 })
 const formatTimestamp = (timestamp) => dayjs(timestamp).format('YYYY-MM-DD')
@@ -149,7 +157,7 @@ const setupData = () => {
   chartLoaded.value = false
   snapshotDrawn.value = false
   chartRenderVersion.value += 1
-  const pointHistoryRes = pointHistoryState.getPointHistory(route.params.subjectId)
+  const pointHistoryRes = pointHistoryState.getPointHistory(subjectId)
   const numItems = pointHistoryRes.pointsHistory?.length || 0
 
   if (pointHistoryRes.achievements) {
@@ -339,7 +347,7 @@ const chartPlugins = computed(() => {
   }]
 })
 
-watch(() => pointHistoryState.pointHistoryDateLoadedMap.get(route.params.subjectId), (newVal, oldVal) => {
+watch(() => pointHistoryState.pointHistoryDateLoadedMap.get(subjectId), (newVal, oldVal) => {
   if (oldVal && newVal) {
     setupData()
   }

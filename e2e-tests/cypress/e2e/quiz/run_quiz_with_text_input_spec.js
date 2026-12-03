@@ -407,12 +407,12 @@ describe('Run Quizzes With Text Input Questions', () => {
     });
 
     it('Input Text validation: validation endpoint is always called on submit', () => {
-        cy.intercept({ method: 'POST', url:'/api/validation/description*'}, (req) => {
-            if (req.body.value.includes('Answer to question #1')) {
-                req.alias = 'validateDescriptionAnswer1'
+        cy.intercept('POST', '/api/quizzes/quiz1/attempt/*/answers/*', (req) => {
+            if (req.body.answerText?.includes('Answer to question #1')) {
+                req.alias = 'saveAnswer1'
             }
-            if (req.body.value.includes('Answer to question #2')) {
-                req.alias = 'validateDescriptionAnswer2'
+            if (req.body.answerText?.includes('Answer to question #2')) {
+                req.alias = 'saveAnswer2'
             }
         });
 
@@ -431,14 +431,27 @@ describe('Run Quizzes With Text Input Questions', () => {
         cy.get('[data-cy="startQuizAttempt"]').should('be.enabled')
 
         cy.get('[data-cy="startQuizAttempt"]').click()
+        // Let typing-time validation and autosave finish before submitting.
         cy.get('[data-cy="question_1"] [data-cy="markdownEditorInput"]').type('Answer to question #1')
+        cy.wait('@saveAnswer1').its('response.statusCode').should('eq', 200)
         cy.get('[data-cy="question_2"] [data-cy="markdownEditorInput"]').type('Answer to question #2')
+        cy.wait('@saveAnswer2').its('response.statusCode').should('eq', 200)
+
+        // Only observe validation requests made after both answers were saved.
+        cy.intercept('POST', '/api/validation/description*', (req) => {
+            if (req.body.value.includes('Answer to question #1')) {
+                req.alias = 'validateAnswer1OnSubmit'
+            }
+            if (req.body.value.includes('Answer to question #2')) {
+                req.alias = 'validateAnswer2OnSubmit'
+            }
+        })
 
         cy.clickCompleteQuizBtn()
 
-        // validation called once when user typed answer, and again on submit
-        cy.get('@validateDescriptionAnswer1.all').should('have.length', 2)
-        cy.get('@validateDescriptionAnswer2.all').should('have.length', 1)
+        cy.wait('@validateAnswer1OnSubmit').its('response.statusCode').should('eq', 200)
+        cy.wait('@validateAnswer2OnSubmit').its('response.statusCode').should('eq', 200)
+        cy.get('[data-cy="quizRequiresGradingMsg"]').should('be.visible')
     });
 
     it('Input Text validation: answer cache is reset when starting a quiz (after refresh), and validation endpoint called for all questions', () => {
@@ -586,5 +599,3 @@ describe('Run Quizzes With Text Input Questions', () => {
     });
 
 });
-
-
