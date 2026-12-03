@@ -21,6 +21,7 @@ import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsFactory
 import skills.intTests.utils.SkillsService
 import skills.storage.model.SkillDef
+import skills.storage.model.UserAttrs
 import skills.storage.model.auth.RoleName
 
 class ManageTheApproverConfSpecs extends DefaultIntSpec {
@@ -1065,6 +1066,13 @@ class ManageTheApproverConfSpecs extends DefaultIntSpec {
         skillsService.addSkill([projectId: proj.projectId, skillId: skills[0].skillId], users[6], new Date(), "Please approve this!")
         skillsService.addSkill([projectId: proj.projectId, skillId: skills[1].skillId], users[7], new Date(), "Please approve this!")
 
+        // The filter matches display IDs by substring, and generated PKI user IDs can overlap.
+        users[2..7].eachWithIndex { String userId, int index ->
+            UserAttrs userAttrs = userAttrsRepo.findByUserIdIgnoreCase(userId)
+            userAttrs.userIdForDisplay = "Approval requester ${index + 1}"
+            userAttrsRepo.save(userAttrs)
+        }
+
         // should be DN in case of pki
         String userIdConConf2 = System.getenv("SPRING_PROFILES_ACTIVE") == 'pki' ? userAttrsRepo.findByUserIdIgnoreCase(users[2]).dn : users[2]
         String userIdConConf3 = System.getenv("SPRING_PROFILES_ACTIVE") == 'pki' ? userAttrsRepo.findByUserIdIgnoreCase(users[3]).dn : users[3]
@@ -1080,12 +1088,12 @@ class ManageTheApproverConfSpecs extends DefaultIntSpec {
         skillsService.configureApproverForUser(proj.projectId, user1Service.userName, userIdConConf5)
         def approvals_t1 = user1Service.getApprovals(proj.projectId, 10, 1, 'requestedOn', false)
         def approvals_t1_u2 = user2Service.getApprovals(proj.projectId, 10, 1, 'requestedOn', false)
-        def approvals_t1_user_filter = user1Service.getApprovals(proj.projectId, 10, 1, 'requestedOn', false, users[4])
+        def approvals_t1_user_filter = user1Service.getApprovals(proj.projectId, 10, 1, 'requestedOn', false, 'requester 3')
         def approvals_t1_skill_filter = user1Service.getApprovals(proj.projectId, 10, 1, 'requestedOn', false, '', skills[1].name)
-        def approvals_t1_u2_user_filter = user2Service.getApprovals(proj.projectId, 10, 1, 'requestedOn', false, users[2])
+        def approvals_t1_u2_user_filter = user2Service.getApprovals(proj.projectId, 10, 1, 'requestedOn', false, 'requester 1')
         def approvals_t1_u2_skill_filter = user2Service.getApprovals(proj.projectId, 10, 1, 'requestedOn', false, '', skills[1].name)
         def approvals_t1_default = skillsService.getApprovals(proj.projectId, 10, 1, 'requestedOn', false)
-        def approvals_t1_default_user_filter = skillsService.getApprovals(proj.projectId, 10, 1, 'requestedOn', false, users[6])
+        def approvals_t1_default_user_filter = skillsService.getApprovals(proj.projectId, 10, 1, 'requestedOn', false, 'requester 5')
         def approvals_t1_default_skill_filter = skillsService.getApprovals(proj.projectId, 10, 1, 'requestedOn', false, '', skills[1].name)
 
         then:
