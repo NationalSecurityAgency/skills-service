@@ -20,6 +20,7 @@ import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsFactory
 import skills.intTests.utils.SkillsService
+import skills.storage.model.SkillDef
 
 import static skills.intTests.utils.SkillsFactory.createBadge
 
@@ -53,6 +54,49 @@ class ReportCrossProjectSkillSpec extends DefaultIntSpec {
         res.completed.find { it.type == "Skill" }
         res.completed.find { it.type == "Subject" }
         res.completed.find { it.type == "Overall" }
+    }
+
+    def "destination project admins and root users can skip approval for a cross-project skill"() {
+        List<String> users = getRandomUsers(2)
+        SkillsService contextAdmin = createService(users[0])
+        SkillsService destinationAdmin = createService(users[1])
+        SkillsService rootUser = createRootSkillService()
+
+        Map contextProject = SkillsFactory.createProject(1)
+        Map contextSkill = SkillsFactory.createSkills(1, 1, 1, 100)[0]
+        contextAdmin.createProjectAndSubjectAndSkills(contextProject, SkillsFactory.createSubject(1, 1), [contextSkill])
+
+        Map destinationProject = SkillsFactory.createProject(2)
+        Map destinationSkill = SkillsFactory.createSkills(1, 2, 2, 100)[0]
+        destinationSkill.selfReportingType = SkillDef.SelfReportingType.Approval
+        destinationAdmin.createProjectAndSubjectAndSkills(destinationProject, SkillsFactory.createSubject(2, 2), [destinationSkill])
+
+        destinationAdmin.shareSkill(destinationProject.projectId, destinationSkill.skillId, contextProject.projectId)
+        contextAdmin.addLearningPathPrerequisite(contextProject.projectId, contextSkill.skillId, destinationProject.projectId, destinationSkill.skillId)
+
+        when:
+        contextAdmin.reportCrossProjectSkill(contextProject.projectId, destinationProject.projectId, destinationSkill.skillId, null, null, null, true)
+
+        then:
+        SkillsClientException ex = thrown(SkillsClientException)
+        ex.message.contains('Only project admins and root users can apply approval-based skills without approval')
+        contextAdmin.getSingleSkillSummaryForCurrentUser(destinationProject.projectId, destinationSkill.skillId).points == 0
+
+        when:
+        def result = destinationAdmin.reportCrossProjectSkill(contextProject.projectId, destinationProject.projectId, destinationSkill.skillId, null, null, null, true).body
+
+        then:
+        result.skillApplied
+        result.pointsEarned == destinationSkill.pointIncrement
+        destinationAdmin.getSingleSkillSummaryForCurrentUser(destinationProject.projectId, destinationSkill.skillId).points == destinationSkill.pointIncrement
+
+        when:
+        def rootResult = rootUser.reportCrossProjectSkill(contextProject.projectId, destinationProject.projectId, destinationSkill.skillId, null, null, null, true).body
+
+        then:
+        rootResult.skillApplied
+        rootResult.pointsEarned == destinationSkill.pointIncrement
+        rootUser.getSingleSkillSummaryForCurrentUser(destinationProject.projectId, destinationSkill.skillId).points == destinationSkill.pointIncrement
     }
 
     def "not allowed to report cross-project skill unless it's part of the Learning Path for that project"() {

@@ -25,6 +25,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import skills.PublicProps;
+import skills.auth.UserAuthService;
+import skills.auth.UserInfo;
 import skills.auth.UserInfoService;
 import skills.controller.exceptions.ErrorCode;
 import skills.controller.exceptions.SkillException;
@@ -49,6 +51,9 @@ public class AddSkillHelper {
     UserInfoService userInfoService;
 
     @Autowired
+    UserAuthService userAuthService;
+
+    @Autowired
     SkillEventsService skillsManagementFacade;
 
     @Autowired
@@ -58,6 +63,10 @@ public class AddSkillHelper {
     ReportEventsValidateHelper reportEventsValidateHelper;
 
     public SkillEventResult addSkill(String projectId, String skillId, SkillEventRequest skillEventRequest) {
+        return addSkill(projectId, projectId, skillId, skillEventRequest);
+    }
+
+    public SkillEventResult addSkill(String contextProjectId, String projectId, String skillId, SkillEventRequest skillEventRequest) {
         String requestedUserId = skillEventRequest != null ? skillEventRequest.getUserId() : null;
         Long requestedTimestamp = skillEventRequest != null ? skillEventRequest.getTimestamp() : null;
         Boolean notifyIfSkillNotApplied = skillEventRequest != null ? skillEventRequest.getNotifyIfSkillNotApplied() : false;
@@ -72,10 +81,9 @@ public class AddSkillHelper {
 
         SkillEventResult result;
         String currentUser = userInfoService.getCurrentUserId();
-        if (skillEventRequest != null && skillEventRequest.getDoNotRequireApproval()) {
-            if (!userInfoService.isCurrentUserAProjectAdmin()) {
-                throw new SkillException("Only project admins can apply approval-based skills without approval", projectId, skillId, ErrorCode.AccessDenied);
-            }
+        if (skillEventRequest != null && Boolean.TRUE.equals(skillEventRequest.getDoNotRequireApproval())
+                && !canSkipApproval(contextProjectId, projectId)) {
+            throw new SkillException("Only project admins and root users can apply approval-based skills without approval", projectId, skillId, ErrorCode.AccessDenied);
         }
         boolean forAnotherUser = requestedUserId != null && currentUser != null && !requestedUserId.equalsIgnoreCase(currentUser);
         String idType = (skillEventRequest != null && StringUtils.isNotBlank(skillEventRequest.getUserId())) ? skillEventRequest.getIdType() : null;
@@ -109,6 +117,17 @@ public class AddSkillHelper {
             CProf.stop(prof);
         }
         return result;
+    }
+
+    private boolean canSkipApproval(String contextProjectId, String projectId) {
+        if (userInfoService.isCurrentUserASuperDuperUser()) {
+            return true;
+        }
+        if (projectId.equalsIgnoreCase(contextProjectId)) {
+            return userInfoService.isCurrentUserAProjectAdmin();
+        }
+        UserInfo caller = userInfoService.getCurrentUser();
+        return caller != null && userAuthService.isUserProjectAdmin(caller, projectId, false);
     }
 
     private String toDateString(Long timestamp) {

@@ -502,7 +502,7 @@ class UserSkillsController {
         boolean partOfLP = skillsDepsService.checkIfSkillInAnotherProjectPartOfLearningPath(projectId, crossProjectId, skillId);
         boolean partOfGB = globalBadgesService.checkIfSkillBelongsToBadgeThatThisProjectIsPartOf(projectId, crossProjectId, skillId);
         SkillsValidator.isTrue(partOfLP || partOfGB, "The provided crossProjectId and skillId must be associated with this project either through a Learning Path chain or via a Global Badge");
-        return addSkillHelper.addSkill(crossProjectId, skillId, skillEventRequest);
+        return addSkillHelper.addSkill(projectId, crossProjectId, skillId, skillEventRequest);
     }
 
     @RequestMapping(value = "/projects/{projectId}/rank", method = RequestMethod.GET, produces = "application/json")
