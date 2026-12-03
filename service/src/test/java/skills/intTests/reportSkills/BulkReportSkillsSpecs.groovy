@@ -62,12 +62,12 @@ class BulkReportSkillsSpecs extends DefaultIntSpec {
         SkillsService first = createService(users[0])
         SkillsService failed = createService(users[1])
         SkillsService last = createService(users[2])
-        String failedUsername = skillsService.getUsername(users[1])
+        String failedStoredUserId = userAttrsRepo.findByUserIdIgnoreCase(users[1]).userId
         String failedRequestId = skillsService.getUserId(users[1], false)
         Date reportDate = new Date()
         jdbcTemplate.execute("""create function bulk_award_test_failure() returns trigger language plpgsql as \$\$
             begin
-                if new.user_id = '${failedUsername}' and new.project_id = '${skill.projectId}' then
+                if new.user_id = '${failedStoredUserId}' and new.project_id = '${skill.projectId}' then
                     raise exception 'injected bulk award deadlock' using errcode = '40P01';
                 end if;
                 return new;
