@@ -17,14 +17,21 @@ package skills.intTests.ai
 
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.PatternLayout
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
+import groovy.json.JsonOutput
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.test.context.TestPropertySource
+import skills.controller.exceptions.RestExceptionHandler
+import skills.controller.exceptions.SkillException
 import skills.intTests.utils.MockLlmServer
+import skills.intTests.utils.QuizDefFactory
+import skills.intTests.utils.SkillsClientException
+import skills.intTests.utils.SkillsService
 import skills.services.openai.OpenAIService
 import spock.lang.Unroll
 
@@ -89,5 +96,58 @@ class OpenAIContentLoggingIT extends DefaultAiIntSpec {
 
         where:
         enabled << [false, true]
+    }
+
+    @Unroll
+    def 'grading failure from provider HTTP #providerStatus keeps sensitive text out of rendered logs'() {
+        given:
+        SkillsService client = createService(getRandomUsers(1)[0])
+        Map quiz = QuizDefFactory.createQuiz(1)
+        client.createQuizDef(quiz)
+        client.createQuizQuestionDefs([QuizDefFactory.createTextInputQuestion(1, 1)])
+        Integer questionId = client.getQuizQuestionDefs(quiz.quizId).questions[0].id
+
+        String responseMarker = 'PRIVATE_GRADING_RESPONSE_LOGGING_PROBE'
+        String body = providerStatus == 200 ? JsonOutput.toJson([
+                id: 'grading-logging-probe', object: 'chat.completion', model: 'mock-grading-model',
+                choices: [[index: 0, finish_reason: 'stop', message: [role: 'assistant', content: responseMarker]]]
+        ]) : JsonOutput.toJson([error: [message: responseMarker, type: 'invalid_request_error']])
+        mockLlmServer.mockServer.stubFor(post(urlPathEqualTo('/v1/chat/completions')).atPriority(1)
+                .willReturn(aResponse().withStatus(providerStatus).withHeader('Content-Type', 'application/json').withBody(body)))
+
+        Logger serviceLogger = (Logger) LoggerFactory.getLogger(OpenAIService)
+        Logger handlerLogger = (Logger) LoggerFactory.getLogger(RestExceptionHandler)
+        ListAppender<ILoggingEvent> appender = new ListAppender<>()
+        appender.start()
+        serviceLogger.addAppender(appender)
+        handlerLogger.addAppender(appender)
+        PatternLayout layout = new PatternLayout(context: serviceLogger.loggerContext, pattern: '%msg%n%ex')
+        layout.start()
+
+        when:
+        client.wsHelper.adminPost("/quiz-definitions/${quiz.quizId}/testTextInputAiGrading/${questionId}", [
+                correctAnswer: 'The expected answer', minimumConfidenceLevel: 90, studentAnswer: 'The submitted answer'
+        ])
+
+        then:
+        SkillsClientException exception = thrown()
+        exception.httpStatus == HttpStatus.BAD_REQUEST
+        exception.res.body.explanation == safeMessage
+        mockLlmServer.mockServer.verify(1, postRequestedFor(urlEqualTo('/v1/chat/completions')))
+        List<String> renderedLogs = appender.list.collect { ILoggingEvent event -> layout.doLayout(event) }
+        renderedLogs.any { it.startsWith(logMessage) && it.contains('ExceptionType=[') }
+        renderedLogs.any { it.contains("${SkillException.name}: ${safeMessage}") }
+        renderedLogs.every { !it.contains(responseMarker) }
+
+        cleanup:
+        serviceLogger?.detachAppender(appender)
+        handlerLogger?.detachAppender(appender)
+        appender?.stop()
+        layout?.stop()
+
+        where:
+        providerStatus | safeMessage                                     | logMessage
+        400            | 'Failed to grade text input answer from OpenAI' | 'Failed to call OpenAI for text input grading.'
+        200            | 'Failed to parse LLM response'                  | 'Failed to parse JSON response from LLM.'
     }
 }

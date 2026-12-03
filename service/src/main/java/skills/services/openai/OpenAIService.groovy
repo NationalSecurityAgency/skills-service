@@ -186,7 +186,7 @@ class OpenAIService {
                         }
                         log.error("Failed to process response from OpenAI, chatResponse=[${chatResponseAsStr}]", t)
                     } else {
-                        log.error("Failed to process response from OpenAI", t)
+                        log.error("Failed to process response from OpenAI. ExceptionType=[{}]", t.class.simpleName)
                     }
                     throw t
                 }
@@ -259,8 +259,13 @@ class OpenAIService {
         try {
             chatResponse = chatModel.call(prompt)
         } catch (Throwable e) {
-            log.error("Failed to call OpenAI for text input grading. Model=[{}]", gradingModel, e)
-            throw new SkillException("Failed to grade text input answer from OpenAI: ${e.message}", e)
+            if (logPromptAndResponseText) {
+                log.error("Failed to call OpenAI for text input grading. Model=[{}]", gradingModel, e)
+                throw new SkillException("Failed to grade text input answer from OpenAI: ${e.message}", e)
+            }
+            log.error("Failed to call OpenAI for text input grading. Model=[{}], ExceptionType=[{}]", gradingModel, e.class.simpleName)
+            // Grading callers can log the thrown exception, including its cause chain.
+            throw new SkillException("Failed to grade text input answer from OpenAI")
         }
 
         List<Generation> genList = chatResponse.getResults()
@@ -288,10 +293,11 @@ class OpenAIService {
         } catch (Throwable e) {
             if (logPromptAndResponseText) {
                 log.error("Failed to parse JSON response from LLM: {}", res, e)
-            } else {
-                log.error("Failed to parse JSON response from LLM. Model=[{}], ResponseLength=[{}]", gradingModel, res?.length(), e)
+                throw new SkillException("Failed to parse LLM response: ${e.message}", e)
             }
-            throw new SkillException("Failed to parse LLM response: ${e.message}", e)
+            log.error("Failed to parse JSON response from LLM. Model=[{}], ResponseLength=[{}], ExceptionType=[{}]",
+                    gradingModel, res?.length(), e.class.simpleName)
+            throw new SkillException("Failed to parse LLM response")
         }
     }
 
