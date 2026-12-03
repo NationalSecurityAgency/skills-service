@@ -62,9 +62,10 @@ class RemoveSkillEventsForAUserExecutor implements VoidExecutionHandler<RemoveSk
         cleanupTransaction.propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
         List<SkillDefMin> imports = cleanupTransaction.execute {
             List<SkillDefMin> skills = data.skillRefIds.collect { Integer id -> skillDefRepo.findSkillDefMinById(id) }.findAll { it != null }
-            List<Integer> nativeSkillIds = skills.findAll { SkillDefMin skill -> !skill.copiedFrom }.collect { SkillDefMin skill -> skill.id }
-            if (nativeSkillIds) {
-                removeNativeCredit(data, nativeSkillIds)
+            List<SkillDefMin> nativeSkills = skills.findAll { SkillDefMin skill -> !skill.copiedFrom }
+            if (nativeSkills) {
+                // Each request covers one project, whose ID may have changed since it was queued.
+                removeNativeCredit(data, nativeSkills.first().projectId, nativeSkills.collect { SkillDefMin skill -> skill.id })
             }
             return skills.findAll { SkillDefMin skill -> skill.copiedFrom != null }
         }
@@ -84,10 +85,10 @@ class RemoveSkillEventsForAUserExecutor implements VoidExecutionHandler<RemoveSk
         log.info("Profiled RemoveSkillEventsForAUserExecutor for [{}-{}]:\n{}", data.projectId, data.userId, CProf.prettyPrint())
     }
 
-    private void removeNativeCredit(RemoveSkillEventsForUserRequest data, List<Integer> nativeSkillIds) {
+    private void removeNativeCredit(RemoveSkillEventsForUserRequest data, String projectId, List<Integer> nativeSkillIds) {
         // Serialize activity cleanup with compaction before taking the reporting lock.
         lockingService.lockEventCompaction()
-        lockingService.lockForSkillReporting(data.userId, data.projectId)
+        lockingService.lockForSkillReporting(data.userId, projectId)
         // Passing quiz reports hold this lock through commit. A retake that reports after
         // cleanup will see the removed credit and can award it again.
         Set<Integer> passedQuizSkillIds = userQuizAttemptRepo.findSkillRefIdsByUserIdAndStatus(
@@ -103,7 +104,7 @@ class RemoveSkillEventsForAUserExecutor implements VoidExecutionHandler<RemoveSk
             // Revoke credit only for the skills directly affected by the shared quiz deletion.
             // Preserve credit already earned for learning-path dependents, even if they lose a prerequisite.
             batchOperationsTransactionalAccessor.batchRemovePerformedSkillsForUserAndSpecificSkills(
-                    data.userId, data.projectId, localIds, data.preserveOtherActivity)
+                    data.userId, projectId, localIds, data.preserveOtherActivity)
         }
     }
 }
