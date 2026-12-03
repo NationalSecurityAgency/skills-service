@@ -77,12 +77,14 @@ const tableOptions = ref({
   items: [],
 })
 const pageSize = useStorage('expirationHistory-tablePageSize', 10)
+let latestRequestId = 0
 
 onMounted(() => {
   loadData();
 })
 
 const loadData = () => {
+  const requestId = ++latestRequestId
   tableOptions.value.busy = true
   const params = {
     limit: pageSize.value,
@@ -93,19 +95,26 @@ const loadData = () => {
     userIdForDisplay: encodeURIComponent(tableFilters.value.userIdForDisplay.value || ''),
   };
   return ExpirationService.getExpiredSkills(projectId, params).then((res) => {
+    if (requestId !== latestRequestId) {
+      return;
+    }
     tableOptions.value.items = res.data;
     tableOptions.value.pagination.totalRows = res.totalCount;
     totalRows.value = res.totalCount;
   }).finally(() => {
-    tableOptions.value.busy = false;
+    if (requestId === latestRequestId) {
+      tableOptions.value.busy = false;
+    }
   });
 }
 const clearFilter = () => {
   tableFilters.value.global.value = null
-  loadData().then(() => filtering.value = false)
+  filtering.value = false
+  loadData()
 }
-const onFilter = (filterEvent) => {
-  loadData().then(() => filtering.value = true)
+const onFilter = () => {
+  filtering.value = true
+  loadData()
 }
 const pageChanged = (pagingInfo) => {
   pageSize.value = pagingInfo.rows
