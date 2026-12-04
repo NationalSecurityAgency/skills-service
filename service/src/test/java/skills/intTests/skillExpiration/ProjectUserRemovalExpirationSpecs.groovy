@@ -607,8 +607,58 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         where:
         expirationType          | failureType    | sqlState
         ExpirationAttrs.DAILY   | 'lock timeout' | '55P03'
+        ExpirationAttrs.DAILY   | 'deadlock'     | '40P01'
         ExpirationAttrs.MONTHLY | 'deadlock'     | '40P01'
         ExpirationAttrs.YEARLY  | 'deadlock'     | '40P01'
+    }
+
+    def "a persistent daily expiration failure leaves only the failing learner's credit for the next sweep"() {
+        String projectId = 'TestProject1'
+        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [skill])
+        List<String> userIds = getRandomUsers(3).sort()
+        SkillsService failing = createService(userIds[0])
+        SkillsService successful = createService(userIds[1])
+        SkillsService later = createService(userIds[2])
+        assert skillsService.addSkill(skill, failing.userName, new Date() - 10).body.skillApplied
+        assert skillsService.addSkill(skill, successful.userName, new Date() - 10).body.skillApplied
+        skillAttributeService.saveAttrs(projectId, skill.skillId, SkillAttributesDef.SkillAttributesType.AchievementExpiration,
+                new ExpirationAttrs(expirationType: ExpirationAttrs.DAILY, every: 7))
+        jdbcTemplate.execute("""create function daily_expiration_test_failure() returns trigger language plpgsql as \$\$
+            begin
+                if new.user_id = '${failing.userName}' and new.project_id = '${projectId}' then
+                    raise exception 'injected daily expiration failure';
+                end if;
+                return new;
+            end;
+            \$\$""")
+        jdbcTemplate.execute('''create trigger daily_expiration_test_failure before insert on expired_user_achievement
+            for each row execute function daily_expiration_test_failure()''')
+
+        when:
+        expirationExecutor.removeExpiredUserAchievements()
+
+        then:
+        Exception firstFailure = thrown()
+        firstFailure.message.contains('injected daily expiration failure')
+        failing.getSkillsSummaryForCurrentUser(projectId).points == 100
+        successful.getSkillsSummaryForCurrentUser(projectId).points == 0
+        skillsService.getExpiredSkills(projectId, '', '').data*.userId == [successful.userName]
+
+        when:
+        assert skillsService.addSkill(skill, later.userName, new Date() - 10).body.skillApplied
+        expirationExecutor.removeExpiredUserAchievements()
+
+        then:
+        Exception secondFailure = thrown()
+        secondFailure.message.contains('injected daily expiration failure')
+        failing.getSkillsSummaryForCurrentUser(projectId).points == 100
+        later.getSkillsSummaryForCurrentUser(projectId).points == 0
+        skillsService.getExpiredSkills(projectId, '', '').data*.userId.sort() == userIds.tail()
+
+        cleanup:
+        jdbcTemplate.execute('drop trigger if exists daily_expiration_test_failure on expired_user_achievement')
+        jdbcTemplate.execute('drop function if exists daily_expiration_test_failure()')
     }
 
     @Unroll
