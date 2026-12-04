@@ -1251,7 +1251,7 @@ class AdminController {
         SkillsValidator.isTrue(minimumPoints >=0, "Minimum Points is less than 0", projectId)
         SkillsValidator.isTrue(maximumPoints <=100, "Maximum Points is greater than 100", projectId)
 
-        PageRequest pageRequest = PageRequest.of(page - 1, limit, ascending ? ASC : DESC, orderBy)
+        PageRequest pageRequest = TablePageUtil.createPagingRequestWithLowerBoundValidation(projectId, limit, page, orderBy, ascending)
         return adminUsersService.loadUsersPageForSubject(projectId, subjectId, query, pageRequest, minimumPoints, maximumPoints, userTagFilter)
     }
 
@@ -1272,7 +1272,7 @@ class AdminController {
         SkillsValidator.isTrue(minimumPoints >=0, "Minimum Points is less than 0", projectId)
         SkillsValidator.isTrue(maximumPoints <=100, "Maximum Points is greater than 100", projectId)
 
-        PageRequest pageRequest = PageRequest.of(page - 1, limit, ascending ? ASC : DESC, orderBy)
+        PageRequest pageRequest = TablePageUtil.createPagingRequestWithLowerBoundValidation(projectId, limit, page, orderBy, ascending)
         return adminUsersService.loadUsersPageForSkills(projectId, Collections.singletonList(skillId), query, pageRequest, minimumPoints, maximumPoints, userTagFilter)
     }
 
@@ -1293,7 +1293,7 @@ class AdminController {
         SkillsValidator.isTrue(minimumPoints >=0, "Minimum Points is less than 0", projectId)
         SkillsValidator.isTrue(maximumPoints <=100, "Maximum Points is greater than 100", projectId)
 
-        PageRequest pageRequest = PageRequest.of(page - 1, limit, ascending ? ASC : DESC, orderBy)
+        PageRequest pageRequest = TablePageUtil.createPagingRequestWithLowerBoundValidation(projectId, limit, page, orderBy, ascending)
         List<SkillDefRes> badgeSkills = getBadgeSkills(projectId, badgeId)
         List<String> skillIds = badgeSkills.collect { it.skillId }
         if (!skillIds) {
@@ -1319,7 +1319,7 @@ class AdminController {
         SkillsValidator.isTrue(minimumPoints >=0, "Minimum Points is less than 0", projectId)
         SkillsValidator.isTrue(maximumPoints <=100, "Maximum Points is greater than 100", projectId)
 
-        PageRequest pageRequest = PageRequest.of(page - 1, limit, ascending ? ASC : DESC, orderBy)
+        PageRequest pageRequest = TablePageUtil.createPagingRequestWithLowerBoundValidation(projectId, limit, page, orderBy, ascending)
         List<SkillDefPartialRes> groupSkills = getSkillsForSkillsGroup(projectId, groupId)
         List<String> skillIds = groupSkills.collect { it.skillId }
         if (!skillIds) {
@@ -1342,7 +1342,7 @@ class AdminController {
         SkillsValidator.isNotBlank(userTagKey, "Tag Key", projectId)
         SkillsValidator.isNotBlank(userTagValue, "Tag Value", projectId)
 
-        PageRequest pageRequest = PageRequest.of(page - 1, limit, ascending ? ASC : DESC, orderBy)
+        PageRequest pageRequest = TablePageUtil.createPagingRequestWithLowerBoundValidation(projectId, limit, page, orderBy, ascending)
         return adminUsersService.loadUsersPageForUserTag(projectId, userTagKey, userTagValue, query, pageRequest)
     }
 
@@ -1573,7 +1573,7 @@ class AdminController {
                                  @RequestParam String orderBy,
                                  @RequestParam Boolean ascending) {
 
-        PageRequest pageRequest = PageRequest.of(page - 1, limit, ascending ? ASC : DESC, orderBy)
+        PageRequest pageRequest = TablePageUtil.createPagingRequestWithLowerBoundValidation(projectId, limit, page, orderBy, ascending)
 
         return errorService.getAllErrorsForProject(projectId, pageRequest)
     }
@@ -1976,7 +1976,7 @@ class AdminController {
         SkillsValidator.isTrue(minimumPoints >=0, "Minimum Points is less than 0", projectId)
         SkillsValidator.isTrue(maximumPoints <=100, "Maximum Points is greater than 100", projectId)
 
-        PageRequest pageRequest = PageRequest.of(page - 1, limit, ascending ? ASC : DESC, orderBy)
+        PageRequest pageRequest = TablePageUtil.createPagingRequestWithLowerBoundValidation(projectId, limit, page, orderBy, ascending)
         return adminUsersService.loadUsersPageForSkillTag(projectId, tagId, query, pageRequest, minimumPoints, maximumPoints, userTagFilter)
     }
 
@@ -2049,7 +2049,7 @@ class AdminController {
                                            @RequestParam int limit,
                                            @RequestParam String orderBy,
                                            @RequestParam Boolean ascending) {
-        PageRequest pageRequest = PageRequest.of(page - 1, limit, ascending ? ASC : DESC, orderBy)
+        PageRequest pageRequest = TablePageUtil.createPagingRequestWithLowerBoundValidation(projectId, limit, page, orderBy, ascending)
         return userAchievementExpirationService.findAllExpiredAchievements(projectId, userIdParam, skillName, pageRequest);
     }
 
@@ -2076,7 +2076,7 @@ class AdminController {
                                  @RequestParam int limit,
                                  @RequestParam String orderBy,
                                  @RequestParam Boolean ascending) {
-        PageRequest pageRequest = PageRequest.of(page - 1, limit, ascending ? ASC : DESC, orderBy)
+        PageRequest pageRequest = TablePageUtil.createPagingRequestWithLowerBoundValidation(projectId, limit, page, orderBy, ascending)
         return projAdminService.findAllArchivedUsers(projectId, pageRequest);
     }
 
