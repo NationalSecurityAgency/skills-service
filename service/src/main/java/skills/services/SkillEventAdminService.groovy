@@ -266,10 +266,11 @@ class SkillEventAdminService {
     @Profile
     @Transactional
     RequestResult removeUserFromProject(String projectId, String userId) {
-        String canonicalProjectId = projDefAccessor.getProjDef(projectId).projectId
         String canonicalUserId = userId.toLowerCase(Locale.ROOT)
         // Match Delete All and scoped activity cleanup: compaction precedes progress locks.
         lockingService.lockEventCompaction()
+        // Project ID changes take the same lock, so resolve the current ID after acquiring it.
+        String canonicalProjectId = projDefAccessor.getProjDef(projectId).projectId
         List<Integer> attemptIds = lockQuizAttemptsForProgressDeletion(canonicalProjectId, canonicalUserId)
         lockingService.lockForLearnerProgress(canonicalUserId)
         // Match qualification/delivery lock order. Hold init through commit so a new

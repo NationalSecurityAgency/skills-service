@@ -17,6 +17,7 @@ package skills.intTests.catalog
 
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpStatus
+import org.springframework.transaction.support.TransactionTemplate
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsService
 import skills.services.admin.SkillCatalogFinalizationService
@@ -468,6 +469,46 @@ class ProjectUserRemovalSpecs extends CatalogBackfillSpecBase {
         !learner.getSkillsSummaryForCurrentUser('TestProject1').archivedUser
         learner.getSkillsSummaryForCurrentUser('TestProject1').points == 0
         skillsService.getProjectUsers('TestProject1').data*.userId == [users[0]]
+    }
+
+    def "remove user uses the current project ID after a case-only rename commits"() {
+        Map project = createProject(1)
+        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        String projectId = project.projectId
+        String renamedProjectId = projectId.toLowerCase(Locale.ROOT)
+        String userId = users[0]
+        skillsService.createProjectAndSubjectAndSkills(project, createSubject(1, 1), [skill])
+        SkillsService learner = createService(userId)
+        learner.initializeProjectProgress(projectId)
+        skillsService.addSkill(skill, userId)
+        assert learner.getSkillsSummaryForCurrentUser(projectId).points == 100
+        ExecutorService caller = Executors.newSingleThreadExecutor()
+        Future<Map> removal
+
+        when:
+        new TransactionTemplate(transactionManager).executeWithoutResult {
+            lockingService.lockEventCompaction()
+            int barrierPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
+            removal = caller.submit({ skillsService.removeUserFromProject(projectId, userId) } as Callable<Map>)
+            new PollingConditions(timeout: 15).eventually {
+                assert jdbcTemplate.queryForObject('''select count(*) from pg_locks
+                    where not granted and ? = any(pg_blocking_pids(pid))''', Integer, barrierPid) > 0
+            }
+            assert jdbcTemplate.update('update project_definition set project_id = ? where project_id = ?',
+                    renamedProjectId, projectId) == 1
+        }
+        Map result = removal.get(20, TimeUnit.SECONDS)
+
+        then:
+        result.success
+        skillsService.getProjectUsers(renamedProjectId).count == 0
+        skillsService.getPerformedSkills(userId, renamedProjectId).totalCount == 0
+        learner.getSkillsSummaryForCurrentUser(renamedProjectId).points == 0
+        !participationRepo.existsByProjectIdAndUserId(renamedProjectId, userId)
+
+        cleanup:
+        caller?.shutdown()
+        assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
     }
 
     def "finalization cannot start after removal's state check until removal commits"() {
