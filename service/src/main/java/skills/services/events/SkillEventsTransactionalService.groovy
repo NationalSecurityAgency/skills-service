@@ -234,12 +234,21 @@ class SkillEventsTransactionalService {
             projectId = skillDefinition.projectId
             // override it as reused skill's id will not match
             skillId = skillDefinition.skillId
-            if ((approvalParams.forAnotherUser || approvalParams.bulkReportForAnotherUser) &&
-                    !requestedSkill.projectId.equalsIgnoreCase(projectId)) {
-                UserInfo caller = userInfoService.currentUser
-                if (caller == null || caller.isProxied() || !userAuthService.isUserProjectAdmin(caller, projectId, false)) {
-                    throw new AccessDeniedException('Only admins of the native skill project can report an imported skill for another user')
-                }
+        }
+
+        boolean requiresApproval = !approvalParams.disableChecks && !approvalParams.doNotRequireApproval &&
+                skillDefinition.getSelfReportingType() == SkillDef.SelfReportingType.Approval
+        SkillDefMin approvalSkill = null
+        if (requiresApproval) {
+            // A reused import still points to the native skill through the imported copy.
+            approvalSkill = skillDefinition.copiedFrom ? getCopiedFromSkillDef(skillDefinition, userId) : skillDefinition
+        }
+        String destinationProjectId = approvalSkill?.projectId ?: projectId
+        if ((approvalParams.forAnotherUser || approvalParams.bulkReportForAnotherUser) &&
+                !requestedSkill.projectId.equalsIgnoreCase(destinationProjectId)) {
+            UserInfo caller = userInfoService.currentUser
+            if (caller == null || caller.isProxied() || !userAuthService.isUserProjectAdmin(caller, destinationProjectId, false)) {
+                throw new AccessDeniedException('Only admins of the native skill project can report an imported skill for another user')
             }
         }
         Boolean isMotivationalSkill = skillAttributeService.isMotivationalSkill(projectId, skillId)
@@ -264,13 +273,8 @@ class SkillEventsTransactionalService {
          * Check if skill needs to be applied, if so then we'll need to db-lock to enforce cross-service lock;
          * once transaction is locked must redo all of the checks
          */
-        boolean requiresApproval = !approvalParams.disableChecks && !approvalParams.doNotRequireApproval &&
-                skillDefinition.getSelfReportingType() == SkillDef.SelfReportingType.Approval
-        SkillDefMin approvalSkill = null
         if (requiresApproval) {
-            // Match the edit's definition-before-learner lock order and use the original
-            // skill for imported approvals so copies do not create duplicate requests.
-            approvalSkill = skillDefinition.copiedFrom ? skillDefRepo.findSkillDefMinById(skillDefinition.copiedFrom) : skillDefinition
+            // Match the edit's definition-before-learner lock order.
             if (skillDefRepo.readAndLockSelfReportingType(approvalSkill.id) != SkillDef.SelfReportingType.Approval.name()) {
                 throw new SkillException('The skill self-reporting type changed. Please report the skill again.',
                         projectId, skillId, ErrorCode.BadParam)
