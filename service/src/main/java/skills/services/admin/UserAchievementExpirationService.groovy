@@ -159,7 +159,9 @@ class UserAchievementExpirationService {
         if (check.expireBefore == null) {
             expireCalendarCycle(check.settings, check.attrs)
         } else {
-            scanDailyExpirations([check], false)
+            List<Closure> deferred = []
+            scanDailyExpirations([check], false, deferred)
+            retryDeferred(deferred)
         }
     }
 
@@ -227,7 +229,7 @@ class UserAchievementExpirationService {
     }
 
     @Profile
-    private int scanDailyExpirations(List<ExpirationCheck> checks, boolean continueOnSkillError, List<Closure> deferred = null) {
+    private int scanDailyExpirations(List<ExpirationCheck> checks, boolean continueOnSkillError, List<Closure> deferred) {
         if (!checks) {
             return 0
         }
@@ -532,10 +534,14 @@ class UserAchievementExpirationService {
         try {
             return executeExpirationTransaction(transaction, phase, skillRefId, userId, work)
         } catch (Exception ex) {
-            if (deferred == null || !isLockUnavailable(ex)) {
+            boolean lockUnavailable = isLockUnavailable(ex)
+            if (deferred == null || (userId == null && !lockUnavailable)) {
                 throw ex
             }
             // The candidate transaction has rolled back; retry it after the sweep.
+            if (!lockUnavailable) {
+                log.warn("Failed to ${phase} for skill [${skillRefId}] and learner [${userId}]; will retry after the sweep", ex)
+            }
             deferred.add { executeExpirationTransaction(transaction, phase, skillRefId, userId, work) }
             return true
         }
