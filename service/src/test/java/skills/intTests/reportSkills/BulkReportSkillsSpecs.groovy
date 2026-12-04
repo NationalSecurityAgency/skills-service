@@ -101,6 +101,41 @@ class BulkReportSkillsSpecs extends DefaultIntSpec {
         jdbcTemplate.execute('drop function if exists bulk_award_test_failure()')
     }
 
+    def "bulk reporting retries a deadlock during points insertion"() {
+        Map skill = SkillsFactory.createSkill(1, 1, 1, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(SkillsFactory.createProject(), SkillsFactory.createSubject(), [skill])
+        String userId = getRandomUsers(1)[0]
+        SkillsService learner = createService(userId)
+        String storedUserId = userAttrsRepo.findByUserIdIgnoreCase(userId).userId
+        jdbcTemplate.execute('create sequence bulk_points_test_attempts')
+        jdbcTemplate.execute("""create function bulk_points_test_failure() returns trigger language plpgsql as \$\$
+            begin
+                if new.user_id = '${storedUserId}' and new.project_id = '${skill.projectId}' and new.skill_id is null then
+                    if nextval('bulk_points_test_attempts') = 1 then
+                        raise exception 'injected points insertion deadlock' using errcode = '40P01';
+                    end if;
+                end if;
+                return new;
+            end;
+            \$\$""")
+        jdbcTemplate.execute('''create trigger bulk_points_test_failure before insert on user_points
+            for each row execute function bulk_points_test_failure()''')
+
+        when:
+        Map result = skillsService.bulkAddSkill(skill, [userId], new Date()).body
+
+        then:
+        result.userIdsAppliedCount == 1
+        result.userIdsErrored == []
+        learner.getSkillsSummaryForCurrentUser(skill.projectId).points == 100
+        jdbcTemplate.queryForObject('select last_value from bulk_points_test_attempts', Long) == 2L
+
+        cleanup:
+        jdbcTemplate.execute('drop trigger if exists bulk_points_test_failure on user_points')
+        jdbcTemplate.execute('drop function if exists bulk_points_test_failure()')
+        jdbcTemplate.execute('drop sequence if exists bulk_points_test_attempts')
+    }
+
     def "bulk reporting awards a repeated learner only once on a multi-occurrence skill"() {
         Map skill = SkillsFactory.createSkill(1, 1, 1, 0, 3, 0, 100)
         skillsService.createProjectAndSubjectAndSkills(SkillsFactory.createProject(), SkillsFactory.createSubject(), [skill])
