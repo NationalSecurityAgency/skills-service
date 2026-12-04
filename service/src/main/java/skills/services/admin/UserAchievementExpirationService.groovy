@@ -50,12 +50,12 @@ import skills.storage.repos.ExpiredUserAchievementRepo.DailyExpirationRow
 
 import java.sql.SQLException
 import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
+import static java.time.temporal.TemporalAdjusters.lastDayOfMonth
 import static skills.storage.model.SkillAttributesDef.SkillAttributesType.AchievementExpiration
 
 @Service
@@ -612,34 +612,21 @@ class UserAchievementExpirationService {
         LocalDateTime dueDate = expirationAttrs.nextExpirationDate.toLocalDateTime()
         boolean monthly = expirationAttrs.expirationType == ExpirationAttrs.MONTHLY
         long intervalMonths = monthly ? expirationAttrs.every : expirationAttrs.every * 12L
-        int dayOfMonth = dueDate.dayOfMonth
-        if (monthly) {
-            String monthlyDay = expirationAttrs.monthlyDay
-            if (monthlyDay == ExpirationAttrs.FIRST_DAY_OF_MONTH) {
-                dayOfMonth = 1
-            } else if (monthlyDay == ExpirationAttrs.LAST_DAY_OF_MONTH) {
-                dayOfMonth = 31
-            } else if (monthlyDay?.isInteger()) {
-                int configuredDay = monthlyDay.toInteger()
-                if (configuredDay >= 1 && configuredDay <= 31) {
-                    dayOfMonth = configuredDay
-                }
-            }
-        }
+        boolean monthEnd = monthly && expirationAttrs.monthlyDay == ExpirationAttrs.LAST_DAY_OF_MONTH
 
         YearMonth dueMonth = YearMonth.from(dueDate)
         long elapsedMonths = dueMonth.until(YearMonth.from(completedAt), ChronoUnit.MONTHS)
         long intervals = Math.max(1L, Math.floorDiv(elapsedMonths, intervalMonths))
-        YearMonth candidateMonth = dueMonth.plusMonths(intervals * intervalMonths)
-        LocalTime scheduledTime = dueDate.toLocalTime()
-        LocalDateTime candidate = calendarBoundary(candidateMonth, dayOfMonth, scheduledTime)
-        // If the candidate has passed, the following scheduled month is already in the future.
+        long monthsToAdvance = intervals * intervalMonths
+        LocalDateTime candidate = calendarBoundary(dueDate, monthsToAdvance, monthEnd)
+        // Reuse the stored deadline so a short candidate month cannot shift the following boundary.
         return candidate.isAfter(completedAt) ? candidate :
-                calendarBoundary(candidateMonth.plusMonths(intervalMonths), dayOfMonth, scheduledTime)
+                calendarBoundary(dueDate, monthsToAdvance + intervalMonths, monthEnd)
     }
 
-    private static LocalDateTime calendarBoundary(YearMonth month, int dayOfMonth, LocalTime scheduledTime) {
-        return month.atDay(Math.min(dayOfMonth, month.lengthOfMonth())).atTime(scheduledTime)
+    private static LocalDateTime calendarBoundary(LocalDateTime dueDate, long monthsToAdvance, boolean monthEnd) {
+        LocalDateTime boundary = dueDate.plusMonths(monthsToAdvance)
+        return monthEnd ? boundary.with(lastDayOfMonth()) : boundary
     }
 
     private int calculateNotificationDays(int daysBeforeExpiring) {
