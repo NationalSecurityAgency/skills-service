@@ -143,7 +143,9 @@ class UserAchievementExpirationService {
     @Transactional(readOnly = true)
     @Profile
     List<SkillAttributesDef> getSkillAttributesForExpirationCheck() {
-        return skillAttributesDefRepo.findAllByType(AchievementExpiration)
+        return withExpirationLockTimeoutLogging('load expiration settings', null, null) {
+            skillAttributesDefRepo.findAllByType(AchievementExpiration)
+        }
     }
 
     @Profile
@@ -160,7 +162,8 @@ class UserAchievementExpirationService {
     }
 
     @Profile
-    void checkAndExpireSkills(List<SkillAttributesDef> settings) {
+    int checkAndExpireSkills(List<SkillAttributesDef> settings) {
+        int skippedSkills = 0
         LocalDateTime now = LocalDateTime.now()
         for (List<SkillAttributesDef> batch : settings.collate(DISCOVERY_BATCH_SIZE)) {
             List<ExpirationCheck> daily = []
@@ -170,6 +173,7 @@ class UserAchievementExpirationService {
                     check = buildExpirationCheck(skill, now)
                 } catch (Exception ex) {
                     log.error("Unexpected error checking expiration settings - ${skill}", ex)
+                    skippedSkills++
                     continue
                 }
                 if (check == null) {
@@ -180,7 +184,7 @@ class UserAchievementExpirationService {
                     continue
                 }
 
-                scanDailyExpirations(daily, true)
+                skippedSkills += scanDailyExpirations(daily, true)
                 daily.clear()
                 try {
                     expireCalendarCycle(check.settings, check.attrs)
@@ -189,10 +193,12 @@ class UserAchievementExpirationService {
                         throw ex
                     }
                     log.error("Unexpected error expiring skill - ${check.settings}", ex)
+                    skippedSkills++
                 }
             }
-            scanDailyExpirations(daily, true)
+            skippedSkills += scanDailyExpirations(daily, true)
         }
+        return skippedSkills
     }
 
     private ExpirationCheck buildExpirationCheck(SkillAttributesDef skillAttributesDef, LocalDateTime now) {
@@ -214,18 +220,21 @@ class UserAchievementExpirationService {
     }
 
     @Profile
-    private void scanDailyExpirations(List<ExpirationCheck> checks, boolean continueOnSkillError) {
+    private int scanDailyExpirations(List<ExpirationCheck> checks, boolean continueOnSkillError) {
         if (!checks) {
-            return
+            return 0
         }
 
         boolean sendWarnings = checks.any { ExpirationCheck check -> check.warnBefore != null } && featureService.isEmailServiceFeatureEnabled()
         Map<Integer, ExpirationCheck> activeChecks = checks.collectEntries { ExpirationCheck check -> [(check.settings.id): check] }
         int pageSize = Math.max(1, dailyExpirationPageSize)
         // Don't chase new achievements indefinitely while a run is processing pages.
-        Integer lastAchievementId = expiredUserAchievementRepo.findLatestAchievementId()
+        Integer lastAchievementId = withExpirationLockTimeoutLogging('find the last achievement for daily discovery', null, null) {
+            expiredUserAchievementRepo.findLatestAchievementId()
+        }
         Integer afterAchievementId = 0
         Integer afterSettingsId = 0
+        int skippedSkills = 0
         while (activeChecks) {
             String windows = JsonOutput.toJson(activeChecks.values().collect { ExpirationCheck check ->
                 [settings_id: check.settings.id, skill_ref_id: check.settings.skillRefId, expire_before: check.expireBefore.toLocalDateTime().toString(),
@@ -233,7 +242,7 @@ class UserAchievementExpirationService {
             })
             List<DailyExpirationRow> page = readDailyExpirationPage(windows, afterAchievementId, afterSettingsId, lastAchievementId, pageSize)
             if (!page) {
-                return
+                break
             }
             // Advance past every scanned row, including ones that need no write.
             afterAchievementId = page.last().achievementId
@@ -257,29 +266,32 @@ class UserAchievementExpirationService {
                         throw ex
                     }
                     log.error("Unexpected error expiring skill - ${check.settings}", ex)
+                    skippedSkills++
                     activeChecks.remove(settingsId)
                 }
             }
             if (page.size() < pageSize) {
-                return
+                break
             }
         }
+        return skippedSkills
     }
 
     @Profile
     private List<DailyExpirationRow> readDailyExpirationPage(String windows, Integer afterAchievementId, Integer afterSettingsId,
                                                                Integer lastAchievementId, int pageSize) {
-        return expiredUserAchievementRepo.scanDailyExpirationPage(windows, EXPIRATION_WARNING_NOTIFICATION_SENT,
-                afterAchievementId, afterSettingsId, lastAchievementId, pageSize)
+        return withExpirationLockTimeoutLogging('read daily discovery page', null, null) {
+            expiredUserAchievementRepo.scanDailyExpirationPage(windows, EXPIRATION_WARNING_NOTIFICATION_SENT,
+                    afterAchievementId, afterSettingsId, lastAchievementId, pageSize)
+        }
     }
 
     @Profile
     private boolean warnDailyAchievements(ExpirationCheck check, List<DailyExpirationRow> candidates) {
+        Integer skillRefId = check.settings.skillRefId
         TransactionTemplate transaction = newTransaction()
         for (DailyExpirationRow candidate : candidates) {
-            boolean stillCurrent = transaction.execute {
-                setExpirationLockTimeout()
-                Integer skillRefId = check.settings.skillRefId
+            boolean stillCurrent = executeExpirationTransaction(transaction, 'send daily expiration warning', skillRefId, candidate.userId) {
                 // Project ID changes take this lock too. Hold it through enqueueing so
                 // the reporting lock, access check, and email all use the same project.
                 lockingService.lockEventCompaction()
@@ -336,8 +348,7 @@ class UserAchievementExpirationService {
         Integer attributesId = skillAttributesDef.id
         Integer skillRefId = skillAttributesDef.skillRefId
         TransactionTemplate transaction = newTransaction()
-        ExpirationAttrs cycle = transaction.execute {
-            setExpirationLockTimeout()
+        ExpirationAttrs cycle = executeExpirationTransaction(transaction, 'start calendar expiration cycle', skillRefId, null) {
             lockingService.lockForSkillExpirationOrDeletion(skillRefId)
             SkillAttributesDef current = skillAttributesDefRepo.findAndLockById(attributesId)
             if (current == null) {
@@ -364,8 +375,7 @@ class UserAchievementExpirationService {
                 return
             }
         }
-        transaction.executeWithoutResult {
-            setExpirationLockTimeout()
+        executeExpirationTransaction(transaction, 'finish calendar expiration cycle', skillRefId, null) {
             lockingService.lockForSkillExpirationOrDeletion(skillRefId)
             SkillAttributesDef current = skillAttributesDefRepo.findAndLockById(attributesId)
             if (current == null) {
@@ -383,14 +393,15 @@ class UserAchievementExpirationService {
 
     @Profile
     private List<String> findCalendarExpirationLearners(Integer skillRefId) {
-        return expiredUserAchievementRepo.findUsersWithAchievementsOrEvents(skillRefId)
+        return withExpirationLockTimeoutLogging('discover calendar expiration learners', skillRefId, null) {
+            expiredUserAchievementRepo.findUsersWithAchievementsOrEvents(skillRefId)
+        }
     }
 
     @Profile
     private boolean expireCalendarLearner(TransactionTemplate transaction, Integer skillRefId, Integer attributesId,
                                           String userId, ExpirationAttrs cycle, boolean sendEmails) {
-        return transaction.execute {
-            setExpirationLockTimeout()
+        return executeExpirationTransaction(transaction, 'expire calendar learner', skillRefId, userId) {
             // Resolve the project only after any in-flight project ID change commits.
             lockingService.lockEventCompaction()
             SkillDefMin skill = skillDefRepo.findSkillDefMinById(skillRefId)
@@ -446,6 +457,28 @@ class UserAchievementExpirationService {
         return transaction
     }
 
+    private <T> T executeExpirationTransaction(TransactionTemplate transaction, String phase, Integer skillRefId,
+                                                String userId, Closure<T> work) {
+        return withExpirationLockTimeoutLogging(phase, skillRefId, userId) {
+            transaction.execute {
+                setExpirationLockTimeout()
+                return work.call()
+            }
+        }
+    }
+
+    <T> T withExpirationLockTimeoutLogging(String phase, Integer skillRefId, String userId, Closure<T> work) {
+        try {
+            return work.call()
+        } catch (Exception ex) {
+            if (isLockUnavailable(ex)) {
+                log.warn('Skill expiration stopped on a database lock timeout: phase=[{}], skillRefId=[{}], userId=[{}]',
+                        phase, skillRefId, userId)
+            }
+            throw ex
+        }
+    }
+
     void setExpirationLockTimeout() {
         // Only this transaction should use the timeout, even when its connection is returned to the pool.
         jdbcTemplate.queryForObject("select set_config('lock_timeout', ?, true)", String, "${Math.max(1, lockTimeoutMillis)}ms".toString())
@@ -465,8 +498,7 @@ class UserAchievementExpirationService {
         Integer skillRefId = check.settings.skillRefId
         TransactionTemplate learnerTransaction = newTransaction()
         for (DailyExpirationRow candidate : candidates) {
-            boolean stillCurrent = learnerTransaction.execute {
-                setExpirationLockTimeout()
+            boolean stillCurrent = executeExpirationTransaction(learnerTransaction, 'expire daily learner', skillRefId, candidate.userId) {
                 lockingService.lockEventCompaction()
                 SkillDefMin skill = skillDefRepo.findSkillDefMinById(skillRefId)
                 if (skill == null) {
