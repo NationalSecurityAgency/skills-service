@@ -46,6 +46,48 @@ class SkillApprovalSpecs extends DefaultIntSpec {
         userAttrsRepo.findByUserIdIgnoreCase(userId).userIdForDisplay
     }
 
+    void "batch approval retries a deadlock on the second award and credits each learner once"() {
+        Map skill = SkillsFactory.createSkill(1, 1, 1, 0, 3, 0, 100) + [selfReportingType: SkillDef.SelfReportingType.Approval]
+        skillsService.createProjectAndSubjectAndSkills(SkillsFactory.createProject(), SkillsFactory.createSubject(), [skill])
+        List<String> users = getRandomUsers(2)
+        SkillsService firstLearner = createService(users[0])
+        SkillsService secondLearner = createService(users[1])
+        users.each { String userId ->
+            assert skillsService.addSkill(skill, userId, new Date()).body.explanation == 'Skill was submitted for approval'
+        }
+        List<Integer> approvalIds = skillsService.getApprovals(skill.projectId, 5, 1, 'requestedOn', false).data*.id
+        assert approvalIds.size() == 2
+
+        // Sequence increments survive rollback, so only the second insert attempt fails.
+        jdbcTemplate.execute('create sequence approval_award_test_attempts')
+        jdbcTemplate.execute("""create function approval_award_test_deadlock() returns trigger language plpgsql as \$\$
+            begin
+                if new.project_id = '${skill.projectId}' then
+                    if nextval('approval_award_test_attempts') = 2 then
+                        raise exception 'injected approval award deadlock' using errcode = '40P01';
+                    end if;
+                end if;
+                return new;
+            end;
+            \$\$""")
+        jdbcTemplate.execute('''create trigger approval_award_test_deadlock before insert on user_performed_skill
+            for each row execute function approval_award_test_deadlock()''')
+
+        when:
+        skillsService.approve(skill.projectId, approvalIds)
+
+        then:
+        skillsService.getApprovals(skill.projectId, 5, 1, 'requestedOn', false).data.isEmpty()
+        firstLearner.getSkillsSummaryForCurrentUser(skill.projectId).points == 100
+        secondLearner.getSkillsSummaryForCurrentUser(skill.projectId).points == 100
+        jdbcTemplate.queryForObject('select last_value from approval_award_test_attempts', Long) == 3L
+
+        cleanup:
+        jdbcTemplate.execute('drop trigger if exists approval_award_test_deadlock on user_performed_skill')
+        jdbcTemplate.execute('drop function if exists approval_award_test_deadlock()')
+        jdbcTemplate.execute('drop sequence if exists approval_award_test_attempts')
+    }
+
     void "getApprovals paging"() {
         def proj = SkillsFactory.createProject()
         def subj = SkillsFactory.createSubject()
