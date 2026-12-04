@@ -77,6 +77,23 @@ class LockingServiceSpec extends DefaultIntSpec {
         lock.lock == "reportSkill_userproject"
     }
 
+    def "skill reporting locks preserve keys at the database limit and hash oversized keys"() {
+        given:
+        String userId = 'u' * (255 - 'reportSkill_'.length() - 'project'.length())
+
+        when:
+        SkillsDBLock atLimit = runInTransaction { lockingService.lockForSkillReporting(userId, 'project') }
+        SkillsDBLock oversized = runInTransaction { lockingService.lockForSkillReporting(userId + 'x', 'project') }
+        SkillsDBLock repeated = runInTransaction { lockingService.lockForSkillReporting(userId + 'x', 'project') }
+        SkillsDBLock differentPair = runInTransaction { lockingService.lockForSkillReporting(userId, 'xproject') }
+
+        then:
+        atLimit.lock == 'reportSkill_' + userId + 'project'
+        oversized.lock ==~ /reportSkillHash_[0-9a-f]{64}/
+        repeated.lock == oversized.lock
+        differentPair.lock != oversized.lock
+    }
+
     def "test concurrent locks for user project"() {
         ExecutorService service = Executors.newFixedThreadPool(2)
         AtomicLong t1Start = new AtomicLong()
