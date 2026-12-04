@@ -18,6 +18,7 @@ package skills.intTests
 
 import org.springframework.http.HttpStatus
 import skills.intTests.utils.*
+import skills.storage.model.SkillDef
 import skills.storage.model.UserAchievement
 import skills.storage.model.UserPerformedSkill
 import skills.storage.model.UserPoints
@@ -1632,6 +1633,40 @@ class DeleteSkillEventSpecs extends DefaultIntSpec {
         subjSummaryPostAddSkillEvent.skills[0].points == 100
         subjSummaryPostDelete.skillsLevel == 0
         subjSummaryPostDelete.skills[0].points == 0
+    }
+
+    def "batch deletion cannot remove source credit when the catalog import has a different skill ID"() {
+        String user = getRandomUsers(1)[0]
+        def sourceProject = SkillsFactory.createProject(1)
+        def importingProject = SkillsFactory.createProject(2)
+        def sourceSubject = SkillsFactory.createSubject(1, 1)
+        def importingSubject = SkillsFactory.createSubject(2, 2)
+        def sourceSkill = SkillsFactory.createSkill(1, 1, 1, 1, 2, 0, 100)
+        skillsService.createProject(sourceProject)
+        skillsService.createProject(importingProject)
+        skillsService.createSubject(sourceSubject)
+        skillsService.createSubject(importingSubject)
+        skillsService.createSkill(sourceSkill)
+        skillsService.exportSkillToCatalog(sourceProject.projectId, sourceSkill.skillId)
+        skillsService.importSkillFromCatalog(importingProject.projectId, importingSubject.subjectId, sourceProject.projectId, sourceSkill.skillId)
+        skillsService.finalizeSkillsImportFromCatalog(importingProject.projectId, true)
+        skillsService.addSkill(sourceSkill, user, new Date())
+        SkillDef source = skillDefRepo.findByProjectIdAndSkillId(sourceProject.projectId, sourceSkill.skillId)
+        Integer eventId = userPerformedSkillRepo.findAllBySkillRefIdAndUserId(source.id, user).first().id
+
+        // Reproduce the ID mismatch without racing catalog rename propagation.
+        SkillDef imported = skillDefRepo.findByProjectIdAndSkillId(importingProject.projectId, sourceSkill.skillId)
+        imported.skillId = 'differentImportId'
+        skillDefRepo.save(imported)
+
+        when:
+        skillsService.deleteSkillEventBatch(importingProject.projectId, user, [eventId])
+
+        then:
+        Exception e = thrown()
+        e.message.contains('These skill events do not exist')
+        skillsService.getSkillSummary(user, sourceProject.projectId, sourceSubject.subjectId).skills[0].points == 100
+        userPerformedSkillRepo.findById(eventId).isPresent()
     }
 
     def "cannot delete skill event for skill imported from catalog"() {
