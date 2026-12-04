@@ -14,4 +14,4 @@
 -- limitations under the License.
 --
 
-CREATE INDEX index_user_attrs_dn_lower ON user_attrs (lower(dn));
+CREATE INDEX CONCURRENTLY index_user_attrs_dn_lower ON user_attrs (lower(dn));
