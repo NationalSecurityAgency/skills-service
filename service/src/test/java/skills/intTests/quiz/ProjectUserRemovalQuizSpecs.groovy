@@ -45,6 +45,22 @@ class ProjectUserRemovalQuizSpecs extends QuizSkillAchievementsBaseIntSpec {
     @Autowired PlatformTransactionManager transactionManager
     @Autowired LockingService lockingService
 
+    def "learner progress locks support long IDs without merging learners that share a prefix"() {
+        String sharedPrefix = 'a' * 254
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager)
+
+        when:
+        Integer firstLock = transaction.execute { lockingService.lockForLearnerProgress(sharedPrefix + 'b').id }
+        Integer sameLock = transaction.execute { lockingService.lockForLearnerProgress(sharedPrefix + 'B').id }
+        Integer otherLock = transaction.execute { lockingService.lockForLearnerProgress(sharedPrefix + 'c').id }
+
+        then:
+        firstLock != null
+        sameLock == firstLock
+        otherLock != null
+        otherLock != firstLock
+    }
+
     def "removal waits for in-flight quiz #operation and clears shared credit without restoring participation"() {
         Map quiz = QuizDefFactory.createQuiz(1)
         skillsService.createQuizDef(quiz)

@@ -25,6 +25,9 @@ import skills.storage.model.SkillsDBLock
 import skills.storage.repos.SkillsDBLockRepo
 import skills.storage.repos.nativeSql.PostgresQlNativeRepo
 
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+
 @Slf4j
 @Service
 @CompileStatic
@@ -180,7 +183,13 @@ class LockingService {
     // Cross-project awards and revocation take this before any project reporting lock.
     // When an operation also locks a quiz attempt, the attempt lock comes first.
     SkillsDBLock lockForLearnerProgress(String userId) {
-        String key = 'learnerProgress_' + userId.toLowerCase(Locale.ROOT)
+        String normalizedUserId = userId.toLowerCase(Locale.ROOT)
+        String key = 'learnerProgress_' + normalizedUserId
+        if (key.codePointCount(0, key.length()) > 255) {
+            // Preserve existing keys that fit and keep hashed keys in a separate namespace.
+            byte[] digest = MessageDigest.getInstance('SHA-256').digest(normalizedUserId.getBytes(StandardCharsets.UTF_8))
+            key = 'learnerProgressHash_' + digest.encodeHex().toString()
+        }
         long started = logLockRequest('lockForLearnerProgress', key)
         SkillsDBLock lock = postgresQlNativeRepo.insertLockOrSelectExisting(key)
         logLockResult('lockForLearnerProgress', key, started, lock)
