@@ -450,6 +450,7 @@ class SkillsAdminService {
     List<SaveSkillService.SkillInBatchUpdateRes> batchUpdateSkills(String projectId, MultiSkillUpdateRequest updateRequest) {
         validate(updateRequest, projectId)
         skillRequestValidator.validateMultiSkillUpdateRequest(projectId, updateRequest)
+        lockingService.lockProject(projectId)
         List<String> skillIds = updateRequest.skills
         List<SkillDef> skillsToUpdate = skillDefRepo.findAllByProjectIdAndSkillIdIn(projectId, skillIds)
 

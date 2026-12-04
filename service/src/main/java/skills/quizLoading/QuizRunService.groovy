@@ -938,6 +938,7 @@ class QuizRunService {
 
     private QuizGradedResult completeQuizAttemptInTransaction(String userId, String quizId, Integer quizAttemptId, Closure<LocalDateTime> deadlineCheckTime) {
         lockingService.lockUserQuizAttempt(quizAttemptId)
+        LocalDateTime submittedAt = deadlineCheckTime.call()
         lockingService.lockForLearnerProgress(userId)
         QuizDef quizDef = getQuizDef(quizId)
         boolean isSurvey = quizDef.type == QuizDefParent.QuizType.Survey
@@ -949,7 +950,7 @@ class QuizRunService {
         UserQuizAttempt userQuizAttempt = getQuizAttempt(quizAttemptId)
         validateAttempt(userQuizAttempt, quizDef, quizAttemptId, quizId, userId)
 
-        if(shouldQuizBeFailed(userQuizAttempt, deadlineCheckTime.call())) {
+        if(shouldQuizBeFailed(userQuizAttempt, submittedAt)) {
             failQuizAttempt(userId, quizId, quizAttemptId)
             throw new SkillQuizException("Deadline for [${quizAttemptId}] has expired", ErrorCode.BadParam)
         }
