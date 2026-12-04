@@ -207,7 +207,8 @@ class ProjectUserRemovalQuizSpecs extends QuizSkillAchievementsBaseIntSpec {
         List deletions = skillsService.getUserActionsForQuiz(quiz.quizId).data.findAll { it.item == 'QuizAttempt' && it.action == 'Delete' }
         deletions.size() == 1
         skillsService.getQuizUserActionAttributes(quiz.quizId, deletions[0].id) == [
-                attemptId: attempt.id, status: 'NEEDS_GRADING', originatingProjectId: 'TestProject1', deletionSource: 'Remove User',
+                attemptId: attempt.id, status: 'NEEDS_GRADING', userId: learner.userName.toLowerCase(Locale.ROOT),
+                originatingProjectId: 'TestProject1', deletionSource: 'Remove User',
         ]
         learner.getSkillsSummaryForCurrentUser('TestProject1').points == 0
         skillsService.getQuizRuns(quiz.quizId).totalCount == 0
@@ -261,7 +262,7 @@ class ProjectUserRemovalQuizSpecs extends QuizSkillAchievementsBaseIntSpec {
         quizAdmin.getQuizRuns(quiz.quizId).data*.attemptId == [passedAttempt]
 
         when:
-        // Only the first removal of archived membership should add an audit action.
+        // Only the first request should add an audit action when it clears local activity or archived membership.
         List<Map> results = (1..2).collect { int request ->
             if (removeFromProject) {
                 return projectAdmin.removeUserFromProject('TestProject1', learner.userName)
@@ -274,7 +275,7 @@ class ProjectUserRemovalQuizSpecs extends QuizSkillAchievementsBaseIntSpec {
         results.every { Map result -> result.success }
         projectAdmin.getMetricsData('TestProject1', 'skillEventsOverTimeChartBuilder', metricsProps).allEvents.isEmpty()
         projectAdmin.getProjectUsers('TestProject1').count == 0
-        projectAdmin.getUserActionsForProject('TestProject1').totalCount == actionsBefore + (archived && removeFromProject ? 1 : 0)
+        projectAdmin.getUserActionsForProject('TestProject1').totalCount == actionsBefore + (localActivity || (archived && removeFromProject) ? 1 : 0)
         projectAdmin.getArchivedUsers('TestProject1').data*.userId == (archived && !removeFromProject ? [learner.userName] : [])
         quizAdmin.getQuizRuns(quiz.quizId).data*.attemptId == [passedAttempt]
         learner.getSkillsSummaryForCurrentUser('TestProject2').points == 200
@@ -432,7 +433,8 @@ class ProjectUserRemovalQuizSpecs extends QuizSkillAchievementsBaseIntSpec {
         deletions[0].quizId == sharedQuiz.quizId
         deletions[0].itemId == sharedAttempt.toString()
         quizAdmin.getQuizUserActionAttributes(sharedQuiz.quizId, deletions[0].id) == [
-                attemptId: sharedAttempt, status: 'PASSED', originatingProjectId: 'TestProject1', deletionSource: operation,
+                attemptId: sharedAttempt, status: 'PASSED', userId: learner.userName.toLowerCase(Locale.ROOT),
+                originatingProjectId: 'TestProject1', deletionSource: operation,
         ]
         !quizAdmin.getUserActionsForQuiz(unrelatedQuiz.quizId).data.any { it.item == 'QuizAttempt' && it.action == 'Delete' }
 
