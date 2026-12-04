@@ -563,7 +563,7 @@ interface UserEventsRepo extends CrudRepository<UserEvent, Integer> {
     ''', nativeQuery = true)
     int compactDailyEvents(@Param('cutoff') LocalDateTime cutoff, @Param('weekEpoch') LocalDate weekEpoch)
 
-    void deleteAllByUserIdAndProjectId(String projectId, String userId)
+    long deleteAllByUserIdAndProjectId(String userId, String projectId)
 
     void deleteAllByUserIdAndSkillRefIdIn(String userId, List<Integer> skillRefIds)
 

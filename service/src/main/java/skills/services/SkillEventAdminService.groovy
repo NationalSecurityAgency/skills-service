@@ -266,7 +266,10 @@ class SkillEventAdminService {
         boolean hadLocalEvents = performedSkillRepository.existsLocalEventByProjectIdAndUserId(projectId, userId)
         if (!hasProjectUserData(projectId, userId, hadLocalEvents)) {
             // Unapplied reports can leave local activity without awarding credit.
-            userEventService.removeAllEvents(projectId, userId)
+            long deletedActivityRows = userEventService.removeAllEvents(projectId, userId)
+            if (deletedActivityRows > 0) {
+                recordUserProgressDeletion(projectId, userId, false, [deletedActivityRows: deletedActivityRows])
+            }
             return RequestResult.success()
         }
         List<Integer> deletedQuizIds = deleteUserProgress(projectId, userId, attemptIds)
@@ -307,11 +310,15 @@ class SkillEventAdminService {
             archivedUsersRepo.delete(archivedUser)
         }
         if (!hasProjectUserData(canonicalProjectId, canonicalUserId, hadLocalEvents)) {
-            userEventService.removeAllEvents(canonicalProjectId, canonicalUserId)
+            long deletedActivityRows = userEventService.removeAllEvents(canonicalProjectId, canonicalUserId)
             // A pending request can predate all project progress and still authorize queued conversion credit.
-            skillApprovalRepo.deleteAllByProjectIdAndUserId(canonicalProjectId, canonicalUserId)
-            if (archivedUser) {
-                recordUserProgressDeletion(canonicalProjectId, canonicalUserId, true)
+            long deletedApprovals = skillApprovalRepo.deleteAllByProjectIdAndUserId(canonicalProjectId, canonicalUserId)
+            if (archivedUser || deletedActivityRows > 0 || deletedApprovals > 0) {
+                recordUserProgressDeletion(canonicalProjectId, canonicalUserId, true, [
+                        deletedActivityRows: deletedActivityRows,
+                        deletedApprovals: deletedApprovals,
+                        deletedArchivedMembership: archivedUser != null,
+                ])
             }
             return RequestResult.success()
         }
@@ -392,13 +399,14 @@ class SkillEventAdminService {
         }
     }
 
-    private void recordUserProgressDeletion(String projectId, String userId, boolean removedFromProject) {
+    private void recordUserProgressDeletion(String projectId, String userId, boolean removedFromProject, Map deletionDetails = [:]) {
         String userIdToDisplay = userAttrsRepo.findByUserIdIgnoreCase(userId)?.userIdForDisplay ?: userId
+        Map actionAttributes = removedFromProject ? [userId: userIdToDisplay, removedFromProject: true] :
+                [deletedAllForThisUser: true, userId: userIdToDisplay]
         userActionsHistoryService.saveUserAction(new UserActionInfo(
                 action: DashboardAction.Delete,
                 item: removedFromProject ? DashboardItem.ProjectUser : DashboardItem.SkillEvents,
-                actionAttributes: removedFromProject ? [userId: userIdToDisplay, removedFromProject: true] :
-                        [deletedAllForThisUser: true, userId: userIdToDisplay],
+                actionAttributes: actionAttributes + deletionDetails,
                 itemId: userIdToDisplay,
                 projectId: projectId,
         ))

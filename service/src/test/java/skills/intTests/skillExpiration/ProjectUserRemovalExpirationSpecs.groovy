@@ -20,8 +20,12 @@ import com.github.kagkarlsson.scheduler.task.helper.RecurringTask
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+import org.springframework.security.core.context.SecurityContext
+import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
+import skills.auth.UserInfo
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.QuizDefFactory
 import skills.intTests.utils.SkillsService
@@ -31,6 +35,8 @@ import skills.services.SkillEventAdminService
 import skills.services.UserEventService
 import skills.services.admin.UserAchievementExpirationService
 import skills.services.attributes.ExpirationAttrs
+import skills.services.userActions.DashboardAction
+import skills.services.userActions.DashboardItem
 import skills.services.attributes.SkillAttributeService
 import skills.services.events.SkillEventsTransactionalService
 import skills.services.settings.SettingsService
@@ -666,7 +672,17 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
                 assert jdbcTemplate.queryForObject('''select count(*) from pg_locks
                     where not granted and ? = any(pg_blocking_pids(pid))''', Integer, barrierPid) > 0
             }
-            assert skillEventAdminService.removeUserFromProject(projectId, removed.userName).success
+            // Call on this thread to retain the transaction's locks, with the same actor as the admin API.
+            SecurityContext previousContext = SecurityContextHolder.getContext()
+            SecurityContext adminContext = SecurityContextHolder.createEmptyContext()
+            adminContext.authentication = UsernamePasswordAuthenticationToken.authenticated(
+                    new UserInfo(username: skillsService.userName), null, [])
+            SecurityContextHolder.setContext(adminContext)
+            try {
+                assert skillEventAdminService.removeUserFromProject(projectId, removed.userName).success
+            } finally {
+                SecurityContextHolder.setContext(previousContext)
+            }
         }
         conversion.get(20, TimeUnit.SECONDS)
 
@@ -1667,6 +1683,40 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         'Delete All'  | false             | false
         'Remove User' | true              | true
         'Delete All'  | false             | true
+    }
+
+    def "Delete All audits activity-only deletion once"() {
+        Map project = createProject(1)
+        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(project, createSubject(1, 1), [skill])
+        String userId = getRandomUsers(1)[0]
+        createService(userId)
+        Integer skillRefId = skillDefRepo.findByProjectIdAndSkillId(project.projectId, skill.skillId).id
+        Date performedOn = new Date()
+        userEventService.recordEvent(project.projectId, skillRefId, userId, performedOn)
+        Long actionsBefore = skillsService.getUserActionsForProject(project.projectId).totalCount
+
+        expect:
+        skillsService.getPerformedSkills(userId, project.projectId).totalCount == 0
+        skillsService.getProjectUsers(project.projectId).count == 0
+        userEventService.getUserEventCountsForSkillId(project.projectId, skill.skillId, performedOn - 1)*.count.sum(0) == 1
+
+        when:
+        skillsService.deleteAllSkillEvents([projectId: project.projectId, userId: userId])
+
+        then:
+        userEventService.getUserEventCountsForSkillId(project.projectId, skill.skillId, performedOn - 1)*.count.sum(0) == 0
+        skillsService.getUserActionsForProject(project.projectId).totalCount == actionsBefore + 1
+        Map history = skillsService.getUserActionsForProject(project.projectId, 10, 1, 'created', false,
+                DashboardItem.SkillEvents, '', '', DashboardAction.Delete)
+        history.totalCount == 1
+        skillsService.getProjectUserActionAttributes(project.projectId, history.data.first().id).deletedActivityRows == 1
+
+        when:
+        skillsService.deleteAllSkillEvents([projectId: project.projectId, userId: userId])
+
+        then:
+        skillsService.getUserActionsForProject(project.projectId).totalCount == actionsBefore + 1
     }
 
     def "Delete All clears active progress and expired history and summary state"() {

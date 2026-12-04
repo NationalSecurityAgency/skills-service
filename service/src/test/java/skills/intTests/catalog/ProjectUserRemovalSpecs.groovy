@@ -349,7 +349,16 @@ class ProjectUserRemovalSpecs extends CatalogBackfillSpecBase {
         skillsService.getApprovals('TestProject1', 10, 1, 'requestedOn', false).count == expectedApprovalCount
         learner.getSkillsSummaryForCurrentUser('TestProject1').points == 0
         skillsService.getProjectUsers('TestProject1').count == 0
-        skillsService.getUserActionsForProject('TestProject1').totalCount == actionsBefore
+        skillsService.getUserActionsForProject('TestProject1').totalCount == actionsBefore + (removeFromProject ? 1 : 0)
+        if (removeFromProject) {
+            Map history = skillsService.getUserActionsForProject('TestProject1', 10, 1, 'created', false,
+                    DashboardItem.ProjectUser, '', '', DashboardAction.Delete)
+            assert history.totalCount == 1
+            Map attributes = skillsService.getProjectUserActionAttributes('TestProject1', history.data.first().id)
+            assert attributes.deletedApprovals == 1
+            assert attributes.deletedActivityRows == 0
+            assert attributes.deletedArchivedMembership == false
+        }
 
         where:
         operation     | removeFromProject | expectedApprovalCount

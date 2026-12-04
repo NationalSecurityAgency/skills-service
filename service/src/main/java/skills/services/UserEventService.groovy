@@ -306,8 +306,8 @@ class UserEventService {
         }
     }
 
-    void removeAllEvents(String projectId, String userId) {
-        userEventsRepo.deleteAllByUserIdAndProjectId(userId, projectId);
+    long removeAllEvents(String projectId, String userId) {
+        return userEventsRepo.deleteAllByUserIdAndProjectId(userId, projectId)
     }
 
     void removeAllEvents(String userId, List<Integer> skillRefIds) {
