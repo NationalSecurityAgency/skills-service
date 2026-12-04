@@ -570,22 +570,23 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         ExpirationAttrs.YEARLY  | 'finish'
     }
 
-    def "the expiration sweep retries a transient candidate lock timeout before marking the day complete"() {
+    def "the #expirationType expiration sweep retries a transient #failureType before marking the day complete"() {
         String projectId = 'TestProject1'
         Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
         skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [skill])
         String userId = getRandomUsers(1)[0]
         assert skillsService.addSkill(skill, userId, new Date() - 10).body.skillApplied
-        skillsService.saveSkillExpirationAttributes(projectId, skill.skillId, [expirationType: ExpirationAttrs.DAILY, every: 7])
+        skillAttributeService.saveAttrs(projectId, skill.skillId, SkillAttributesDef.SkillAttributesType.AchievementExpiration,
+                new ExpirationAttrs(expirationType: expirationType, every: 7, nextExpirationDate: new Date() - 1))
         jdbcTemplate.execute('create sequence expiration_retry_test_attempts')
-        jdbcTemplate.execute('''create function expiration_retry_test_failure() returns trigger language plpgsql as $$
+        jdbcTemplate.execute("""create function expiration_retry_test_failure() returns trigger language plpgsql as \$\$
             begin
                 if nextval('expiration_retry_test_attempts') = 1 then
-                    raise exception 'simulated expiration lock timeout' using errcode = '55P03';
+                    raise exception 'simulated expiration candidate failure' using errcode = '${sqlState}';
                 end if;
                 return new;
             end;
-            $$''')
+            \$\$""")
         jdbcTemplate.execute('''create trigger expiration_retry_test_failure before insert on expired_user_achievement
             for each row execute function expiration_retry_test_failure()''')
 
@@ -602,6 +603,12 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         jdbcTemplate.execute('drop trigger if exists expiration_retry_test_failure on expired_user_achievement')
         jdbcTemplate.execute('drop function if exists expiration_retry_test_failure()')
         jdbcTemplate.execute('drop sequence if exists expiration_retry_test_attempts')
+
+        where:
+        expirationType          | failureType    | sqlState
+        ExpirationAttrs.DAILY   | 'lock timeout' | '55P03'
+        ExpirationAttrs.MONTHLY | 'deadlock'     | '40P01'
+        ExpirationAttrs.YEARLY  | 'deadlock'     | '40P01'
     }
 
     @Unroll
@@ -848,11 +855,11 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         learners.collect { it.getSkillsSummaryForCurrentUser(projectId).points } == [0, 100, 100]
     }
 
-    def "#expirationType expiration resumes with its original cutoff after a learner fails"() {
+    def "#expirationType expiration continues past a persistently failing learner and retries with its original cutoff"() {
         String projectId = 'TestProject1'
         Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
         skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [skill])
-        List<String> users = getRandomUsers(2)
+        List<String> users = getRandomUsers(3)
         users.each { String userId -> assert skillsService.addSkill(skill, userId, new Date() - 10).body.skillApplied }
         Map<String, String> usernamesByStoredId = users.collectEntries { String username ->
             [(userAttrsRepo.findByUserIdIgnoreCase(username).userId): username]
@@ -860,10 +867,11 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         // Calendar expiration processes learners in stored user ID order.
         List<String> storedUserIds = usernamesByStoredId.keySet().sort()
         SkillsService firstLearner = createService(usernamesByStoredId[storedUserIds[0]])
-        SkillsService secondLearner = createService(usernamesByStoredId[storedUserIds[1]])
+        SkillsService failingLearner = createService(usernamesByStoredId[storedUserIds[1]])
+        SkillsService laterLearner = createService(usernamesByStoredId[storedUserIds[2]])
+        Date dueDate = new Date() - 1
         skillAttributeService.saveAttrs(projectId, skill.skillId, SkillAttributesDef.SkillAttributesType.AchievementExpiration,
-                new ExpirationAttrs(expirationType: expirationType, every: 1, nextExpirationDate: new Date() - 1))
-        SkillAttributesDef attributes = expirationService.getSkillAttributesForExpirationCheck().first()
+                new ExpirationAttrs(expirationType: expirationType, every: 1, nextExpirationDate: dueDate))
         jdbcTemplate.execute("""create function calendar_expiration_test_failure() returns trigger language plpgsql as \$\$
             begin
                 if new.user_id = '${storedUserIds[1]}' then
@@ -876,26 +884,37 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
             for each row execute function calendar_expiration_test_failure()''')
 
         when:
-        expirationService.checkAndExpireIfNecessary(attributes)
+        expirationExecutor.removeExpiredUserAchievements()
 
         then:
         Exception failure = thrown()
         failure.message.contains('injected calendar expiration failure')
         firstLearner.getSkillsSummaryForCurrentUser(projectId).points == 0
-        secondLearner.getSkillsSummaryForCurrentUser(projectId).points == 100
-        skillsService.getExpiredSkills(projectId, '', '').data*.userId == [storedUserIds[0]]
+        failingLearner.getSkillsSummaryForCurrentUser(projectId).points == 100
+        laterLearner.getSkillsSummaryForCurrentUser(projectId).points == 0
+        skillsService.getExpiredSkills(projectId, '', '').data*.userId.sort() == [storedUserIds[0], storedUserIds[2]]
+        ExpirationAttrs pendingCycle = skillAttributeService.convertAttrs(expirationService.getSkillAttributesForExpirationCheck().first(), ExpirationAttrs)
+        pendingCycle.nextExpirationDate == dueDate
+        pendingCycle.calendarCycleCutoff != null
+        !settingsService.getGlobalSetting(ExpireUserAchievementsTaskExecutor.SKILL_EXPIRATION_LAST_RUN_DATE,
+                ExpireUserAchievementsTaskExecutor.SCHEDULED_SETTING_GROUP)
 
         when:
         jdbcTemplate.execute('drop trigger calendar_expiration_test_failure on expired_user_achievement')
         // The report is backdated, but its credit was recorded after the persisted cutoff.
         assert skillsService.addSkill(skill, firstLearner.userName, new Date() - 10).body.skillApplied
-        expirationService.checkAndExpireIfNecessary(expirationService.getSkillAttributesForExpirationCheck().first())
+        expirationExecutor.removeExpiredUserAchievements()
 
         then:
         firstLearner.getSkillsSummaryForCurrentUser(projectId).points == 100
-        secondLearner.getSkillsSummaryForCurrentUser(projectId).points == 0
+        failingLearner.getSkillsSummaryForCurrentUser(projectId).points == 0
+        laterLearner.getSkillsSummaryForCurrentUser(projectId).points == 0
         skillsService.getExpiredSkills(projectId, '', '').data*.userId.sort() == storedUserIds
-        skillAttributeService.getExpirationAttrs(projectId, skill.skillId).nextExpirationDate.after(new Date())
+        ExpirationAttrs completedCycle = skillAttributeService.convertAttrs(expirationService.getSkillAttributesForExpirationCheck().first(), ExpirationAttrs)
+        completedCycle.nextExpirationDate.after(new Date())
+        completedCycle.calendarCycleCutoff == null
+        settingsService.getGlobalSetting(ExpireUserAchievementsTaskExecutor.SKILL_EXPIRATION_LAST_RUN_DATE,
+                ExpireUserAchievementsTaskExecutor.SCHEDULED_SETTING_GROUP)
 
         cleanup:
         jdbcTemplate.execute('drop trigger if exists calendar_expiration_test_failure on expired_user_achievement')

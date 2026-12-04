@@ -371,19 +371,35 @@ class UserAchievementExpirationService {
             return
         }
         boolean sendEmails = cycle.emailNotificationsEnabled && featureService.isEmailServiceFeatureEnabled()
-        List<Closure> blockedLearners = deferred == null ? null : []
+        List<Closure> failedLearners = []
         for (String userId : findCalendarExpirationLearners(skillRefId).sort()) {
-            if (!expireCalendarLearner(transaction, skillRefId, attributesId, userId, cycle, sendEmails, blockedLearners)) {
-                return
+            try {
+                if (!expireCalendarLearner(transaction, skillRefId, attributesId, userId, cycle, sendEmails)) {
+                    return
+                }
+            } catch (Exception ex) {
+                if (!isLockUnavailable(ex)) {
+                    log.warn("Calendar expiration failed for skill [${skillRefId}] and learner [${userId}]; will retry after the sweep", ex)
+                }
+                String failedUserId = userId
+                failedLearners.add { expireCalendarLearner(transaction, skillRefId, attributesId, failedUserId, cycle, sendEmails) }
             }
         }
-        if (blockedLearners) {
-            deferred.add {
-                retryDeferred(blockedLearners)
-                finishCalendarCycle(transaction, skillRefId, attributesId, cycle, null)
-            }
-        } else {
+        if (!failedLearners) {
             finishCalendarCycle(transaction, skillRefId, attributesId, cycle, deferred)
+            return
+        }
+
+        Closure retryAndFinish = {
+            // Failed transactions leave the learner's credit available for rediscovery.
+            // Keep the persisted cutoff and due date until every retry succeeds.
+            retryDeferred(failedLearners)
+            finishCalendarCycle(transaction, skillRefId, attributesId, cycle, null)
+        }
+        if (deferred == null) {
+            retryAndFinish.call()
+        } else {
+            deferred.add(retryAndFinish)
         }
     }
 
@@ -436,8 +452,8 @@ class UserAchievementExpirationService {
 
     @Profile
     private boolean expireCalendarLearner(TransactionTemplate transaction, Integer skillRefId, Integer attributesId,
-                                          String userId, ExpirationAttrs cycle, boolean sendEmails, List<Closure> deferred) {
-        return executeExpirationTransaction(transaction, 'expire calendar learner', skillRefId, userId, deferred) {
+                                          String userId, ExpirationAttrs cycle, boolean sendEmails) {
+        return executeExpirationTransaction(transaction, 'expire calendar learner', skillRefId, userId) {
             // Resolve the project only after any in-flight project ID change commits.
             lockingService.lockEventCompaction()
             SkillDefMin skill = skillDefRepo.findSkillDefMinById(skillRefId)

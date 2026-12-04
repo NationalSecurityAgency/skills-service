@@ -92,7 +92,7 @@ class ExpireUserAchievementsTaskExecutor implements VoidExecutionHandler<ExpireU
 
         int skippedSkills = userAchievementExpirationService.checkAndExpireSkills(userAchievementExpirationService.getSkillAttributesForExpirationCheck())
 
-        // A lock timeout leaves the day incomplete so the scheduler can retry it.
+        // Deferred failures propagate before this write so an incomplete run can be retried.
         GlobalSettingsRequest lastRunSettingRequest = new GlobalSettingsRequest()
         lastRunSettingRequest.value = today
         lastRunSettingRequest.setting = SKILL_EXPIRATION_LAST_RUN_DATE
