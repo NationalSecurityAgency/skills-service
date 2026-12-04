@@ -15,10 +15,16 @@
  */
 package skills.services
 
+import org.springframework.test.util.ReflectionTestUtils
 import skills.services.admin.UserAchievementExpirationService
+import skills.services.attributes.ExpirationAttrs
 import spock.lang.Specification
 
 import java.sql.SQLException
+import java.time.LocalDateTime
+
+import static skills.services.attributes.ExpirationAttrs.MONTHLY
+import static skills.services.attributes.ExpirationAttrs.YEARLY
 
 class UserAchievementExpirationServiceUnitSpecs extends Specification {
 
@@ -46,5 +52,22 @@ class UserAchievementExpirationServiceUnitSpecs extends Specification {
 
         expect:
         !UserAchievementExpirationService.isLockUnavailable(firstFailure)
+    }
+
+    def "calendar expiration finds the first future boundary when #scenario"() {
+        given:
+        UserAchievementExpirationService service = new UserAchievementExpirationService()
+        ExpirationAttrs attrs = new ExpirationAttrs(expirationType: type, every: every, monthlyDay: monthlyDay,
+                nextExpirationDate: LocalDateTime.parse(due).toDate())
+
+        expect:
+        ReflectionTestUtils.invokeMethod(service, 'getNextExpirationDate', attrs, LocalDateTime.parse(completedAt)) ==
+                LocalDateTime.parse(expected)
+
+        where:
+        scenario                         | type    | every | monthlyDay | due                | completedAt        | expected
+        'this month is still ahead'      | MONTHLY | 1     | '31'       | '2025-01-31T12:00' | '2025-03-31T11:59' | '2025-03-31T12:00'
+        'completion is on the boundary'  | MONTHLY | 1     | '31'       | '2025-01-31T12:00' | '2025-03-31T12:00' | '2025-04-30T12:00'
+        'many yearly intervals elapsed' | YEARLY  | 3     | null       | '1800-06-20T12:00' | '2026-06-21T12:00' | '2028-06-20T12:00'
     }
 }
