@@ -15,6 +15,7 @@
  */
 package skills.services.admin
 
+import callStack.profiler.Profile
 import groovy.json.JsonOutput
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
@@ -140,10 +141,12 @@ class UserAchievementExpirationService {
     }
 
     @Transactional(readOnly = true)
+    @Profile
     List<SkillAttributesDef> getSkillAttributesForExpirationCheck() {
         return skillAttributesDefRepo.findAllByType(AchievementExpiration)
     }
 
+    @Profile
     void checkAndExpireIfNecessary(SkillAttributesDef skillAttributesDef) {
         ExpirationCheck check = buildExpirationCheck(skillAttributesDef, LocalDateTime.now())
         if (check == null) {
@@ -156,6 +159,7 @@ class UserAchievementExpirationService {
         }
     }
 
+    @Profile
     void checkAndExpireSkills(List<SkillAttributesDef> settings) {
         LocalDateTime now = LocalDateTime.now()
         for (List<SkillAttributesDef> batch : settings.collate(DISCOVERY_BATCH_SIZE)) {
@@ -209,6 +213,7 @@ class UserAchievementExpirationService {
         return null
     }
 
+    @Profile
     private void scanDailyExpirations(List<ExpirationCheck> checks, boolean continueOnSkillError) {
         if (!checks) {
             return
@@ -226,8 +231,7 @@ class UserAchievementExpirationService {
                 [settings_id: check.settings.id, skill_ref_id: check.settings.skillRefId, expire_before: check.expireBefore.toLocalDateTime().toString(),
                  warn_before: sendWarnings ? check.warnBefore?.toLocalDateTime()?.toString() : null]
             })
-            List<DailyExpirationRow> page = expiredUserAchievementRepo.scanDailyExpirationPage(windows, EXPIRATION_WARNING_NOTIFICATION_SENT,
-                    afterAchievementId, afterSettingsId, lastAchievementId, pageSize)
+            List<DailyExpirationRow> page = readDailyExpirationPage(windows, afterAchievementId, afterSettingsId, lastAchievementId, pageSize)
             if (!page) {
                 return
             }
@@ -262,6 +266,14 @@ class UserAchievementExpirationService {
         }
     }
 
+    @Profile
+    private List<DailyExpirationRow> readDailyExpirationPage(String windows, Integer afterAchievementId, Integer afterSettingsId,
+                                                               Integer lastAchievementId, int pageSize) {
+        return expiredUserAchievementRepo.scanDailyExpirationPage(windows, EXPIRATION_WARNING_NOTIFICATION_SENT,
+                afterAchievementId, afterSettingsId, lastAchievementId, pageSize)
+    }
+
+    @Profile
     private boolean warnDailyAchievements(ExpirationCheck check, List<DailyExpirationRow> candidates) {
         TransactionTemplate transaction = newTransaction()
         for (DailyExpirationRow candidate : candidates) {
@@ -319,6 +331,7 @@ class UserAchievementExpirationService {
         return true
     }
 
+    @Profile
     private void expireCalendarCycle(SkillAttributesDef skillAttributesDef, ExpirationAttrs expectedAttrs) {
         Integer attributesId = skillAttributesDef.id
         Integer skillRefId = skillAttributesDef.skillRefId
@@ -437,6 +450,7 @@ class UserAchievementExpirationService {
         return false
     }
 
+    @Profile
     private boolean expireDailyAchievements(ExpirationCheck check, List<DailyExpirationRow> candidates) {
         Integer skillRefId = check.settings.skillRefId
         TransactionTemplate learnerTransaction = newTransaction()
