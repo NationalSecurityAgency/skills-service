@@ -612,21 +612,28 @@ class UserAchievementExpirationService {
         LocalDateTime dueDate = expirationAttrs.nextExpirationDate.toLocalDateTime()
         boolean monthly = expirationAttrs.expirationType == ExpirationAttrs.MONTHLY
         long intervalMonths = monthly ? expirationAttrs.every : expirationAttrs.every * 12L
-        boolean monthEnd = monthly && expirationAttrs.monthlyDay == ExpirationAttrs.LAST_DAY_OF_MONTH
+        String monthlyDay = monthly ? expirationAttrs.monthlyDay : null
 
         YearMonth dueMonth = YearMonth.from(dueDate)
         long elapsedMonths = dueMonth.until(YearMonth.from(completedAt), ChronoUnit.MONTHS)
         long intervals = Math.max(1L, Math.floorDiv(elapsedMonths, intervalMonths))
         long monthsToAdvance = intervals * intervalMonths
-        LocalDateTime candidate = calendarBoundary(dueDate, monthsToAdvance, monthEnd)
-        // Reuse the stored deadline so a short candidate month cannot shift the following boundary.
+        LocalDateTime candidate = calendarBoundary(dueDate, monthsToAdvance, monthlyDay)
+        // Keep the original interval anchor when checking the following boundary.
         return candidate.isAfter(completedAt) ? candidate :
-                calendarBoundary(dueDate, monthsToAdvance + intervalMonths, monthEnd)
+                calendarBoundary(dueDate, monthsToAdvance + intervalMonths, monthlyDay)
     }
 
-    private static LocalDateTime calendarBoundary(LocalDateTime dueDate, long monthsToAdvance, boolean monthEnd) {
+    private static LocalDateTime calendarBoundary(LocalDateTime dueDate, long monthsToAdvance, String monthlyDay) {
         LocalDateTime boundary = dueDate.plusMonths(monthsToAdvance)
-        return monthEnd ? boundary.with(lastDayOfMonth()) : boundary
+        if (monthlyDay == ExpirationAttrs.LAST_DAY_OF_MONTH) {
+            return boundary.with(lastDayOfMonth())
+        }
+        Integer configuredDay = monthlyDay?.isInteger() ? monthlyDay.toInteger() : null
+        if (configuredDay != null && configuredDay >= 1 && configuredDay <= 31) {
+            return boundary.withDayOfMonth(Math.min(configuredDay, boundary.toLocalDate().lengthOfMonth()))
+        }
+        return boundary
     }
 
     private int calculateNotificationDays(int daysBeforeExpiring) {
