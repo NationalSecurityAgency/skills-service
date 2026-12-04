@@ -16,7 +16,7 @@
 
 describe('Next learning path items on skill details', () => {
   beforeEach(() => {
-    Cypress.env('disabledUILoginProp', true)
+    Cypress.expose('disabledUILoginProp', true)
     cy.createProject(1)
     cy.createSubject(1, 1)
     cy.createSkill(1, 1, 1)
