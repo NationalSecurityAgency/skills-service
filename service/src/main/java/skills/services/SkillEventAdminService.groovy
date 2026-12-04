@@ -234,16 +234,12 @@ class SkillEventAdminService {
         }
         // Subject validation puts the subject ID in the exception's skillId field.
         if (failure.errorCode in [ErrorCode.InsufficientProjectPoints, ErrorCode.InsufficientSubjectPoints]) {
-            return resolveBulkReportProjectId(projectId, skillId).equalsIgnoreCase(failure.projectId)
+            SkillDefMin requestedSkill = skillEventsSupportRepo.findByProjectIdAndSkillIdAndType(projectId, skillId, SkillDef.ContainerType.Skill)
+            SkillDefMin reportingSkill = skillEventsTransactionalService.resolveReportingSkill(requestedSkill)
+            return (reportingSkill?.projectId ?: projectId).equalsIgnoreCase(failure.projectId)
         }
         return projectId.equalsIgnoreCase(failure.projectId) && skillId.equalsIgnoreCase(failure.skillId) &&
                 failure.errorCode in [ErrorCode.SkillNotFound, ErrorCode.ReadOnlySkill]
-    }
-
-    private String resolveBulkReportProjectId(String projectId, String skillId) {
-        SkillDefMin requestedSkill = skillEventsSupportRepo.findByProjectIdAndSkillIdAndType(projectId, skillId, SkillDef.ContainerType.Skill)
-        // Direct reports to self-reportable imports validate points on the source skill.
-        return requestedSkill?.selfReportingType && requestedSkill.copiedFromProjectId ? requestedSkill.copiedFromProjectId : projectId
     }
 
     @Profile
