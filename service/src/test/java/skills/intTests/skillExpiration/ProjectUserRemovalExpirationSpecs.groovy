@@ -507,6 +507,69 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         expirationType << [ExpirationAttrs.DAILY, ExpirationAttrs.MONTHLY]
     }
 
+    def "#expirationType expiration processes later projects when calendar #phase is blocked"() {
+        String projectId = 'TestProject1'
+        String otherProjectId = 'TestProject2'
+        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        Map otherSkill = createSkill(2, 1, 1, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [skill])
+        skillsService.createProjectAndSubjectAndSkills(createProject(2), createSubject(2, 1), [otherSkill])
+        String userId = getRandomUsers(1)[0]
+        assert skillsService.addSkill(skill, userId, new Date() - 10).body.skillApplied
+        assert skillsService.addSkill(otherSkill, userId, new Date() - 10).body.skillApplied
+        skillAttributeService.saveAttrs(projectId, skill.skillId, SkillAttributesDef.SkillAttributesType.AchievementExpiration,
+                new ExpirationAttrs(expirationType: expirationType, every: 1, nextExpirationDate: new Date() - 1))
+        skillsService.saveSkillExpirationAttributes(otherProjectId, otherSkill.skillId, [expirationType: ExpirationAttrs.DAILY, every: 7])
+        List<SkillAttributesDef> settings = expirationService.getSkillAttributesForExpirationCheck().sort { it.id }
+        Integer calendarSettingsId = settings.first().id
+        // Reject the chosen phase when it writes its settings, after acquiring its locks.
+        String cutoffCondition = phase == 'start' ? 'is null' : 'is not null'
+        jdbcTemplate.execute("""create function calendar_expiration_test_failure() returns trigger language plpgsql as \$\$
+            begin
+                if old.id = ${calendarSettingsId} and (old.attributes::jsonb ->> 'calendarCycleCutoff') ${cutoffCondition} then
+                    raise exception 'simulated calendar expiration lock timeout' using errcode = '55P03';
+                end if;
+                return new;
+            end;
+            \$\$""")
+        jdbcTemplate.execute('''create trigger calendar_expiration_test_failure before update on skill_attributes_definition
+            for each row execute function calendar_expiration_test_failure()''')
+
+        when:
+        expirationService.checkAndExpireSkills(settings)
+
+        then:
+        Exception failure = thrown()
+        UserAchievementExpirationService.isLockUnavailable(failure)
+        skillsService.getExpiredSkills(otherProjectId, '', '').data*.userId == [userId]
+        skillsService.getExpiredSkills(projectId, '', '').data*.userId == (phase == 'start' ? [] : [userId])
+
+        when:
+        jdbcTemplate.execute('drop trigger calendar_expiration_test_failure on skill_attributes_definition')
+        expirationExecutor.removeExpiredUserAchievements()
+
+        then:
+        skillsService.getExpiredSkills(projectId, '', '').data*.userId == [userId]
+        skillsService.getPerformedSkills(userId, projectId).totalCount == 0
+        SkillAttributesDef updated = expirationService.getSkillAttributesForExpirationCheck().find { it.id == calendarSettingsId }
+        ExpirationAttrs updatedAttrs = skillAttributeService.convertAttrs(updated, ExpirationAttrs)
+        updatedAttrs.calendarCycleCutoff == null
+        updatedAttrs.nextExpirationDate.after(new Date())
+        settingsService.getGlobalSetting(ExpireUserAchievementsTaskExecutor.SKILL_EXPIRATION_LAST_RUN_DATE,
+                ExpireUserAchievementsTaskExecutor.SCHEDULED_SETTING_GROUP)
+
+        cleanup:
+        jdbcTemplate.execute('drop trigger if exists calendar_expiration_test_failure on skill_attributes_definition')
+        jdbcTemplate.execute('drop function if exists calendar_expiration_test_failure()')
+
+        where:
+        expirationType         | phase
+        ExpirationAttrs.MONTHLY | 'start'
+        ExpirationAttrs.MONTHLY | 'finish'
+        ExpirationAttrs.YEARLY  | 'start'
+        ExpirationAttrs.YEARLY  | 'finish'
+    }
+
     def "the expiration sweep retries a transient candidate lock timeout before marking the day complete"() {
         String projectId = 'TestProject1'
         Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)

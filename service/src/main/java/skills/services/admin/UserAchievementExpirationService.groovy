@@ -351,7 +351,39 @@ class UserAchievementExpirationService {
         Integer attributesId = skillAttributesDef.id
         Integer skillRefId = skillAttributesDef.skillRefId
         TransactionTemplate transaction = newTransaction()
-        ExpirationAttrs cycle = executeExpirationTransaction(transaction, 'start calendar expiration cycle', skillRefId, null) {
+        ExpirationAttrs cycle
+        try {
+            cycle = startCalendarCycle(transaction, skillRefId, attributesId, expectedAttrs)
+        } catch (Exception ex) {
+            if (deferred == null || !isLockUnavailable(ex)) {
+                throw ex
+            }
+            // Starting the cycle did not commit, so retry the entire cycle after the sweep.
+            deferred.add { expireCalendarCycle(skillAttributesDef, expectedAttrs) }
+            return
+        }
+        if (cycle == null) {
+            return
+        }
+        boolean sendEmails = cycle.emailNotificationsEnabled && featureService.isEmailServiceFeatureEnabled()
+        List<Closure> blockedLearners = deferred == null ? null : []
+        for (String userId : findCalendarExpirationLearners(skillRefId).sort()) {
+            if (!expireCalendarLearner(transaction, skillRefId, attributesId, userId, cycle, sendEmails, blockedLearners)) {
+                return
+            }
+        }
+        if (blockedLearners) {
+            deferred.add {
+                retryDeferred(blockedLearners)
+                finishCalendarCycle(transaction, skillRefId, attributesId, cycle, null)
+            }
+        } else {
+            finishCalendarCycle(transaction, skillRefId, attributesId, cycle, deferred)
+        }
+    }
+
+    private ExpirationAttrs startCalendarCycle(TransactionTemplate transaction, Integer skillRefId, Integer attributesId, ExpirationAttrs expectedAttrs) {
+        return executeExpirationTransaction(transaction, 'start calendar expiration cycle', skillRefId, null) {
             lockingService.lockForSkillExpirationOrDeletion(skillRefId)
             SkillAttributesDef current = skillAttributesDefRepo.findAndLockById(attributesId)
             if (current == null) {
@@ -369,33 +401,15 @@ class UserAchievementExpirationService {
             }
             return attrs
         }
-        if (cycle == null) {
-            return
-        }
-        boolean sendEmails = cycle.emailNotificationsEnabled && featureService.isEmailServiceFeatureEnabled()
-        List<Closure> blockedLearners = deferred == null ? null : []
-        for (String userId : findCalendarExpirationLearners(skillRefId).sort()) {
-            if (!expireCalendarLearner(transaction, skillRefId, attributesId, userId, cycle, sendEmails, blockedLearners)) {
-                return
-            }
-        }
-        Closure finishCycle = { finishCalendarCycle(transaction, skillRefId, attributesId, cycle) }
-        if (blockedLearners) {
-            deferred.add {
-                retryDeferred(blockedLearners)
-                finishCycle.call()
-            }
-        } else {
-            finishCycle.call()
-        }
     }
 
-    private void finishCalendarCycle(TransactionTemplate transaction, Integer skillRefId, Integer attributesId, ExpirationAttrs cycle) {
-        executeExpirationTransaction(transaction, 'finish calendar expiration cycle', skillRefId, null) {
+    private void finishCalendarCycle(TransactionTemplate transaction, Integer skillRefId, Integer attributesId, ExpirationAttrs cycle,
+                                     List<Closure> deferred) {
+        executeExpirationTransaction(transaction, 'finish calendar expiration cycle', skillRefId, null, deferred) {
             lockingService.lockForSkillExpirationOrDeletion(skillRefId)
             SkillAttributesDef current = skillAttributesDefRepo.findAndLockById(attributesId)
             if (current == null) {
-                return
+                return false
             }
             ExpirationAttrs attrs = skillAttributeService.convertAttrs(current, ExpirationAttrs)
             if (attrs == cycle) {
@@ -404,6 +418,7 @@ class UserAchievementExpirationService {
                 current.attributes = skillAttributeService.mapper.writeValueAsString(attrs)
                 log.info("Expired achievements for skill: ${skillRefId}, next expiration date: ${attrs.nextExpirationDate}")
             }
+            return true
         }
     }
 
@@ -533,8 +548,22 @@ class UserAchievementExpirationService {
     }
 
     static boolean isLockUnavailable(Throwable failure) {
-        for (Throwable cause = failure; cause != null; cause = cause.cause) {
-            if (cause instanceof SQLException && ((SQLException) cause).SQLState == LOCK_NOT_AVAILABLE_SQL_STATE) {
+        Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>())
+        return containsLockTimeout(failure, visited)
+    }
+
+    private static boolean containsLockTimeout(Throwable failure, Set<Throwable> visited) {
+        if (failure == null || !visited.add(failure)) {
+            return false
+        }
+        if (failure instanceof SQLException && ((SQLException) failure).SQLState == LOCK_NOT_AVAILABLE_SQL_STATE) {
+            return true
+        }
+        if (containsLockTimeout(failure.cause, visited)) {
+            return true
+        }
+        for (Throwable suppressed : failure.suppressed) {
+            if (containsLockTimeout(suppressed, visited)) {
                 return true
             }
         }
