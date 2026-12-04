@@ -31,6 +31,7 @@ import skills.services.userActions.UserActionInfo
 import skills.services.userActions.UserActionsHistoryService
 import skills.storage.repos.UserAttrsRepo
 import skills.utils.InputSanitizer
+import skills.utils.RetryUtil
 
 @Service
 @Slf4j
@@ -70,8 +71,12 @@ class BatchReportService {
                     if (!userIdToProcess || !userIdToProcessTmp?.equalsIgnoreCase(userIdToProcess)) {
                         throw new SkillException("Provided user id [${userIdToProcessTmp}] is not in a supported format")
                     }
-                    result = skillEventProcessor.processSkillForUserInItsOwnTransaction(projectId, skillId, userIdToProcess, incomingDate,
-                            batchSkillEventRequest.getUserSuggestOption(), userInfoCache, userIdForDisplayCache)
+                    SkillDate skillDate = SkillDate.fromIncomingDate(incomingDate)
+                    // Retry only this award, after its REQUIRES_NEW transaction has rolled back.
+                    result = RetryUtil.retryPostgresDeadlockOnce("manual batch skill report for project [${projectId}], skill [${skillId}]") {
+                        skillEventProcessor.processSkillForUserInItsOwnTransaction(projectId, skillId, userIdToProcess, skillDate,
+                                batchSkillEventRequest.getUserSuggestOption(), userInfoCache, userIdForDisplayCache)
+                    }
                 } catch(SkillException ske) {
                     log.error("Error applying skill [{}], user [{}], error [{}]", skillId, userIdToProcess, ske.getMessage())
 

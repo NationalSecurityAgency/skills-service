@@ -199,6 +199,12 @@ class SkillEventsTransactionalService {
     @Profile
     @Transactional
     SkillEventResult reportSkillInternal(String projectId, String skillId, String userId, Date incomingSkillDateParam, SkillApprovalParams approvalParams = new SkillApprovalParams()) {
+        return reportSkillWithDate(projectId, skillId, userId, SkillDate.fromIncomingDate(incomingSkillDateParam), approvalParams)
+    }
+
+    @Profile
+    @Transactional
+    SkillEventResult reportSkillWithDate(String projectId, String skillId, String userId, SkillDate skillDate, SkillApprovalParams approvalParams) {
         assert projectId
         assert skillId
 
@@ -209,8 +215,6 @@ class SkillEventsTransactionalService {
                 throw e;
             }
         }
-
-        SkillDate skillDate = new SkillDate(date: incomingSkillDateParam ?: new Date(), isProvided: incomingSkillDateParam != null)
 
         SkillDefMin skillDefinition = getSkillDef(userId, projectId, skillId)
         // Imported reports write against the source, but missing-skill errors identify the request.
