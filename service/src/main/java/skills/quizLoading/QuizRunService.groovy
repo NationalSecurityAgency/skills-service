@@ -922,10 +922,10 @@ class QuizRunService {
     }
 
     QuizGradedResult completeQuizAttempt(String userId, String quizId, Integer quizAttemptId) {
-        // Check the deadline at the same instant on retry, even if rollback crosses it.
-        Closure<LocalDateTime> deadlineCheckTime = { LocalDateTime.now(ZoneOffset.UTC) }.memoize()
+        // Reuse the submission instant for the deadline check and completion, even on retry.
+        Closure<LocalDateTime> submissionTime = { LocalDateTime.now(ZoneOffset.UTC) }.memoize()
         return withQuizDeadlockRetry('completion', quizAttemptId) {
-            completeQuizAttemptInTransaction(userId, quizId, quizAttemptId, deadlineCheckTime)
+            completeQuizAttemptInTransaction(userId, quizId, quizAttemptId, submissionTime)
         }
     }
 
@@ -936,9 +936,9 @@ class QuizRunService {
         }
     }
 
-    private QuizGradedResult completeQuizAttemptInTransaction(String userId, String quizId, Integer quizAttemptId, Closure<LocalDateTime> deadlineCheckTime) {
+    private QuizGradedResult completeQuizAttemptInTransaction(String userId, String quizId, Integer quizAttemptId, Closure<LocalDateTime> submissionTime) {
         lockingService.lockUserQuizAttempt(quizAttemptId)
-        LocalDateTime submittedAt = deadlineCheckTime.call()
+        LocalDateTime submittedAt = submissionTime.call()
         lockingService.lockForLearnerProgress(userId)
         QuizDef quizDef = getQuizDef(quizId)
         boolean isSurvey = quizDef.type == QuizDefParent.QuizType.Survey
@@ -1082,7 +1082,7 @@ class QuizRunService {
         } else {
             userQuizAttempt.status = quizPassed ? UserQuizAttempt.QuizAttemptStatus.PASSED : UserQuizAttempt.QuizAttemptStatus.FAILED
         }
-        userQuizAttempt.completed = new Date()
+        userQuizAttempt.completed = Date.from(submittedAt.toInstant(ZoneOffset.UTC))
         userQuizAttempt.numQuestionsToPass = minNumQuestionsToPass
         quizAttemptRepo.save(userQuizAttempt)
 
