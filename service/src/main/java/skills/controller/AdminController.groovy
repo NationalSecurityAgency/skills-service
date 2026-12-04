@@ -62,8 +62,7 @@ import skills.services.settings.Settings
 import skills.services.settings.SettingsService
 import skills.services.settings.listeners.ValidationRes
 import skills.services.slides.AdminSlidesService
-import skills.services.userActions.DashboardAction
-import skills.services.userActions.DashboardItem
+import skills.services.userActions.DashboardActionFilters
 import skills.services.userActions.UserActionsHistoryService
 import skills.services.video.AdminVideoService
 import skills.storage.model.SkillDef
@@ -2019,11 +2018,11 @@ class AdminController {
                 projectId,
                 null,
                 null,
-                itemFilter? DashboardItem.valueOf(itemFilter) : null,
+                DashboardActionFilters.parseItemFilter(itemFilter, projectId),
                 userFilter ? URLDecoder.decode(userFilter, StandardCharsets.UTF_8) : null,
                 null,
                 itemIdFilter ? URLDecoder.decode(itemIdFilter, StandardCharsets.UTF_8) : null,
-                actionFilter ? DashboardAction.valueOf(actionFilter) : null)
+                DashboardActionFilters.parseActionFilter(actionFilter, projectId))
     }
 
     @RequestMapping(value = "/projects/{projectId}/dashboardActions/filterOptions", method = RequestMethod.GET, produces = MediaType.APPLICATION_JSON_VALUE)
