@@ -53,6 +53,7 @@ class SkillEventsService {
         boolean isFromPassingQuiz = false
         String approvalRequestedMsg
         boolean forAnotherUser = false
+        boolean bulkReportForAnotherUser = false
         boolean doNotRequireApproval = false
 
         SkillApprovalParams(){}
