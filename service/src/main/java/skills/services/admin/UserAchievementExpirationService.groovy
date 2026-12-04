@@ -630,7 +630,9 @@ class UserAchievementExpirationService {
             return boundary.with(lastDayOfMonth())
         }
         Integer configuredDay = monthlyDay?.isInteger() ? monthlyDay.toInteger() : null
-        if (configuredDay != null && configuredDay >= 1 && configuredDay <= 31) {
+        // A browser-local deadline can fall on a different day on the server. Preserve that stored day.
+        if (configuredDay != null && configuredDay >= 1 && configuredDay <= 31 &&
+                dueDate.dayOfMonth == Math.min(configuredDay, dueDate.toLocalDate().lengthOfMonth())) {
             return boundary.withDayOfMonth(Math.min(configuredDay, boundary.toLocalDate().lengthOfMonth()))
         }
         return boundary
