@@ -226,28 +226,24 @@ class SkillEventsTransactionalService {
             e.doNotRetry = true
             throw e;
         }
-        if (skillDefinition.selfReportingType && skillDefinition.copiedFromProjectId) {
+        if (skillDefinition.selfReportingType && skillDefinition.copiedFrom != null) {
             if (approvalParams?.doNotRequireApproval) {
                 throw new SkillException("doNotRequireApproval property is not allowed for imported skills", projectId, skillId, ErrorCode.AccessDenied);
             }
-            skillDefinition = getCopiedFromSkillDef(skillDefinition, userId)
+            skillDefinition = resolveReportingSkill(requestedSkill)
+            if (!skillDefinition) {
+                throw skillNotFound(userId, projectId, skillId, "Failed to report skill event because copied from skill definition does not exist.")
+            }
             projectId = skillDefinition.projectId
-            // override it as reused skill's id will not match
             skillId = skillDefinition.skillId
         }
 
         boolean requiresApproval = !approvalParams.disableChecks && !approvalParams.doNotRequireApproval &&
                 skillDefinition.getSelfReportingType() == SkillDef.SelfReportingType.Approval
-        SkillDefMin approvalSkill = null
-        if (requiresApproval) {
-            // A reused import still points to the native skill through the imported copy.
-            approvalSkill = skillDefinition.copiedFrom ? getCopiedFromSkillDef(skillDefinition, userId) : skillDefinition
-        }
-        String destinationProjectId = approvalSkill?.projectId ?: projectId
         if ((approvalParams.forAnotherUser || approvalParams.bulkReportForAnotherUser) &&
-                !requestedSkill.projectId.equalsIgnoreCase(destinationProjectId)) {
+                !requestedSkill.projectId.equalsIgnoreCase(projectId)) {
             UserInfo caller = userInfoService.currentUser
-            if (caller == null || caller.isProxied() || !userAuthService.isUserProjectAdmin(caller, destinationProjectId, false)) {
+            if (caller == null || caller.isProxied() || !userAuthService.isUserProjectAdmin(caller, projectId, false)) {
                 throw new AccessDeniedException('Only admins of the native skill project can report an imported skill for another user')
             }
         }
@@ -275,7 +271,7 @@ class SkillEventsTransactionalService {
          */
         if (requiresApproval) {
             // Match the edit's definition-before-learner lock order.
-            if (skillDefRepo.readAndLockSelfReportingType(approvalSkill.id) != SkillDef.SelfReportingType.Approval.name()) {
+            if (skillDefRepo.readAndLockSelfReportingType(skillDefinition.id) != SkillDef.SelfReportingType.Approval.name()) {
                 throw new SkillException('The skill self-reporting type changed. Please report the skill again.',
                         projectId, skillId, ErrorCode.BadParam)
             }
@@ -294,7 +290,7 @@ class SkillEventsTransactionalService {
         }
 
         if (requiresApproval) {
-            checkRes = selfReportingService.requestApproval(userId, approvalSkill, skillDate.date, approvalParams.approvalRequestedMsg)
+            checkRes = selfReportingService.requestApproval(userId, skillDefinition, skillDate.date, approvalParams.approvalRequestedMsg)
             res.skillApplied = checkRes.skillApplied
             res.explanation = checkRes.explanation
             return res
@@ -460,9 +456,10 @@ class SkillEventsTransactionalService {
         return skillDefinition
     }
 
-    private SkillException skillNotFound(String userId, String projectId, String skillId) {
+    private SkillException skillNotFound(String userId, String projectId, String skillId,
+                                         String message = "Failed to report skill event because skill definition does not exist.") {
         return new SkillExceptionBuilder()
-                .msg("Failed to report skill event because skill definition does not exist.")
+                .msg(message)
                 .logLevel(SkillException.SkillExceptionLogLevel.WARN)
                 .printStackTrace(false)
                 .doNotRetry(true)
@@ -471,18 +468,14 @@ class SkillEventsTransactionalService {
     }
 
     @Profile
-    private SkillDefMin getCopiedFromSkillDef(SkillDefMin skillDef, String userId) {
-        SkillDefMin res = skillEventsSupportRepo.findBySkillRefId(skillDef.copiedFrom)
-        if (!res) {
-            throw new SkillExceptionBuilder()
-                    .msg("Failed to report skill event because copied from skill definition does not exist.")
-                    .logLevel(SkillException.SkillExceptionLogLevel.WARN)
-                    .printStackTrace(false)
-                    .doNotRetry(true)
-                    .errorCode(ErrorCode.SkillNotFound)
-                    .projectId(skillDef.projectId).skillId(skillDef.skillId).userId(userId).build()
+    SkillDefMin resolveReportingSkill(SkillDefMin skill) {
+        if (skill?.selfReportingType) {
+            // A reuse within the importing project points to the catalog copy first.
+            while (skill?.copiedFrom != null) {
+                skill = skillEventsSupportRepo.findBySkillRefId(skill.copiedFrom)
+            }
         }
-        return res
+        return skill
     }
 
     private boolean hasReachedMaxPoints(long numSkills, SkillDefMin skillDefinition) {
