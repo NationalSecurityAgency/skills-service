@@ -359,40 +359,8 @@ class UserAchievementExpirationService {
             return
         }
         boolean sendEmails = cycle.emailNotificationsEnabled && featureService.isEmailServiceFeatureEnabled()
-        for (String userId : expiredUserAchievementRepo.findUsersWithAchievementsOrEvents(skillRefId).sort()) {
-            boolean stillCurrent = transaction.execute {
-                setExpirationLockTimeout()
-                // Resolve the project only after any in-flight project ID change commits.
-                lockingService.lockEventCompaction()
-                SkillDefMin skill = skillDefRepo.findSkillDefMinById(skillRefId)
-                if (skill == null) {
-                    return false
-                }
-                lockingService.lockForLearnerProgress(userId)
-                lockingService.lockForSkillReporting(userId, skill.projectId)
-                lockingService.lockForSkillExpirationOrDeletion(skillRefId)
-                SkillAttributesDef current = skillAttributesDefRepo.findAndLockById(attributesId)
-                if (current == null || skillAttributeService.convertAttrs(current, ExpirationAttrs) != cycle) {
-                    return false
-                }
-                // Calendar expiration is all-or-nothing per learner. Keep all credit if a
-                // new event, achievement, or quiz pass was recorded since the cycle began.
-                // Use recorded timestamps so backdated reports still count as new credit.
-                if (!expiredUserAchievementRepo.hasCalendarCreditSince(skillRefId, userId, cycle.calendarCycleCutoff)) {
-                    expiredUserAchievementRepo.expireAchievementsForSkillAndUser(skillRefId, userId)
-                    boolean removedEvents = skillEventAdminService.deleteAllSkillEventsForSkillAndUser(skillRefId, userId)
-                    // Preserve notifications for partial credit. Queue them with deletion so a
-                    // retry finds no events left to remove and cannot queue a duplicate.
-                    if (removedEvents && sendEmails) {
-                        SkillDefRepo.SkillProjectAndSubjectIdsAndNames notificationSkill = skillDefRepo.getSkillProjectAndSubjectIdsAndNamesBySkillRefId(skillRefId)
-                        if (notificationSkill != null && isUserStillPermitted(notificationSkill.projectId, userId)) {
-                            notifyCalendarExpiration(notificationSkill, userId, cycle)
-                        }
-                    }
-                }
-                return true
-            }
-            if (!stillCurrent) {
+        for (String userId : findCalendarExpirationLearners(skillRefId).sort()) {
+            if (!expireCalendarLearner(transaction, skillRefId, attributesId, userId, cycle, sendEmails)) {
                 return
             }
         }
@@ -410,6 +378,48 @@ class UserAchievementExpirationService {
                 current.attributes = skillAttributeService.mapper.writeValueAsString(attrs)
                 log.info("Expired achievements for skill: ${skillRefId}, next expiration date: ${attrs.nextExpirationDate}")
             }
+        }
+    }
+
+    @Profile
+    private List<String> findCalendarExpirationLearners(Integer skillRefId) {
+        return expiredUserAchievementRepo.findUsersWithAchievementsOrEvents(skillRefId)
+    }
+
+    @Profile
+    private boolean expireCalendarLearner(TransactionTemplate transaction, Integer skillRefId, Integer attributesId,
+                                          String userId, ExpirationAttrs cycle, boolean sendEmails) {
+        return transaction.execute {
+            setExpirationLockTimeout()
+            // Resolve the project only after any in-flight project ID change commits.
+            lockingService.lockEventCompaction()
+            SkillDefMin skill = skillDefRepo.findSkillDefMinById(skillRefId)
+            if (skill == null) {
+                return false
+            }
+            lockingService.lockForLearnerProgress(userId)
+            lockingService.lockForSkillReporting(userId, skill.projectId)
+            lockingService.lockForSkillExpirationOrDeletion(skillRefId)
+            SkillAttributesDef current = skillAttributesDefRepo.findAndLockById(attributesId)
+            if (current == null || skillAttributeService.convertAttrs(current, ExpirationAttrs) != cycle) {
+                return false
+            }
+            // Calendar expiration is all-or-nothing per learner. Keep all credit if a
+            // new event, achievement, or quiz pass was recorded since the cycle began.
+            // Use recorded timestamps so backdated reports still count as new credit.
+            if (!expiredUserAchievementRepo.hasCalendarCreditSince(skillRefId, userId, cycle.calendarCycleCutoff)) {
+                expiredUserAchievementRepo.expireAchievementsForSkillAndUser(skillRefId, userId)
+                boolean removedEvents = skillEventAdminService.deleteAllSkillEventsForSkillAndUser(skillRefId, userId)
+                // Preserve notifications for partial credit. Queue them with deletion so a
+                // retry finds no events left to remove and cannot queue a duplicate.
+                if (removedEvents && sendEmails) {
+                    SkillDefRepo.SkillProjectAndSubjectIdsAndNames notificationSkill = skillDefRepo.getSkillProjectAndSubjectIdsAndNamesBySkillRefId(skillRefId)
+                    if (notificationSkill != null && isUserStillPermitted(notificationSkill.projectId, userId)) {
+                        notifyCalendarExpiration(notificationSkill, userId, cycle)
+                    }
+                }
+            }
+            return true
         }
     }
 
