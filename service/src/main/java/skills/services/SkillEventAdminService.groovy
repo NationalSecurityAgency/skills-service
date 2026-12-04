@@ -25,6 +25,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Lazy
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
+import skills.auth.AuthMode
 import skills.auth.UserInfoService
 import skills.controller.exceptions.ErrorCode
 import skills.controller.exceptions.SkillException
@@ -41,6 +42,7 @@ import skills.storage.accessors.ProjDefAccessor
 import skills.storage.model.*
 import skills.storage.repos.*
 import skills.storage.repos.SkillDefRepo.ProjectIdAndSkill
+import skills.storage.repos.UserAttrsRepo.UserIdForDn
 import skills.tasks.TaskSchedulerService
 import skills.utils.MatomoReporter
 import skills.utils.MetricsLogger
@@ -125,6 +127,9 @@ class SkillEventAdminService {
     @Autowired AchievedGlobalBadgeHandler achievedGlobalBadgeHandler
     @Autowired @Lazy ImportedSkillsAchievementsHandler importedSkillsAchievementsHandler
 
+    @Value('${skills.authorization.authMode:#{T(skills.auth.AuthMode).DEFAULT_AUTH_MODE}}')
+    AuthMode authMode
+
     @Value('#{"${skills.bulkUserLookup.minNumOfThreads:1}"}')
     Integer minNumOfThreads
 
@@ -182,8 +187,19 @@ class SkillEventAdminService {
     @Profile
     BulkUserLookupResult bulkLookupUserNames(List<String> userIds, String projectId, String skillId) {
         BulkUserLookupResult res = new BulkUserLookupResult()
+        Map<String, List<UserIdForDn>> localMatchesByDn = [:]
+        if (authMode == AuthMode.PKI && userIds) {
+            String[] dns = userIds.unique(false) as String[]
+            localMatchesByDn = userAttrsRepo.findUserIdsByDnsIgnoreCase(dns).groupBy { UserIdForDn match -> match.dn }
+        }
+
         List<Callable<String>> listToSubmit = userIds.collect { final requestedUserId ->
             ThreadPoolUtils.callable {
+                List<UserIdForDn> localMatches = localMatchesByDn.get(requestedUserId)
+                if (localMatches?.size() == 1) {
+                    return localMatches[0].userId
+                }
+
                 String userId
                 try {
                     userId = userInfoService.getUserName(requestedUserId, false)

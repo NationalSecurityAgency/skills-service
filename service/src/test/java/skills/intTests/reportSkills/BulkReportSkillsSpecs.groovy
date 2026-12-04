@@ -19,6 +19,8 @@ import groovy.util.logging.Slf4j
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsFactory
+import skills.intTests.utils.SkillsService
+import skills.storage.model.UserAttrs
 import spock.lang.Requires
 
 @Slf4j
@@ -50,6 +52,37 @@ class BulkReportSkillsSpecs extends DefaultIntSpec {
         res.body.userIdsAppliedCount == sampleUserIds.size()
         res.body.userIdsNotAppliedCount == 0
         res.body.userIdsErrored.size() == 0
+    }
+
+    @Requires({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
+    def "bulk report uses the stored user ID for a case-insensitive DN match"() {
+        def project = SkillsFactory.createProject()
+        def subject = SkillsFactory.createSubject()
+        List<Map> skills = SkillsFactory.createSkills(10)
+        skills[0].pointIncrement = 100
+        skillsService.createProject(project)
+        skillsService.createSubject(subject)
+        skillsService.createSkills(skills)
+
+        List<String> users = getRandomUsers(2)
+        SkillsService learner = createService(users[0])
+        UserAttrs learnerAttrs = userAttrsRepo.findByUserIdIgnoreCase(users[0])
+        // The mock user-info service rejects DNs containing 'doesNotExist'.
+        learnerAttrs.dn = 'CN=doesNotExistInUserInfoService, OU=integration tests, O=Skilltree Test, C=US'
+        userAttrsRepo.save(learnerAttrs)
+        String storedDnWithDifferentCase = learnerAttrs.dn.toLowerCase(Locale.ROOT)
+        String fallbackDn = certificateRegistry.loadDNFromCert(certificateRegistry.getCertificate(users[1]))
+        String skillId = skills[0].skillId
+
+        when:
+        def result = skillsService.bulkAddSkill([projectId: projId, skillId: skillId], [storedDnWithDifferentCase, fallbackDn], new Date()).body
+
+        then:
+        result.userIdsAppliedCount == 2
+        result.userIdsNotAppliedCount == 0
+        result.userIdsErrored.isEmpty()
+        learner.getSingleSkillSummaryForCurrentUser(projId, skillId).points == 100
+        createService(users[1]).getSingleSkillSummaryForCurrentUser(projId, skillId).points == 100
     }
 
     @Requires({ env["SPRING_PROFILES_ACTIVE"] == "pki" })

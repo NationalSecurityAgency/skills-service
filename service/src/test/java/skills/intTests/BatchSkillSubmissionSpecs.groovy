@@ -630,7 +630,7 @@ class BatchSkillSubmissionSpecs extends DefaultIntSpec {
     }
 
     @IgnoreIf({env["SPRING_PROFILES_ACTIVE"] != "pki" })
-    def "Submit a single skill for a single user by DN"() {
+    def "Submit a single skill using a DN stored only in user attributes (lowercase input: #lowercaseInput)"() {
         def proj1 = SkillsFactory.createProject(1)
         def proj1_subj1 = SkillsFactory.createSubject(1, 1)
 
@@ -644,12 +644,17 @@ class BatchSkillSubmissionSpecs extends DefaultIntSpec {
         skillsService.createSubject(proj1_subj1)
         skillsService.createSkills(proj1_skills)
 
-        String user = getRandomUsersForThisTest(1)[0]
-        SkillsService user1Service = createService(user, "passefeafeaef", "John", "Smith")
+        String user = getRandomUsers(1)[0]
+        createService(user)
         UserAttrs expectedAttrs = userAttrsRepo.findByUserIdIgnoreCase(user)
+        // The mock user-info service rejects DNs containing 'doesNotExist'.
+        String storedDn = 'CN=doesNotExistInUserInfoService, OU=integration tests, O=Skilltree Test, C=US'
+        expectedAttrs.dn = storedDn
+        userAttrsRepo.save(expectedAttrs)
+        String submittedDn = lowercaseInput ? storedDn.toLowerCase(Locale.ROOT) : storedDn
 
         def skillRequest = [
-                userIds: [expectedAttrs.dn],
+                userIds: [submittedDn],
                 skillIds: ['skill1'],
                 timestamp: 1234l,
         ]
@@ -664,6 +669,8 @@ class BatchSkillSubmissionSpecs extends DefaultIntSpec {
         result.results[0].skillApplied
         result.results[0].userId == user
 
+        where:
+        lowercaseInput << [false, true]
     }
 
     @IgnoreIf({env["SPRING_PROFILES_ACTIVE"] != "pki" })
