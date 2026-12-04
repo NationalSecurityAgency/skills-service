@@ -514,7 +514,7 @@ class SkillEventAdminService {
     RequestResult deleteSkillEventBatch(String projectId, String userId, List<Integer> ids) {
         lockingService.lockEventCompaction()
         lockingService.lockForLearnerProgress(userId)
-        List<UserPerformedSkill> performedSkills = performedSkillRepository.findAllByProjectIdAndUserIdAndIdList(projectId, userId, ids)
+        List<UserPerformedSkill> performedSkills = performedSkillRepository.findNativeSkillEventsForBatchDeletion(projectId, userId, ids)
         if (!performedSkills) {
             throw new SkillException("These skill events do not exist", ErrorCode.BadParam)
         }
