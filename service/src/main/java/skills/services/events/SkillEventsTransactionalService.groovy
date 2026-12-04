@@ -18,11 +18,17 @@ package skills.services.events
 import callStack.profiler.Profile
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
+import org.hibernate.exception.ConstraintViolationException
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import skills.auth.AuthMode
+import skills.auth.UserAuthService
+import skills.auth.UserInfo
+import skills.auth.UserInfoService
 import skills.controller.exceptions.ErrorCode
 import skills.controller.exceptions.SkillException
 import skills.controller.exceptions.SkillExceptionBuilder
@@ -128,6 +134,12 @@ class SkillEventsTransactionalService {
     @Autowired
     CatalogParticipantBackfillService catalogBackfillService
 
+    @Autowired
+    UserAuthService userAuthService
+
+    @Autowired
+    UserInfoService userInfoService
+
     @Transactional
     void notifyUserOfAchievements(String userId){
         try {
@@ -186,7 +198,13 @@ class SkillEventsTransactionalService {
 
     @Profile
     @Transactional
-    SkillEventResult reportSkillInternal(String projectId, String skillId, String userId, Date incomingSkillDateParam, SkillApprovalParams approvalParams = SkillEventsService.defaultSkillApprovalParams) {
+    SkillEventResult reportSkillInternal(String projectId, String skillId, String userId, Date incomingSkillDateParam, SkillApprovalParams approvalParams = new SkillApprovalParams()) {
+        return reportSkillWithDate(projectId, skillId, userId, SkillDate.fromIncomingDate(incomingSkillDateParam), approvalParams)
+    }
+
+    @Profile
+    @Transactional
+    SkillEventResult reportSkillWithDate(String projectId, String skillId, String userId, SkillDate skillDate, SkillApprovalParams approvalParams) {
         assert projectId
         assert skillId
 
@@ -198,9 +216,9 @@ class SkillEventsTransactionalService {
             }
         }
 
-        SkillDate skillDate = new SkillDate(date: incomingSkillDateParam ?: new Date(), isProvided: incomingSkillDateParam != null)
-
         SkillDefMin skillDefinition = getSkillDef(userId, projectId, skillId)
+        // Imported reports write against the source, but missing-skill errors identify the request.
+        SkillDefMin requestedSkill = skillDefinition
         if (skillDefinition.enabled != null && !Boolean.valueOf(skillDefinition.enabled)) {
             throw new SkillException("Cannot report skill events for a skill that is disabled.", projectId, skillId, ErrorCode.ReadOnlySkill)
         }
@@ -212,25 +230,39 @@ class SkillEventsTransactionalService {
             e.doNotRetry = true
             throw e;
         }
-        if (skillDefinition.selfReportingType && skillDefinition.copiedFromProjectId) {
+        if (skillDefinition.selfReportingType && skillDefinition.copiedFrom != null) {
             if (approvalParams?.doNotRequireApproval) {
                 throw new SkillException("doNotRequireApproval property is not allowed for imported skills", projectId, skillId, ErrorCode.AccessDenied);
             }
-            projectId = skillDefinition.copiedFromProjectId
-            skillDefinition = getCopiedFromSkillDef(skillDefinition, userId)
-            // override it as reused skill's id will not match
+            skillDefinition = resolveReportingSkill(requestedSkill)
+            if (!skillDefinition) {
+                throw skillNotFound(userId, projectId, skillId, "Failed to report skill event because copied from skill definition does not exist.")
+            }
+            projectId = skillDefinition.projectId
             skillId = skillDefinition.skillId
+        }
+
+        boolean requiresApproval = !approvalParams.disableChecks && !approvalParams.doNotRequireApproval &&
+                skillDefinition.getSelfReportingType() == SkillDef.SelfReportingType.Approval
+        if ((approvalParams.forAnotherUser || approvalParams.bulkReportForAnotherUser) &&
+                !requestedSkill.projectId.equalsIgnoreCase(projectId)) {
+            UserInfo caller = userInfoService.currentUser
+            if (caller == null || caller.isProxied() || !userAuthService.isUserProjectAdmin(caller, projectId, false)) {
+                throw new AccessDeniedException('Only admins of the native skill project can report an imported skill for another user')
+            }
         }
         Boolean isMotivationalSkill = skillAttributeService.isMotivationalSkill(projectId, skillId)
         SkillEventResult res = new SkillEventResult(projectId: projectId, skillId: skillId, name: skillDefinition.name, selfReportType: skillDefinition.getSelfReportingType()?.toString(), userId: userId)
 
         long numExistingSkills = getNumExistingSkills(userId, projectId, skillId)
         AppliedCheckRes checkRes = checkIfSkillApplied(userId, numExistingSkills, skillDate.date, skillDefinition, isMotivationalSkill)
-        if (!checkRes.skillApplied) {
+        // A passing retake must keep the reporting lock through commit even at maximum points.
+        // Queued quiz cleanup checks for a replacement pass under this same lock.
+        if (!checkRes.skillApplied && !approvalParams.isFromPassingQuiz) {
             // record event should happen AFTER the lock OR if it does not need the lock;
             // otherwise there is a chance of a deadlock (although unlikely); this can happen because record event
             // mutates the row - so that row is locked in addition to the explicit lock
-            recordEvent(skillDefinition, userId, skillDate)
+            recordEvent(skillDefinition, requestedSkill, userId, skillDate)
 
             res.skillApplied = checkRes.skillApplied
             res.explanation = checkRes.explanation
@@ -241,55 +273,59 @@ class SkillEventsTransactionalService {
          * Check if skill needs to be applied, if so then we'll need to db-lock to enforce cross-service lock;
          * once transaction is locked must redo all of the checks
          */
+        if (requiresApproval) {
+            // Match the edit's definition-before-learner lock order.
+            if (skillDefRepo.readAndLockSelfReportingType(skillDefinition.id) != SkillDef.SelfReportingType.Approval.name()) {
+                throw new SkillException('The skill self-reporting type changed. Please report the skill again.',
+                        projectId, skillId, ErrorCode.BadParam)
+            }
+        }
         lockTransaction(userId, projectId)
 
-        final boolean isApprovalRequest = approvalParams && !approvalParams.disableChecks &&
-                skillDefinition.getSelfReportingType() == SkillDef.SelfReportingType.Approval
-
-        if (!isApprovalRequest || approvalParams?.doNotRequireApproval) {
-            // record event should happen AFTER the lock OR if it does not need the lock;
-            // otherwise there is a chance of a deadlock (although unlikely); this can happen because record event
-            // mutates the row - so that row is locked in addition to the explicit lock
-            recordEvent(skillDefinition, userId, skillDate)
-        }
         numExistingSkills = getNumExistingSkills(userId, projectId, skillId)
         checkRes = checkIfSkillApplied(userId, numExistingSkills, skillDate.date, skillDefinition, isMotivationalSkill)
         if (!checkRes.skillApplied) {
+            if (!requiresApproval) {
+                recordEvent(skillDefinition, requestedSkill, userId, skillDate)
+            }
             res.skillApplied = checkRes.skillApplied
             res.explanation = checkRes.explanation
             return res
         }
 
-        if (isApprovalRequest) {
-            // if this skill was imported from the catalog, request approval using the original OG
-            // skill id to prevent duplicated approval requests for what is effectively the same skill
-            if (skillDefinition.copiedFrom) {
-                skillDefinition = skillDefRepo.findSkillDefMinById(skillDefinition.copiedFrom)
-            }
-
-            if (!approvalParams?.doNotRequireApproval) {
-                checkRes = selfReportingService.requestApproval(userId, skillDefinition, skillDate.date, approvalParams?.approvalRequestedMsg)
-                res.skillApplied = checkRes.skillApplied
-                res.explanation = checkRes.explanation
-                return res
-            }
+        if (requiresApproval) {
+            checkRes = selfReportingService.requestApproval(userId, skillDefinition, skillDate.date, approvalParams.approvalRequestedMsg)
+            res.skillApplied = checkRes.skillApplied
+            res.explanation = checkRes.explanation
+            return res
         }
 
+        applySkill(skillDefinition, requestedSkill, skillId, userId, skillDate, numExistingSkills, isMotivationalSkill, res)
+        recordEvent(skillDefinition, requestedSkill, userId, skillDate)
+        return res
+    }
+
+    private void applySkill(SkillDefMin skillDefinition, SkillDefMin requestedSkill, String skillId, String userId, SkillDate skillDate,
+                            long numExistingSkills, boolean isMotivationalSkill, SkillEventResult res) {
         if (isMotivationalSkill && hasReachedMaxPoints(numExistingSkills, skillDefinition)) {
-            UserPerformedSkill userPerformedSkill = performedSkillRepository.findTopBySkillRefIdAndUserIdOrderByPerformedOnAsc(skillDefinition.id, userId)
+            // Take the definition lock as part of reading the credit: renewal's update has no FK check.
+            UserPerformedSkill userPerformedSkill = performedSkillRepository.findOldestCreditForRenewal(skillDefinition.id, userId)
+            if (userPerformedSkill == null) {
+                throw skillNotFound(userId, requestedSkill.projectId, requestedSkill.skillId)
+            }
             if (userPerformedSkill.performedOn.before(skillDate.date)) {
                 userPerformedSkill.performedOn = skillDate.date
                 performedSkillRepository.save(userPerformedSkill)
                 scheduleImportedSkills(skillDefinition, userId, skillDate, hasReachedMaxPoints(numExistingSkills, skillDefinition), true)
-                expiredUserAchievementRepo.resetExpirationNotificationState(skillDefinition.id) // update expiration notification state
+                expiredUserAchievementRepo.resetExpirationNotificationState(skillDefinition.id, userId)
                 res.skillApplied = true
                 res.explanation = 'Skill Achievement retained'
-                return res
+                return
             } else {
                 log.warn("incomingSkillDate [${skillDate.date}] is before oldest user_performed_skill [${userPerformedSkill}]")
                 res.skillApplied = false
                 res.explanation = "This skill reached its maximum points"
-                return res
+                return
             }
         }
 
@@ -297,7 +333,7 @@ class SkillEventsTransactionalService {
         UserPerformedSkill performedSkill = new UserPerformedSkill(userId: userId,
                 skillId: skillId, projectId: skillDefinition.projectId,
                 performedOn: skillDate.date, skillRefId: skillDefinition.id)
-        savePerformedSkill(performedSkill)
+        savePerformedSkill(performedSkill, requestedSkill)
 
         res.pointsEarned = skillDefinition.pointIncrement
         res.totalPointsEarned = ((int)numExistingSkills + 1) * skillDefinition.pointIncrement
@@ -328,8 +364,6 @@ class SkillEventsTransactionalService {
         if (firstLocalAward) {
             catalogBackfillService.qualify(skillDefinition.projectId, userId)
         }
-
-        return res
     }
 
     @Profile
@@ -345,13 +379,22 @@ class SkillEventsTransactionalService {
     }
 
     @Profile
-    private void recordEvent(SkillDefMin skillDefinition, String userId, SkillDate skillDate) {
-        userEventService.recordEvent(skillDefinition.projectId, skillDefinition.id, userId, skillDate.date)
+    private void recordEvent(SkillDefMin skillDefinition, SkillDefMin requestedSkill, String userId, SkillDate skillDate) {
+        try {
+            userEventService.recordEvent(skillDefinition.projectId, skillDefinition.id, userId, skillDate.date)
+        } catch (ConstraintViolationException | DataIntegrityViolationException failure) {
+            Throwable cause = failure instanceof ConstraintViolationException ? failure : failure.cause
+            if (cause instanceof ConstraintViolationException && cause.constraintName == 'fk_user_events_skill_id') {
+                throw skillNotFound(userId, requestedSkill.projectId, requestedSkill.skillId)
+            }
+            throw failure
+        }
     }
 
     @Profile
     private void lockTransaction(String userId, String projectId) {
         log.debug("locking user-project [{}-{}]", userId, projectId)
+        lockingService.lockForLearnerProgress(userId)
         lockingService.lockForSkillReporting(userId, projectId)
     }
 
@@ -387,8 +430,18 @@ class SkillEventsTransactionalService {
     }
 
     @Profile
-    private void savePerformedSkill(UserPerformedSkill performedSkill) {
-        performedSkillRepository.save(performedSkill)
+    private void savePerformedSkill(UserPerformedSkill performedSkill, SkillDefMin requestedSkill) {
+        try {
+            // The insert's FK check already takes the skill lock for ordinary awards.
+            performedSkillRepository.save(performedSkill)
+        } catch (DataIntegrityViolationException failure) {
+            Throwable cause = failure.cause
+            if (cause instanceof ConstraintViolationException && cause.constraintName in [
+                    'fk_user_performed_skill_skill_ref_id', 'fk_user_performed_skill_proj_id_skill_id']) {
+                throw skillNotFound(performedSkill.userId, requestedSkill.projectId, requestedSkill.skillId)
+            }
+            throw failure
+        }
         log.debug("Saved skill [{}]", performedSkill)
     }
 
@@ -402,30 +455,31 @@ class SkillEventsTransactionalService {
     private SkillDefMin getSkillDef(String userId, String projectId, String skillId) {
         SkillDefMin skillDefinition = skillEventsSupportRepo.findByProjectIdAndSkillIdAndType(projectId, skillId, SkillDef.ContainerType.Skill)
         if (!skillDefinition) {
-            throw new SkillExceptionBuilder()
-                    .msg("Failed to report skill event because skill definition does not exist.")
-                    .logLevel(SkillException.SkillExceptionLogLevel.WARN)
-                    .printStackTrace(false)
-                    .doNotRetry(true)
-                    .errorCode(ErrorCode.SkillNotFound)
-                    .projectId(projectId).skillId(skillId).userId(userId).build()
+            throw skillNotFound(userId, projectId, skillId)
         }
         return skillDefinition
     }
 
+    private SkillException skillNotFound(String userId, String projectId, String skillId,
+                                         String message = "Failed to report skill event because skill definition does not exist.") {
+        return new SkillExceptionBuilder()
+                .msg(message)
+                .logLevel(SkillException.SkillExceptionLogLevel.WARN)
+                .printStackTrace(false)
+                .doNotRetry(true)
+                .errorCode(ErrorCode.SkillNotFound)
+                .projectId(projectId).skillId(skillId).userId(userId).build()
+    }
+
     @Profile
-    private SkillDefMin getCopiedFromSkillDef(SkillDefMin skillDef, String userId) {
-        SkillDefMin res = skillEventsSupportRepo.findBySkillRefId(skillDef.copiedFrom)
-        if (!res) {
-            throw new SkillExceptionBuilder()
-                    .msg("Failed to report skill event because copied from skill definition does not exist.")
-                    .logLevel(SkillException.SkillExceptionLogLevel.WARN)
-                    .printStackTrace(false)
-                    .doNotRetry(true)
-                    .errorCode(ErrorCode.SkillNotFound)
-                    .projectId(skillDef.projectId).skillId(skillDef.skillId).userId(userId).build()
+    SkillDefMin resolveReportingSkill(SkillDefMin skill) {
+        if (skill?.selfReportingType) {
+            // A reuse within the importing project points to the catalog copy first.
+            while (skill?.copiedFrom != null) {
+                skill = skillEventsSupportRepo.findBySkillRefId(skill.copiedFrom)
+            }
         }
-        return res
+        return skill
     }
 
     private boolean hasReachedMaxPoints(long numSkills, SkillDefMin skillDefinition) {

@@ -17,8 +17,16 @@ describe('Global Badges Tests', () => {
 
     const tableSelector = '[data-cy="badgeSkillsTable"]';
     const levelsTableSelector = '[data-cy="simpleLevelsTable"]';
+    const badgeCardsMaskSelector = '#badgeCards .p-blockui-mask';
 
     beforeEach(() => {
+        cy.on('window:before:load', (win) => {
+            // In PrimeVue, animationend can cancel the timer that removes the BlockUI mask.
+            const style = win.document.createElement('style');
+            style.textContent = `${badgeCardsMaskSelector} { animation: none !important; }`;
+            win.document.head.appendChild(style);
+        });
+
         cy.intercept('GET', '/admin/badges/*/skills/available?*')
           .as('loadAvailableSkills');
         
@@ -435,6 +443,7 @@ describe('Global Badges Tests', () => {
         cy.get('[data-cy=badgeStatus]')
             .contains('Status: Disabled')
             .should('exist');
+        cy.get(badgeCardsMaskSelector).should('not.exist');
         cy.get('[data-cy=goLive]')
             .click();
         cy.contains('This Global Badge has no assigned Skills or Project Levels. A Global Badge cannot be published without at least one Skill or Project Level.')
@@ -491,8 +500,9 @@ describe('Global Badges Tests', () => {
         cy.wait('@createGlobalBadge');
 
         cy.clickNav('Global Badges');
-        cy.contains('Manage')
-            .click();
+        cy.get(`[data-cy="badgeCard-${expectedId}"]`).should('be.visible');
+        cy.get(badgeCardsMaskSelector).should('not.exist');
+        cy.get(`[data-cy="manageBtn_${expectedId}"]`).click();
         cy.wait('@loadAvailableSkills');
         cy.selectSkill('[data-cy="skillsSelector"]', 'skill1')
         cy.validateTable(tableSelector, [
@@ -571,10 +581,9 @@ describe('Global Badges Tests', () => {
         cy.clickSave();
         cy.wait('@postGlobalBadge');
 
-        cy.contains('Test Badge')
-            .should('exist');
-        cy.contains('Manage')
-            .click();
+        cy.get(`[data-cy="badgeCard-${expectedId}"]`).should('be.visible');
+        cy.get(badgeCardsMaskSelector).should('not.exist');
+        cy.get(`[data-cy="manageBtn_${expectedId}"]`).click();
         cy.wait('@loadAvailableSkills');
         cy.selectSkill('[data-cy="skillsSelector"]', 'skill1')
         cy.validateTable(tableSelector, [
@@ -611,19 +620,10 @@ describe('Global Badges Tests', () => {
     });
 
     it('Can add Skill and Level requirements to disabled Global Badge', () => {
+        const badgeCardSelector = '[data-cy="badgeCard-ABadgeBadge"]';
 
-        cy.intercept('PUT', `/app/badges/ABadgeBadge`)
-            .as('postGlobalBadge');
-        cy.intercept('PUT', `/app/badges/ABadgeBadge`)
-          .as('postGlobalBadge');
-        cy.intercept('GET', `/app/badges/id/ABadgeBadge/exists`)
-            .as('idExists');
         cy.intercept('GET', '/admin/badges/ABadgeBadge/projects/available*')
             .as('availableProjects');
-        cy.intercept('GET', '/admin/badges/ABadgeBadge/skills/available?query=')
-            .as('availableSkills');
-        cy.intercept('GET', '/admin/badges/ABadgeBadge')
-            .as('badgeInfo');
         cy.intercept('GET', '/admin/projects/proj2/levels')
             .as('proj2Levels');
         //proj/subj/skill1
@@ -675,19 +675,13 @@ describe('Global Badges Tests', () => {
         cy.get('[data-cy="inception-button"]').contains('Level');
         cy.wait('@getGlobalBadges');
 
-        cy.get('[data-cy="btn_Global Badges"]').click();
+        cy.openDialog('[data-cy="btn_Global Badges"]', true, '[data-cy="name"]');
+        cy.get('[data-cy="name"]').type('A Badge');
+        cy.clickSaveDialogBtn();
 
-        cy.wait(1000)
-        cy.get('[data-cy="name"]')
-            .type('A Badge', { delay: 100 })
-        cy.wait('@nameExists');
-        cy.clickSave();
-        cy.wait('@idExists');
-        cy.wait('@postGlobalBadge');
-
-        cy.contains('A Badge')
-            .should('exist');
-        cy.contains('Manage')
+        cy.get(badgeCardSelector).should('be.visible');
+        cy.get(badgeCardsMaskSelector).should('not.exist');
+        cy.get(`${badgeCardSelector} [data-cy="manageBtn_ABadgeBadge"]`)
             .click();
         cy.wait('@loadAvailableSkills');
         cy.selectSkill('[data-cy="skillsSelector"]', 'skill1')
@@ -707,48 +701,31 @@ describe('Global Badges Tests', () => {
         cy.clickNav('Levels');
 
         cy.wait('@availableProjects');
-        cy.wait('@badgeInfo');
-
-        cy.get('#project-selector')
-            .click()
-        cy.get('[data-pc-name="pcfilter"]').click().type('proj2');
-        cy.wait('@availableProjects');
-        cy.get('[data-cy="proj2_option"]').click();
+        cy.get('#project-selector [data-pc-section="dropdownicon"]').click();
+        cy.get('[data-cy="proj2_option"]').should('be.visible').click();
 
         cy.wait('@proj2Levels');
-        cy.get('#level-selector')
-            .click()
-        cy.get('[data-pc-name="pcfilter"]').click().type('5');
-        cy.get('[data-pc-section="option"]').contains(5).click();
+        cy.selectItem('#level-selector', /^5$/);
 
-        cy.contains('Add')
-            .click();
-        cy.get('#simple-levels-table')
-            .should('be.visible');
+        cy.get('[data-cy="addGlobalBadgeLevel"]').should('be.enabled').click();
+        cy.get(`${levelsTableSelector} [data-cy="deleteLevelBtn_proj2-5"]`).should('be.visible');
 
         cy.get('[data-cy="breadcrumb-GlobalBadges"]')
             .click();
-        cy.wait('@getGlobalBadges');
 
-        cy.contains('A Badge')
-            .should('exist');
-
-        cy.get('[data-cy=badgeStatus]')
+        cy.get(`${badgeCardSelector} [data-cy="badgeStatus"]`)
             .contains('Status: Disabled')
-            .should('exist');
-        cy.get('[data-cy=goLive]')
+            .should('be.visible');
+        cy.get(`${badgeCardSelector} [data-cy="goLive"]`)
             .click();
         cy.contains('Please Confirm!')
             .should('exist');
         cy.contains('Yes, Go Live!')
             .click();
-        cy.wait('@getGlobalBadges');
-        cy.contains('A Badge')
-            .should('exist');
-        cy.get('[data-cy=badgeStatus]')
+        cy.get(`${badgeCardSelector} [data-cy="badgeStatus"]`)
             .contains('Status: Live')
-            .should('exist');
-        cy.get('[data-cy=goLive]')
+            .should('be.visible');
+        cy.get(`${badgeCardSelector} [data-cy="goLive"]`)
             .should('not.exist');
     });
 
@@ -1531,6 +1508,7 @@ describe('Global Badges Tests', () => {
         cy.get('[data-cy=saveDialogBtn]')
             .click();
         cy.wait('@getGlobalBadges');
+        cy.get(badgeCardsMaskSelector).should('not.exist');
         cy.get('[data-cy="badgeCard-badge1"] [data-cy=editBtn]')
             .should('have.focus');
     });
@@ -1868,9 +1846,11 @@ describe('Global Badges Tests', () => {
 
         cy.get(badge5Card)
             .dragAndDrop(badge2Card, { sortableContainer: '#badgeCards' });
-        cy.validateElementsOrder('[data-cy="badgeCard"]', ['Badge 5', 'Badge 2', 'Badge 3', 'Badge 4', 'Badge 1']);
         cy.wait('@saveGlobalBadgeOrder').its('response.statusCode').should('eq', 200);
-        cy.get('[data-cy="globalBadge5_overlayShown"]').should('not.exist');
+        // Focus returns to the moved card after the badge list has refreshed.
+        cy.get(badge5Card).should('have.focus');
+        cy.get(badgeCardsMaskSelector).should('not.exist');
+        cy.validateElementsOrder('[data-cy="badgeCard"]', ['Badge 5', 'Badge 2', 'Badge 3', 'Badge 4', 'Badge 1']);
 
         cy.get(badge2Card)
             .dragAndDrop(badge1Card, { sortableContainer: '#badgeCards' });
@@ -1899,12 +1879,13 @@ describe('Global Badges Tests', () => {
     });
 
     it('drag-and-drag sort should spinner while backend operation is happening', () => {
-        cy.intercept('/admin/badges/globalBadge1', (req) => {
-            req.reply((res) => {
-                res.send({ delay: 6000 });
-            });
-        })
-            .as('badge1Async');
+        let releaseSortResponse;
+        const sortResponseGate = new Cypress.Promise((resolve) => {
+            releaseSortResponse = resolve;
+        });
+        cy.intercept('PATCH', '/admin/badges/globalBadge1', (req) => {
+            req.continue(() => sortResponseGate);
+        }).as('badge1Async');
 
         cy.createGlobalBadge(1);
         cy.createGlobalBadge(2);
@@ -1919,16 +1900,17 @@ describe('Global Badges Tests', () => {
             .dragAndDrop(badge2Card, { sortableContainer: '#badgeCards' });
 
         // overlay over both cards but loading message only on badge 1
+        cy.get(badgeCardsMaskSelector).should('have.length', 2).and('be.visible');
         cy.get('[data-cy="globalBadge1_overlayShown"] [data-cy="updatingSortMsg"]')
             .contains('Updating sort order');
         cy.get('[data-cy="globalBadge2_overlayShown"]');
         cy.get('[data-cy="globalBadge2_overlayShown"] [data-cy="updatingSortMsg"]')
             .should('not.exist');
-        cy.wait('@badge1Async');
-        cy.get('[data-cy="globalBadge1_overlayShown"]')
-            .should('not.exist');
-        cy.get('[data-cy="globalBadge2_overlayShown"]')
-            .should('not.exist');
+        cy.then(() => releaseSortResponse());
+        cy.wait('@badge1Async').its('response.statusCode').should('eq', 200);
+        cy.get(badge1Card).should('have.focus');
+        cy.get(badgeCardsMaskSelector).should('not.exist');
+        cy.get('#badgeCards [data-cy$="_overlayShown"]').should('not.exist');
     });
 
     it('badge card stats', () => {
@@ -2179,8 +2161,9 @@ describe('Global Badges Tests', () => {
         cy.wait('@postGlobalBadge');
 
         cy.clickNav('Global Badges');
-        cy.contains('Manage')
-            .click();
+        cy.get(`[data-cy="badgeCard-${expectedId}"]`).should('be.visible');
+        cy.get(badgeCardsMaskSelector).should('not.exist');
+        cy.get(`[data-cy="manageBtn_${expectedId}"]`).click();
         cy.wait('@loadAvailableSkills');
         cy.selectSkill('[data-cy="skillsSelector"]', 'skill1')
         cy.validateTable(tableSelector, [
@@ -2372,8 +2355,9 @@ describe('Global Badges Tests', () => {
         cy.clickSave();
         cy.wait('@idExists');
         cy.wait('@postGlobalBadge');
-        cy.contains(`ID: ${expectedId}`);
+        cy.get(`[data-cy="badgeCard-${expectedId}"]`).should('be.visible');
 
+        cy.get(badgeCardsMaskSelector).should('not.exist');
         cy.get(`[data-cy="badgeCard-${expectedId}"] [data-cy=editBtn]`)
           .click();
 

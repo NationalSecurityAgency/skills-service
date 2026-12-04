@@ -1054,6 +1054,49 @@ Always yours, <br/> -SkillTree Bot
         userSkillInfo.points == skills[0].pointIncrement
     }
 
+    def "bulk reporting still requires approval after an admin award via #awardMethod"() {
+        Map project = SkillsFactory.createProject()
+        Map subject = SkillsFactory.createSubject()
+        List<Map> skills = SkillsFactory.createSkills(2, 1, 1, 100)
+        skills.each { Map skill -> skill.selfReportingType = SkillDef.SelfReportingType.Approval }
+        skillsService.createProjectAndSubjectAndSkills(project, subject, skills)
+
+        String userId = getRandomUsers(1)[0]
+        SkillsService learner = createService(userId)
+        Map bypassedSkill = skills[0]
+        Map approvalRequiredSkill = skills[1]
+        Date reportDate = new Date()
+
+        when:
+        if (awardMethod == 'batch report') {
+            skillsService.addBatchSkillsForBatchUsers(project.projectId, [
+                    userIds: [userId], skillIds: [bypassedSkill.skillId], timestamp: reportDate.time,
+            ])
+        } else {
+            skillsService.addSkill(bypassedSkill, userId, reportDate, null, true)
+        }
+
+        then:
+        learner.getSingleSkillSummaryForCurrentUser(project.projectId, bypassedSkill.skillId).points == bypassedSkill.pointIncrement
+
+        when:
+        skillsService.bulkAddSkill(approvalRequiredSkill, [userId], reportDate)
+        Map approvals = skillsService.getApprovals(project.projectId, 5, 1, 'requestedOn', false)
+
+        then:
+        approvals.data*.skillId == [approvalRequiredSkill.skillId]
+        learner.getSingleSkillSummaryForCurrentUser(project.projectId, approvalRequiredSkill.skillId).points == 0
+
+        when:
+        skillsService.approve(project.projectId, approvals.data*.id)
+
+        then:
+        learner.getSingleSkillSummaryForCurrentUser(project.projectId, approvalRequiredSkill.skillId).points == approvalRequiredSkill.pointIncrement
+
+        where:
+        awardMethod << ['single report', 'batch report']
+    }
+
     def "project admin cannot skip approval for other projects"() {
         def proj = SkillsFactory.createProject()
         def subj = SkillsFactory.createSubject()
@@ -1079,18 +1122,19 @@ Always yours, <br/> -SkillTree Bot
         skillsClientException.message.contains("Access Denied")
     }
 
-    def "project admin can skip approval step and report for yourself"() {
+    def "#role can skip approval and report a skill for themselves"() {
         def proj = SkillsFactory.createProject()
         def subj = SkillsFactory.createSubject()
         def skills = SkillsFactory.createSkills(1, 1, 1, 100)
         skills[0].selfReportingType = SkillDef.SelfReportingType.Approval
         skillsService.createProjectAndSubjectAndSkills(proj, subj, skills)
+        SkillsService reporter = role == 'root user' ? localRootSkillsService : skillsService
 
         when:
-        def res = skillsService.addSkill([projectId: proj.projectId, skillId: skills[0].skillId], null, null, null, true).body
+        def res = reporter.addSkill([projectId: proj.projectId, skillId: skills[0].skillId], null, null, null, true).body
 
         def approvalsEndpointRes = skillsService.getApprovals(proj.projectId, 5, 1, 'requestedOn', false)
-        def userSkillInfo = skillsService.getSingleSkillSummary(skillsService.userName, proj.projectId, skills[0].skillId)
+        def userSkillInfo = reporter.getSingleSkillSummaryForCurrentUser(proj.projectId, skills[0].skillId)
         then:
         !approvalsEndpointRes?.data
 
@@ -1098,6 +1142,9 @@ Always yours, <br/> -SkillTree Bot
         res.skillApplied
 
         userSkillInfo.points == skills[0].pointIncrement
+
+        where:
+        role << ['project admin', 'root user']
     }
 
     def "must have admin role in order to skip approval step"() {
@@ -1113,7 +1160,7 @@ Always yours, <br/> -SkillTree Bot
         otherUser.addSkill([projectId: proj.projectId, skillId: skills[0].skillId], null, null, null, true)
         then:
         SkillsClientException skillsClientException = thrown(SkillsClientException)
-        skillsClientException.message.contains("Only project admins can apply approval-based skills without approval")
+        skillsClientException.message.contains("Only project admins and root users can apply approval-based skills without approval")
     }
 
     def "cannot skip approval for an imported skill"() {

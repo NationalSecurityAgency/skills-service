@@ -105,6 +105,7 @@ class SkillAttributeService {
     }
 
     void saveExpirationAttrs(String projectId, String skillId, ExpirationAttrs skillExpirationAttrs) {
+        skillExpirationAttrs.calendarCycleCutoff = null
         userActionsHistoryService.saveUserAction(new UserActionInfo(
                 action: DashboardAction.Create,
                 item: DashboardItem.ExpirationSettings,
@@ -122,6 +123,7 @@ class SkillAttributeService {
 
     ExpirationAttrs getExpirationAttrs(String projectId, String skillId) {
         ExpirationAttrs skillExpirationAttrs = getAttrs(projectId, skillId, SkillAttributesDef.SkillAttributesType.AchievementExpiration, ExpirationAttrs.class)
+        skillExpirationAttrs.calendarCycleCutoff = null
         return skillExpirationAttrs
     }
     Boolean isMotivationalSkill(String projectId, String skillId) {

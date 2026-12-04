@@ -23,6 +23,7 @@ import skills.intTests.utils.SkillsFactory
 import skills.intTests.utils.SkillsService
 import skills.services.attributes.ExpirationAttrs
 import skills.services.attributes.SkillAttributeService
+import skills.services.settings.SettingsService
 import skills.storage.model.ExpiredUserAchievement
 import skills.storage.model.SkillAttributesDef
 import skills.storage.model.UserAchievement
@@ -31,9 +32,13 @@ import skills.storage.model.UserPoints
 import skills.storage.repos.ExpiredUserAchievementRepo
 import skills.tasks.executors.ExpireUserAchievementsTaskExecutor
 
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.YearMonth
 
 import static skills.intTests.utils.SkillsFactory.*
+import static skills.tasks.executors.ExpireUserAchievementsTaskExecutor.SCHEDULED_SETTING_GROUP
+import static skills.tasks.executors.ExpireUserAchievementsTaskExecutor.SKILL_EXPIRATION_LAST_RUN_DATE
 
 class RecurringSkillExpirationSpecs extends DefaultIntSpec {
 
@@ -49,6 +54,9 @@ class RecurringSkillExpirationSpecs extends DefaultIntSpec {
 
     @Autowired
     ExpireUserAchievementsTaskExecutor expireUserAchievementsTaskExecutor
+
+    @Autowired
+    SettingsService settingsService
 
     def setup() {
         skillsService.deleteProjectIfExist(projId)
@@ -107,6 +115,51 @@ class RecurringSkillExpirationSpecs extends DefaultIntSpec {
 
         !userAchievements_t1.find { it.skillId == skills[0].skillId }
         expiredUserAchievements_t1.find { it.skillId == skills[0].skillId }
+    }
+
+    def "a calendar sweep skips missed intervals and preserves new credit for monthly day #monthlyDay"() {
+        given:
+        Map proj = createProject()
+        Map subj = createSubject()
+        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        SkillsService learner = createService(getRandomUsers(1).first())
+        skillsService.createProjectAndSubjectAndSkills(proj, subj, [skill])
+
+        // End in a 31-day month after passing shorter months on the same quarterly schedule.
+        YearMonth nextMonth = YearMonth.now().plusMonths(1)
+        if (nextMonth.lengthOfMonth() < 31) {
+            nextMonth = nextMonth.plusMonths(1)
+        }
+        LocalDateTime nextBoundary = nextMonth.atDay(31).atTime(12, 0)
+        LocalDateTime overdueBoundary = nextBoundary.minusYears(20)
+        skillsService.saveSkillExpirationAttributes(proj.projectId, skill.skillId, [
+                expirationType    : ExpirationAttrs.MONTHLY,
+                every             : 3,
+                monthlyDay        : monthlyDay,
+                nextExpirationDate: overdueBoundary.toDate(),
+        ])
+        assert skillsService.addSkill(skill, learner.userName, new Date() - 1).body.skillApplied
+        assert learner.getSkillSummary(null, proj.projectId, subj.subjectId).skills[0].points == 100
+
+        when:
+        expireUserAchievementsTaskExecutor.removeExpiredUserAchievements()
+
+        then:
+        learner.getSkillSummary(null, proj.projectId, subj.subjectId).skills[0].points == 0
+        Instant.parse(skillsService.getSkillExpirationAttributes(proj.projectId, skill.skillId).nextExpirationDate) ==
+                nextBoundary.toDate().toInstant()
+
+        when:
+        assert skillsService.addSkill(skill, learner.userName).body.skillApplied
+        settingsService.deleteGlobalSetting(SKILL_EXPIRATION_LAST_RUN_DATE)
+        expireUserAchievementsTaskExecutor.removeExpiredUserAchievements()
+
+        then:
+        settingsService.getGlobalSetting(SKILL_EXPIRATION_LAST_RUN_DATE, SCHEDULED_SETTING_GROUP)
+        learner.getSkillSummary(null, proj.projectId, subj.subjectId).skills[0].points == 100
+
+        where:
+        monthlyDay << [ExpirationAttrs.LAST_DAY_OF_MONTH, '31']
     }
 
     def "expire skill events for multiple skills"() {

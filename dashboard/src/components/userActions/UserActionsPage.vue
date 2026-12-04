@@ -322,7 +322,7 @@ const pageAwareTitleLevel = computed(() => route.params.projectId ? 2 : 1)
             </template>
             <template #body="slotProps">
               <div v-if="slotProps.data.itemId" :data-cy="`row${slotProps.index}-${slotProps.field}`">
-                <router-link v-if="slotProps.data.item === 'QuizAttempt'"
+                <router-link v-if="slotProps.data.item === 'QuizAttempt' && slotProps.data.action !== 'Delete'"
                              :to="{ name:'QuizSingleRunPage', params: { quizId: slotProps.data.quizId, runId: slotProps.data.itemId }}"
                              class="underline">{{ slotProps.data.itemId }}
                 </router-link>

@@ -23,15 +23,20 @@ import jakarta.annotation.PostConstruct
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Lazy
+import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import skills.auth.UserInfoService
 import skills.controller.exceptions.ErrorCode
 import skills.controller.exceptions.SkillException
+import skills.controller.exceptions.SkillsValidator
 import skills.controller.result.model.RequestResult
 import skills.services.admin.BatchOperationsTransactionalAccessor
 import skills.services.admin.SkillCatalogService
+import skills.services.admin.SkillCatalogFinalizationService
+import skills.services.admin.SkillCatalogFinalizationService.FinalizeState
 import skills.services.events.*
+import skills.services.events.SkillEventsService.SkillApprovalParams
 import skills.services.events.pointsAndAchievements.ImportedSkillsAchievementsHandler
 import skills.services.userActions.DashboardAction
 import skills.services.userActions.DashboardItem
@@ -44,6 +49,7 @@ import skills.storage.repos.SkillDefRepo.ProjectIdAndSkill
 import skills.tasks.TaskSchedulerService
 import skills.utils.MatomoReporter
 import skills.utils.MetricsLogger
+import skills.utils.RetryUtil
 
 import java.util.concurrent.Callable
 
@@ -64,7 +70,7 @@ class SkillEventAdminService {
     UserAchievedLevelRepo achievedLevelRepo
 
     @Autowired
-    RuleSetDefGraphService ruleSetDefGraphService
+    ExpiredUserAchievementRepo expiredUserAchievementRepo
 
     @Autowired
     SkillRelDefRepo skillRelDefRepo
@@ -124,6 +130,9 @@ class SkillEventAdminService {
     @Autowired LockingService lockingService
     @Autowired AchievedGlobalBadgeHandler achievedGlobalBadgeHandler
     @Autowired @Lazy ImportedSkillsAchievementsHandler importedSkillsAchievementsHandler
+    @Autowired ProjectParticipationRepo projectParticipationRepo
+    @Autowired ArchivedUsersRepo archivedUsersRepo
+    @Autowired SkillCatalogFinalizationService catalogFinalizationService
 
     @Value('#{"${skills.bulkUserLookup.minNumOfThreads:1}"}')
     Integer minNumOfThreads
@@ -141,27 +150,9 @@ class SkillEventAdminService {
     @Profile
     BulkSkillEventResult bulkReportSkills(String projectId, String skillId, List<String> userIds, Date incomingSkillDate) {
         // collect userIds outside of the DB transaction
-        BulkUserLookupResult res = bulkLookupUserNames(userIds, projectId, skillId)
-
-        if (!res) {
-            log.warn("No user names for found for userIds [${userIds}]")
-            return new BulkSkillEventResult(
-                    projectId: projectId,
-                    skillId: skillId,
-                    userIdsErrored: userIds,
-            )
-        }
-
-        // report all skills as a single transaction
-        Map<String, SkillEventResult> results = bulkReportSkillsInternal(projectId, skillId, res.requestedUserIds, incomingSkillDate)
-        if (!results) {
-            log.warn("No skills were report for projectId [${projectId}], skillId [${skillId}], userIds [${userIds}]")
-            return new BulkSkillEventResult(
-                    projectId: projectId,
-                    skillId: skillId,
-                    userIdsErrored: userIds,
-            )
-        }
+        List<Map.Entry<String, String>> users = bulkLookupUserNames(userIds, projectId, skillId)
+        List<String> userIdsErrored = []
+        Map<String, SkillEventResult> results = bulkReportSkillsInternal(projectId, skillId, users, incomingSkillDate, userIdsErrored)
 
         // perform notification and metrics logging
         performBulkReportSkillNotifications(results)
@@ -169,10 +160,10 @@ class SkillEventAdminService {
         BulkSkillEventResult bulkResult = new BulkSkillEventResult(
                 projectId: projectId,
                 skillId: skillId,
-                name: results.values().first().name,
+                name: results ? results.values().first().name : null,
                 userIdsAppliedCount: results.values().count { it.skillApplied },
                 userIdsNotAppliedCount: results.values().count { !it.skillApplied },
-                userIdsErrored: res.userIdsErrored,
+                userIdsErrored: userIdsErrored,
         )
 
         log.debug("Completed bulk skill report [${bulkResult}]")
@@ -180,71 +171,251 @@ class SkillEventAdminService {
     }
 
     @Profile
-    BulkUserLookupResult bulkLookupUserNames(List<String> userIds, String projectId, String skillId) {
-        BulkUserLookupResult res = new BulkUserLookupResult()
-        List<Callable<String>> listToSubmit = userIds.collect { final requestedUserId ->
+    private List<Map.Entry<String, String>> bulkLookupUserNames(List<String> userIds, String projectId, String skillId) {
+        List<Callable<Map.Entry<String, String>>> listToSubmit = userIds.collect { String requestedUserId ->
             ThreadPoolUtils.callable {
                 String userId
                 try {
                     userId = userInfoService.getUserName(requestedUserId, false)
                 } catch (Exception e) {
                     log.warn("Error reporting skillId [${projectId}], [${skillId}] for user [${requestedUserId}]: [${e.message}]")
-                    res.userIdsErrored.add(requestedUserId)
                 }
-                return userId
+                return new AbstractMap.SimpleImmutableEntry<String, String>(requestedUserId, userId)
             }
         }
-        res.requestedUserIds = pool.submitAndGetResults(listToSubmit)
-
-        return res
+        return pool.submitAndGetResults(listToSubmit)
     }
 
     @Profile
-    @Transactional
-    Map<String, SkillEventResult> bulkReportSkillsInternal(String projectId, String skillId, List<String> userIds, Date incomingSkillDate) {
+    private Map<String, SkillEventResult> bulkReportSkillsInternal(String projectId, String skillId, List<Map.Entry<String, String>> users, Date incomingSkillDate, List<String> userIdsErrored) {
         Map<String, SkillEventResult> results = [:]
-        for (String userId : userIds) {
-            SkillEventResult result = skillEventsTransactionalService.reportSkillInternal(projectId, skillId, userId, incomingSkillDate)
-            results.put(userId, result)
+        Set<String> processedUsers = new HashSet<>()
+        String callerId = userInfoService.currentUserId
+        // Authorize the whole batch before any award, even if the first recipient is the caller.
+        SkillApprovalParams approvalParams = new SkillApprovalParams(
+                bulkReportForAnotherUser: users.any { it.value && !it.value.equalsIgnoreCase(callerId) })
+        for (Map.Entry<String, String> user : users) {
+            String userId = user.value
+            if (!userId) {
+                userIdsErrored.add(user.key)
+                continue
+            }
+            // Multiple request IDs can resolve to the same learner. Keep the first for any retry.
+            if (!processedUsers.add(userId)) {
+                continue
+            }
+            // A prerequisite award can deadlock with a shared quiz. Each learner has a separate
+            // transaction, so retry only the rolled-back award, never earlier committed awards.
+            try {
+                SkillEventResult result = RetryUtil.retryPostgresDeadlockOnce("bulk skill report for project [${projectId}], skill [${skillId}]") {
+                    skillEventsTransactionalService.reportSkillInternal(projectId, skillId, userId, incomingSkillDate, approvalParams)
+                }
+                results.put(userId, result)
+            } catch (RuntimeException failure) {
+                // Preserve request-wide validation errors when no learner outcome has committed.
+                if (!results && (failure instanceof AccessDeniedException ||
+                        (failure instanceof SkillException && isBulkRequestValidationError(failure, projectId, skillId)))) {
+                    throw failure
+                }
+                log.warn('Failed bulk skill report for user [{}], project [{}], skill [{}]', userId, projectId, skillId, failure)
+                userIdsErrored.add(user.key)
+            }
         }
         return results
+    }
+
+    private boolean isBulkRequestValidationError(SkillException failure, String projectId, String skillId) {
+        if (failure.fromDependentSkillAward) {
+            return false
+        }
+        // Only a direct report can hit this check; quiz awards triggered by a prerequisite bypass it.
+        if (failure.errorCode == ErrorCode.SkillEventForQuizSkillIsNotAllowed) {
+            return true
+        }
+        // Subject validation puts the subject ID in the exception's skillId field.
+        if (failure.errorCode in [ErrorCode.InsufficientProjectPoints, ErrorCode.InsufficientSubjectPoints]) {
+            SkillDefMin requestedSkill = skillEventsSupportRepo.findByProjectIdAndSkillIdAndType(projectId, skillId, SkillDef.ContainerType.Skill)
+            SkillDefMin reportingSkill = skillEventsTransactionalService.resolveReportingSkill(requestedSkill)
+            return (reportingSkill?.projectId ?: projectId).equalsIgnoreCase(failure.projectId)
+        }
+        return projectId.equalsIgnoreCase(failure.projectId) && skillId.equalsIgnoreCase(failure.skillId) &&
+                failure.errorCode in [ErrorCode.SkillNotFound, ErrorCode.ReadOnlySkill]
     }
 
     @Profile
     @Transactional
     RequestResult bulkDeleteSkillEventsForUser(String projectId, String userId) {
+        // Compaction can wait on activity written by a report. Take its lock before any progress locks.
+        lockingService.lockEventCompaction()
+        List<Integer> attemptIds = lockQuizAttemptsForProgressDeletion(projectId, userId)
+        lockingService.lockForLearnerProgress(userId)
         lockingService.lockForSkillReporting(userId, projectId)
         boolean hadLocalEvents = performedSkillRepository.existsLocalEventByProjectIdAndUserId(projectId, userId)
-        performedSkillRepository.deleteAllByUserIdAndProjectId(userId, projectId)
-        userEventService.removeAllEvents(projectId, userId)
-        achievedLevelRepo.deleteAllByProjectIdAndUserId(projectId, userId)
-        userPointsRepo.deleteAllByProjectIdAndUserId(projectId, userId)
-        skillApprovalRepo.deleteAllByProjectIdAndUserId(projectId, userId)
-        userQuizAttemptRepo.deleteAllAttemptsForQuizzesAssociatedToProjectAndByUserId(projectId, userId)
+        if (!hasProjectUserData(projectId, userId, hadLocalEvents)) {
+            // Unapplied reports can leave local activity without awarding credit.
+            long deletedActivityRows = userEventService.removeAllEvents(projectId, userId)
+            if (deletedActivityRows > 0) {
+                recordUserProgressDeletion(projectId, userId, false, [deletedActivityRows: deletedActivityRows])
+            }
+            return RequestResult.success()
+        }
+        List<Integer> deletedQuizIds = deleteUserProgress(projectId, userId, attemptIds)
 
         catalogBackfillService.reset(projectId, userId, hadLocalEvents)
         achievedGlobalBadgeHandler.reconcileGlobalBadgesForProject(userId, projectId)
 
-        propagateUpdatesToQuizSkillsAndImportedSkills(projectId, userId)
-
-        String userIdToDisplay = userAttrsRepo.findByUserIdIgnoreCase(userId)?.userIdForDisplay ?: userId
-        userActionsHistoryService.saveUserAction(new UserActionInfo(
-                action: DashboardAction.Delete,
-                item: DashboardItem.SkillEvents,
-                actionAttributes: [
-                        deletedAllForThisUser: true,
-                        userId: userIdToDisplay,
-                ],
-                itemId: userIdToDisplay,
-                projectId: projectId,
-        ))
-
+        propagateUpdatesToQuizSkillsAndImportedSkills(projectId, userId, deletedQuizIds)
+        recordUserProgressDeletion(projectId, userId, false)
         return RequestResult.success()
     }
 
     @Profile
-    private void propagateUpdatesToQuizSkillsAndImportedSkills(String projectId, String userId) {
-        List<QuizToSkillDefRepo.ProjectIdAndSkillId> skillsToUpdateInOtherProjects = quizToSkillDefRepo.getOtherProjectsSkillRefIdsWithQuizzesInThisProject(projectId)
+    @Transactional
+    RequestResult removeUserFromProject(String projectId, String userId) {
+        String canonicalUserId = userId.toLowerCase(Locale.ROOT)
+        // Match Delete All and scoped activity cleanup: compaction precedes progress locks.
+        lockingService.lockEventCompaction()
+        // Project ID changes take the same lock, so resolve the current ID after acquiring it.
+        String canonicalProjectId = projDefAccessor.getProjDef(projectId).projectId
+        List<Integer> attemptIds = lockQuizAttemptsForProgressDeletion(canonicalProjectId, canonicalUserId)
+        lockingService.lockForLearnerProgress(canonicalUserId)
+        // Match qualification/delivery lock order. Hold init through commit so a new
+        // finalization cannot start between the state check and the removal.
+        lockingService.lockForSkillReporting(canonicalUserId, canonicalProjectId)
+        lockingService.lockForSkillsCatalogFinalizationInit(canonicalProjectId)
+        FinalizeState state = catalogFinalizationService.getCurrentState(canonicalProjectId)
+        SkillsValidator.isTrue(state != FinalizeState.RUNNING,
+                'This user cannot be removed while Skills Catalog finalization is running. Please try again after finalization completes.', canonicalProjectId)
+        SkillsValidator.isTrue(state != FinalizeState.FAILED,
+                'This user cannot be removed because Skills Catalog finalization failed. Please resolve finalization before trying again.', canonicalProjectId)
+
+        boolean hadLocalEvents = performedSkillRepository.existsLocalEventByProjectIdAndUserId(canonicalProjectId, canonicalUserId)
+        // Archived membership can outlive all active progress (for example, after expiration).
+        // Remove it independently; it must not authorize cross-project shared-quiz cleanup.
+        ArchivedUser archivedUser = archivedUsersRepo.findByProjectIdAndUserId(canonicalProjectId, canonicalUserId)
+        if (archivedUser) {
+            archivedUsersRepo.delete(archivedUser)
+        }
+        if (!hasProjectUserData(canonicalProjectId, canonicalUserId, hadLocalEvents)) {
+            long deletedActivityRows = userEventService.removeAllEvents(canonicalProjectId, canonicalUserId)
+            // A pending request can predate all project progress and still authorize queued conversion credit.
+            long deletedApprovals = skillApprovalRepo.deleteAllByProjectIdAndUserId(canonicalProjectId, canonicalUserId)
+            if (archivedUser || deletedActivityRows > 0 || deletedApprovals > 0) {
+                recordUserProgressDeletion(canonicalProjectId, canonicalUserId, true, [
+                        deletedActivityRows: deletedActivityRows,
+                        deletedApprovals: deletedApprovals,
+                        deletedArchivedMembership: archivedUser != null,
+                ])
+            }
+            return RequestResult.success()
+        }
+        List<Integer> deletedQuizIds = deleteUserProgress(canonicalProjectId, canonicalUserId, attemptIds, true)
+        projectParticipationRepo.deleteByProjectIdAndUserId(canonicalProjectId, canonicalUserId)
+        // Unlike Delete All, do not reset participation or restore imported credit.
+        achievedGlobalBadgeHandler.reconcileGlobalBadgesForProject(canonicalUserId, canonicalProjectId)
+        propagateUpdatesToQuizSkillsAndImportedSkills(canonicalProjectId, canonicalUserId, deletedQuizIds)
+        recordUserProgressDeletion(canonicalProjectId, canonicalUserId, true)
+        return RequestResult.success()
+    }
+
+    private boolean hasProjectUserData(String projectId, String userId, boolean hadLocalEvents) {
+        // Called under the reporting lock. A quiz association alone must not authorize
+        // deleting an absent user's passed attempts and credit in other projects.
+        // Check stored project-local data, not catalog source events from another project.
+        return hadLocalEvents ||
+                projectParticipationRepo.existsByProjectIdAndUserId(projectId, userId) ||
+                userPointsRepo.existsByProjectIdAndUserId(projectId, userId)
+    }
+
+    private List<Integer> lockQuizAttemptsForProgressDeletion(String projectId, String userId) {
+        // Grading and completion take the attempt lock before reporting credit.
+        // Match that order, and lock multiple attempts in ascending ID order.
+        // Only pending attempts need this coordination. Cleanup assumes admins do not
+        // override completed grades concurrently; that overlap is not protected.
+        List<UserQuizAttemptRepo.ProjectCleanupAttempt> attempts = userQuizAttemptRepo.findAttemptsForProjectCleanup(projectId, userId)
+        attempts.each { UserQuizAttemptRepo.ProjectCleanupAttempt attempt ->
+            if (attempt.status in ['INPROGRESS', 'NEEDS_GRADING']) {
+                lockingService.lockUserQuizAttempt(attempt.id)
+            }
+        }
+        return attempts.collect { UserQuizAttemptRepo.ProjectCleanupAttempt attempt -> attempt.id }
+    }
+
+    private List<Integer> deleteUserProgress(String projectId, String userId, List<Integer> attemptIds, boolean cancelPendingQuizGrading = false) {
+        performedSkillRepository.deleteAllByUserIdAndProjectId(userId, projectId)
+        userEventService.removeAllEvents(projectId, userId)
+        achievedLevelRepo.deleteAllByProjectIdAndUserId(projectId, userId)
+        expiredUserAchievementRepo.deleteAllByProjectIdAndUserId(projectId, userId)
+        userPointsRepo.deleteAllByProjectIdAndUserId(projectId, userId)
+        // Reviewers re-read requests under the same learner lock after cleanup commits.
+        skillApprovalRepo.deleteAllByProjectIdAndUserId(projectId, userId)
+        // Remove User is intended for inactive learners. Only attempts found before
+        // taking the reporting lock are eligible; a newly started attempt is not covered.
+        // Concurrent quiz linking can still backfill credit that cleanup does not see.
+        // Removal must invalidate pending grading as well as earned quiz credit;
+        // otherwise an outstanding manual or AI grade can restore deleted progress.
+        // Queued AI grading tasks are not canceled: they may still submit the stored
+        // answer to the provider and retry after removal, but their results cannot
+        // restore deleted progress. This is an accepted tradeoff for infrequent removals.
+        // Keep failed attempts for quiz history. If a quiz admin later regrades one
+        // as passing, it can award skill credit and re-add the learner to the project.
+        List<String> quizStatuses = cancelPendingQuizGrading ? ['PASSED', 'NEEDS_GRADING'] : ['PASSED']
+        // Deleting quiz attempts removes their answer records, not uploaded attachments.
+        // Existing attachment links may remain usable. Asynchronous cleanup is planned.
+        List<UserQuizAttemptRepo.DeletedProjectCleanupAttempt> deletedAttempts = attemptIds ?
+                userQuizAttemptRepo.deleteAttemptsForProjectAndUser(projectId, userId, quizStatuses, attemptIds) : []
+        recordQuizAttemptDeletions(deletedAttempts, projectId, userId, cancelPendingQuizGrading ? 'Remove User' : 'Delete All Skill Events')
+        return deletedAttempts.findAll { it.status == 'PASSED' }.collect { it.quizRefId }.unique()
+    }
+
+    private void recordQuizAttemptDeletions(List<UserQuizAttemptRepo.DeletedProjectCleanupAttempt> attempts, String projectId, String userId, String source) {
+        if (attempts) {
+            userActionsHistoryService.saveUserActions(attempts.collect { UserQuizAttemptRepo.DeletedProjectCleanupAttempt attempt ->
+                new UserActionInfo(
+                        action: DashboardAction.Delete,
+                        item: DashboardItem.QuizAttempt,
+                        itemId: attempt.attemptId.toString(),
+                        quizId: attempt.quizId,
+                        actionAttributes: [attemptId: attempt.attemptId, status: attempt.status, userId: userId,
+                                            // Project IDs are non-sensitive audit metadata. Quiz audit readers can see
+                                            // which project initiated the deletion; this does not grant project access.
+                                            originatingProjectId: projectId,
+                                            deletionSource: source],
+                )
+            })
+        }
+    }
+
+    private void recordUserProgressDeletion(String projectId, String userId, boolean removedFromProject, Map deletionDetails = [:]) {
+        String userIdToDisplay = userAttrsRepo.findByUserIdIgnoreCase(userId)?.userIdForDisplay ?: userId
+        Map actionAttributes = removedFromProject ? [userId: userIdToDisplay, removedFromProject: true] :
+                [deletedAllForThisUser: true, userId: userIdToDisplay]
+        userActionsHistoryService.saveUserAction(new UserActionInfo(
+                action: DashboardAction.Delete,
+                item: removedFromProject ? DashboardItem.ProjectUser : DashboardItem.SkillEvents,
+                actionAttributes: actionAttributes + deletionDetails,
+                itemId: userIdToDisplay,
+                projectId: projectId,
+        ))
+    }
+
+    @Profile
+    private void propagateUpdatesToQuizSkillsAndImportedSkills(String projectId, String userId, List<Integer> deletedQuizIds,
+                                                               boolean includeAllSourceImports = true) {
+        Map<Integer, Integer> quizBySkill = [:]
+        List<QuizToSkillDefRepo.ProjectIdAndSkillId> skillsToUpdateInOtherProjects = deletedQuizIds.collectMany { Integer quizRefId ->
+            List<QuizToSkillDefRepo.ProjectIdAndSkillId> skills = quizToSkillDefRepo.getSkillsForQuiz(quizRefId)
+            skills.each { quizBySkill[it.skillRefId] = quizRefId }
+            skills
+        }.findAll { !it.projectId.equalsIgnoreCase(projectId) }
+        List<Integer> quizSkillIds = skillsToUpdateInOtherProjects.collect { it.skillRefId }.unique()
+        // Capture existing credit identity even if a retake kept an older event at max points.
+        // Captured IDs protect events recorded after cleanup is queued; they do not identify
+        // which quiz awarded the credit. If a skill was reassigned to this quiz, cleanup may
+        // also remove existing credit earned under the previous quiz. This is intentional.
+        Map<Integer, List<Integer>> eventIdsBySkill = quizSkillIds ?
+                performedSkillRepository.findSkillEventIds(userId, quizSkillIds).groupBy { it.skillRefId }
+                        .collectEntries { skillRefId, events -> [(skillRefId): events.collect { it.eventId }] } : [:]
         Map<String, List<Integer>> projAndSkillIds = [:]
         Closure addToProjAndSkillIds = { String proj, List<Integer> toAdd ->
             if (toAdd) {
@@ -276,8 +447,8 @@ class SkillEventAdminService {
         }
 
         // Same-project reuse is handled by the reset transaction; only propagate deletion to other projects.
-        List<ProjectIdAndSkill> imported = skillDefRepo.getAllImportedByOriginalProject(projectId)
-                .findAll { ProjectIdAndSkill copy -> !copy.projectId.equalsIgnoreCase(projectId) }
+        List<ProjectIdAndSkill> imported = includeAllSourceImports ? skillDefRepo.getAllImportedByOriginalProject(projectId)
+                .findAll { ProjectIdAndSkill copy -> !copy.projectId.equalsIgnoreCase(projectId) } : []
         if (imported) {
             Map<String, List<SkillDefRepo.ProjectIdAndSkill>> importedByProjectId = imported.groupBy { it.projectId }
             importedByProjectId.each {
@@ -287,13 +458,16 @@ class SkillEventAdminService {
 
         // notify other projects
         projAndSkillIds.each {
-            taskSchedulerService.removeSkillEventsForAUser(userId, it.key, it.value)
+            taskSchedulerService.removeSkillEventsForAUser(userId, it.key, it.value,
+                    quizBySkill.subMap(it.value), eventIdsBySkill.subMap(it.value), !includeAllSourceImports)
         }
     }
 
     @Transactional
     @Profile
     RequestResult deleteSkillEvent(String projectId, String skillId, String userId, Long timestamp) {
+        lockingService.lockEventCompaction()
+        lockingService.lockForLearnerProgress(userId)
         if (skillCatalogService.isSkillImportedFromCatalog(projectId, skillId)) {
             throw new SkillException("Cannot delete skill events on skills imported from the catalog", projectId, skillId)
         }
@@ -318,7 +492,7 @@ class SkillEventAdminService {
         }
 
         SkillEventResult skillEventResult = removePerformedSkillEvent(performedSkill)
-        removeAssociatedQuizAttempts(performedSkill)
+        removeAssociatedQuizAttempts(performedSkill, true, [performedSkill.id] as Set<Integer>)
 
         String userIdToDisplay = userAttrsRepo.findByUserIdIgnoreCase(userId)?.userIdForDisplay ?: userId
         userActionsHistoryService.saveUserAction(new UserActionInfo(
@@ -341,8 +515,9 @@ class SkillEventAdminService {
     @Transactional
     @Profile
     RequestResult deleteSkillEventBatch(String projectId, String userId, List<Integer> ids) {
-
-        List<UserPerformedSkill> performedSkills = performedSkillRepository.findAllByProjectIdAndUserIdAndIdList(projectId, userId, ids)
+        lockingService.lockEventCompaction()
+        lockingService.lockForLearnerProgress(userId)
+        List<UserPerformedSkill> performedSkills = performedSkillRepository.findNativeSkillEventsForBatchDeletion(projectId, userId, ids)
         if (!performedSkills) {
             throw new SkillException("These skill events do not exist", ErrorCode.BadParam)
         }
@@ -364,7 +539,7 @@ class SkillEventAdminService {
             return res
         }
 
-        removePerformedSkillEvents(performedSkills)
+        removePerformedSkillEvents(performedSkills, true)
 
         String userIdToDisplay = userAttrsRepo.findByUserIdIgnoreCase(userId)?.userIdForDisplay ?: userId
         userActionsHistoryService.saveUserAction(new UserActionInfo(
@@ -384,21 +559,8 @@ class SkillEventAdminService {
 
     @Transactional
     @Profile
-    void deleteAllSkillEventsForSkill(Integer skillRefId) {
-        SkillDefMin skillDef = skillEventsSupportRepo.findBySkillRefId(skillRefId)
-        String projectId = skillDef.projectId
-        String skillId = skillDef.skillId
-        if (skillCatalogService.isSkillImportedFromCatalog(projectId, skillId)) {
-            throw new SkillException("Cannot delete skill events on skills imported from the catalog", projectId, skillId)
-        }
-
-        List<UserPerformedSkill> performedSkills = performedSkillRepository.findAllBySkillRefId(skillRefId)
-        removePerformedSkillEvents(performedSkills)
-    }
-
-    @Transactional
-    @Profile
-    void deleteAllSkillEventsForSkillAndUser(Integer skillRefId, String userId) {
+    boolean deleteAllSkillEventsForSkillAndUser(Integer skillRefId, String userId) {
+        lockingService.lockForLearnerProgress(userId)
         SkillDefMin skillDef = skillEventsSupportRepo.findBySkillRefId(skillRefId)
         String projectId = skillDef.projectId
         String skillId = skillDef.skillId
@@ -408,28 +570,28 @@ class SkillEventAdminService {
 
         List<UserPerformedSkill> performedSkills = performedSkillRepository.findAllBySkillRefIdAndUserId(skillRefId, userId)
         removePerformedSkillEvents(performedSkills)
+        return !performedSkills.isEmpty()
     }
 
     @Profile
-    void removeAssociatedQuizAttempts(UserPerformedSkill performedSkill) {
+    private void removeAssociatedQuizAttempts(UserPerformedSkill performedSkill, boolean auditDeletion, Set<Integer> removedEventIds) {
         List<Integer> quizRefIds = quizToSkillDefRepo.getQuizRefIdsBySkillRefId(performedSkill.skillRefId)
         if (quizRefIds) {
             quizRefIds.each {Integer quizRefId ->
-                List<UserQuizAttempt> attempts = userQuizAttemptRepo.findByUserIdAndQuizDefinitionRefIdAndStatus(performedSkill.userId, quizRefId, UserQuizAttempt.QuizAttemptStatus.PASSED)
+                List<UserQuizAttemptRepo.DeletedProjectCleanupAttempt> attempts = userQuizAttemptRepo.deletePassedAttemptsForQuizAndUser(quizRefId, performedSkill.userId)
                 if (attempts) {
-                    attempts.each { UserQuizAttempt userQuizAttempt ->
-                        userQuizAttemptRepo.delete(userQuizAttempt)
-                        log.info("Removed [{}]", userQuizAttempt.toString())
-
-                        List<QuizToSkillDefRepo.ProjectIdAndSkillId> linkedSkills = quizToSkillDefRepo.getSkillsForQuiz(quizRefId)
-                        linkedSkills.each {
-                            List<UserPerformedSkill> userPerformedSkills = performedSkillRepository.findAllBySkillRefIdAndUserId(it.skillRefId, userQuizAttempt.userId)
-                            if (userPerformedSkills) {
-                                List<UserQuizAttempt> attemptsWithInititalRecordRemoved = userPerformedSkills.findAll { it.id != performedSkill.id}
-                                // since this is a quiz-based skill should never be more than 1
-                                attemptsWithInititalRecordRemoved.each {
-                                    removePerformedSkillEvent(it)
-                                }
+                    if (auditDeletion) {
+                        recordQuizAttemptDeletions(attempts, performedSkill.projectId, performedSkill.userId, 'Delete Skill Event')
+                    }
+                    // Do not acquire other projects' reporting locks while holding the deleted attempt row lock.
+                    propagateUpdatesToQuizSkillsAndImportedSkills(performedSkill.projectId, performedSkill.userId, [quizRefId], false)
+                    List<QuizToSkillDefRepo.ProjectIdAndSkillId> linkedSkills = quizToSkillDefRepo.getSkillsForQuiz(quizRefId)
+                            .findAll { it.projectId.equalsIgnoreCase(performedSkill.projectId) }
+                    linkedSkills.each {
+                        List<UserPerformedSkill> userPerformedSkills = performedSkillRepository.findAllBySkillRefIdAndUserId(it.skillRefId, performedSkill.userId)
+                        userPerformedSkills.each { UserPerformedSkill event ->
+                            if (removedEventIds.add(event.id)) {
+                                removePerformedSkillEvent(event)
                             }
                         }
                     }
@@ -439,15 +601,19 @@ class SkillEventAdminService {
     }
 
     @Profile
-    private void removePerformedSkillEvents(List<UserPerformedSkill> performedSkills) {
+    private void removePerformedSkillEvents(List<UserPerformedSkill> performedSkills, boolean auditDeletion = false) {
         if (performedSkills) {
             log.info("Deleting [{}] performed skills [{}] for user [{}]", performedSkills.size(), performedSkills.first(), performedSkills.first().userId)
+            Set<Integer> removedEventIds = new HashSet<>()
             for (UserPerformedSkill performedSkill : performedSkills) {
+                if (!removedEventIds.add(performedSkill.id)) {
+                    continue
+                }
                 String userId = performedSkill.userId
                 log.debug("Deleting skill [{}] for user [{}]", performedSkill, userId)
 
                 removePerformedSkillEvent(performedSkill)
-                removeAssociatedQuizAttempts(performedSkill)
+                removeAssociatedQuizAttempts(performedSkill, auditDeletion, removedEventIds)
             }
         }
     }
@@ -490,13 +656,15 @@ class SkillEventAdminService {
         log.info("Updating points and achievements after skill was removed for userId=[{}], projectId=[{}], skillId=[{}], numExistingPerformedSkills=[{}]",
                 userId, skillDefinitionMin.projectId, skillDefinitionMin.skillId, numExistingPerformedSkills)
         updateUserPoints(userId, skillDefinitionMin, skillDefinitionMin.skillId)
-        boolean requestedSkillCompleted = hasReachedMaxPoints(numExistingPerformedSkills, skillDefinitionMin)
-        if (requestedSkillCompleted) {
+        if (hasReachedMaxPoints(numExistingPerformedSkills, skillDefinitionMin) &&
+                !hasReachedMaxPoints(numExistingPerformedSkills - 1, skillDefinitionMin)) {
             checkForBadgesAchieved(userId, skillDefinitionMin)
             //this removes the skill achievements
             achievedLevelRepo.deleteByProjectIdAndSkillIdAndUserIdAndLevel(skillDefinitionMin.projectId, skillDefinitionMin.skillId, userId, null)
         }
-        removeGroupAchievementIfNeeded(skillDefinitionMin)
+        if (skillDefinitionMin.groupId) {
+            batchOperationsTransactionalAccessor.removeGroupAchievementsForSkillsForASpecificUser([skillDefinitionMin.id], userId)
+        }
         SkillEventResult skillEventResult = new SkillEventResult(projectId: skillDefinitionMin.projectId, skillId: skillDefinitionMin.skillId, name: skillDefinitionMin.name)
         checkParentGraph(skillEventResult, userId, skillDefinitionMin)
         deleteProjectLevelIfNecessary(skillDefinitionMin.projectId, userId, numExistingPerformedSkills.toInteger())
@@ -504,25 +672,19 @@ class SkillEventAdminService {
     }
 
     @Profile
-    private void removeGroupAchievementIfNeeded(SkillDefMin skillDefinitionMin) {
-        log.info("removeGroupAchievementIfNeeded: ${skillDefinitionMin.projectId} - ${skillDefinitionMin.skillId} - ${skillDefinitionMin.groupId}")
-        if (skillDefinitionMin.groupId) {
-            SkillDef group = ruleSetDefGraphService.getMyGroupParent(skillDefinitionMin.id)
-            if (group) {
-                long userAchievementNumRemoved = achievedLevelRepo.deleteAllBySkillRefId(group.id)
-                log.info("Removed [{}] UserAchievement records for group.id=[{}({})]", userAchievementNumRemoved, group.skillId, group.id)
-            }
-        }
-    }
-
-    @Profile
     private void performBulkReportSkillNotifications(Map<String, SkillEventResult> results) {
         results.each { String userId, SkillEventResult result ->
-            if (result.skillApplied) {
-                skillEventPublisher.publishSkillUpdate(result, userId)
+            try {
+                if (result.skillApplied) {
+                    skillEventPublisher.publishSkillUpdate(result, userId)
+                }
+                metricsLogger.logSkillReported(userId, result)
+                matomoReporter.reportSkill(userId, result.projectId, result.skillId)
+            } catch (RuntimeException failure) {
+                // A publication failure must not turn committed awards into retry candidates.
+                log.error('Failed to publish committed bulk skill report for user [{}], project [{}], skill [{}]',
+                        userId, result.projectId, result.skillId, failure)
             }
-            metricsLogger.logSkillReported(userId, result)
-            matomoReporter.reportSkill(userId, result.projectId, result.skillId)
         }
     }
 
@@ -637,8 +799,4 @@ class SkillEventAdminService {
         return skillDefinition
     }
 
-    static class BulkUserLookupResult {
-        List<String> requestedUserIds
-        List<String> userIdsErrored = []
-    }
 }

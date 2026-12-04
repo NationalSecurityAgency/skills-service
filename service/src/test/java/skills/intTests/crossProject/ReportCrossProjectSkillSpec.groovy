@@ -15,11 +15,16 @@
  */
 package skills.intTests.crossProject
 
-
+import groovy.json.JsonSlurper
+import org.springframework.http.HttpMethod
+import org.springframework.http.ResponseEntity
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsFactory
 import skills.intTests.utils.SkillsService
+import skills.storage.model.SkillDef
+import skills.storage.model.auth.RoleName
+import spock.lang.IgnoreIf
 
 import static skills.intTests.utils.SkillsFactory.createBadge
 
@@ -53,6 +58,196 @@ class ReportCrossProjectSkillSpec extends DefaultIntSpec {
         res.completed.find { it.type == "Skill" }
         res.completed.find { it.type == "Subject" }
         res.completed.find { it.type == "Overall" }
+    }
+
+    def "cross-project #method reporting for another learner requires destination project admin authority"() {
+        List<String> users = getRandomUsers(4)
+        SkillsService contextAdmin = createService(users[0])
+        SkillsService destinationAdmin = createService(users[1])
+        SkillsService destinationApprover = createService(users[2])
+        SkillsService learner = createService(users[3])
+
+        Map contextProject = SkillsFactory.createProject(1)
+        Map contextSkill = SkillsFactory.createSkills(1, 1, 1, 100)[0]
+        contextAdmin.createProjectAndSubjectAndSkills(contextProject, SkillsFactory.createSubject(1, 1), [contextSkill])
+
+        Map destinationProject = SkillsFactory.createProject(2)
+        Map destinationSkill = SkillsFactory.createSkills(1, 2, 2, 100)[0]
+        destinationAdmin.createProjectAndSubjectAndSkills(destinationProject, SkillsFactory.createSubject(2, 2), [destinationSkill])
+
+        destinationAdmin.shareSkill(destinationProject.projectId, destinationSkill.skillId, contextProject.projectId)
+        contextAdmin.addLearningPathPrerequisite(contextProject.projectId, contextSkill.skillId, destinationProject.projectId, destinationSkill.skillId)
+        destinationAdmin.addUserRole(destinationApprover.userName, destinationProject.projectId, RoleName.ROLE_PROJECT_APPROVER.name())
+
+        String path = "api/projects/${contextProject.projectId}/crossProject/${destinationProject.projectId}/skills/${destinationSkill.skillId}"
+        Map report = [userId: learner.getUserId(learner.userName)]
+
+        when:
+        ResponseEntity<String> contextAdminResponse = contextAdmin.wsHelper.rawRequest(method, path, report)
+        ResponseEntity<String> destinationApproverResponse = destinationApprover.wsHelper.rawRequest(method, path, report)
+
+        then:
+        contextAdminResponse.statusCode.value() == 403
+        destinationApproverResponse.statusCode.value() == 403
+        learner.getSingleSkillSummaryForCurrentUser(destinationProject.projectId, destinationSkill.skillId).points == 0
+
+        when:
+        ResponseEntity<String> destinationAdminResponse = destinationAdmin.wsHelper.rawRequest(method, path, report)
+
+        then:
+        destinationAdminResponse.statusCode.value() == 200
+        new JsonSlurper().parseText(destinationAdminResponse.body).skillApplied
+        learner.getSingleSkillSummaryForCurrentUser(destinationProject.projectId, destinationSkill.skillId).points == destinationSkill.pointIncrement
+
+        where:
+        method << [HttpMethod.POST, HttpMethod.PUT]
+    }
+
+    def "destination project admins and root users can skip approval for a cross-project skill"() {
+        List<String> users = getRandomUsers(2)
+        SkillsService contextAdmin = createService(users[0])
+        SkillsService destinationAdmin = createService(users[1])
+        SkillsService rootUser = createRootSkillService()
+
+        Map contextProject = SkillsFactory.createProject(1)
+        Map contextSkill = SkillsFactory.createSkills(1, 1, 1, 100)[0]
+        contextAdmin.createProjectAndSubjectAndSkills(contextProject, SkillsFactory.createSubject(1, 1), [contextSkill])
+
+        Map destinationProject = SkillsFactory.createProject(2)
+        Map destinationSkill = SkillsFactory.createSkills(1, 2, 2, 100)[0]
+        destinationSkill.selfReportingType = SkillDef.SelfReportingType.Approval
+        destinationAdmin.createProjectAndSubjectAndSkills(destinationProject, SkillsFactory.createSubject(2, 2), [destinationSkill])
+
+        destinationAdmin.shareSkill(destinationProject.projectId, destinationSkill.skillId, contextProject.projectId)
+        contextAdmin.addLearningPathPrerequisite(contextProject.projectId, contextSkill.skillId, destinationProject.projectId, destinationSkill.skillId)
+
+        when:
+        contextAdmin.reportCrossProjectSkill(contextProject.projectId, destinationProject.projectId, destinationSkill.skillId, null, null, null, true)
+
+        then:
+        SkillsClientException ex = thrown(SkillsClientException)
+        ex.message.contains('Only project admins and root users can apply approval-based skills without approval')
+        contextAdmin.getSingleSkillSummaryForCurrentUser(destinationProject.projectId, destinationSkill.skillId).points == 0
+
+        when:
+        def result = destinationAdmin.reportCrossProjectSkill(contextProject.projectId, destinationProject.projectId, destinationSkill.skillId, null, null, null, true).body
+
+        then:
+        result.skillApplied
+        result.pointsEarned == destinationSkill.pointIncrement
+        destinationAdmin.getSingleSkillSummaryForCurrentUser(destinationProject.projectId, destinationSkill.skillId).points == destinationSkill.pointIncrement
+
+        when:
+        def rootResult = rootUser.reportCrossProjectSkill(contextProject.projectId, destinationProject.projectId, destinationSkill.skillId, null, null, null, true).body
+
+        then:
+        rootResult.skillApplied
+        rootResult.pointsEarned == destinationSkill.pointIncrement
+        rootUser.getSingleSkillSummaryForCurrentUser(destinationProject.projectId, destinationSkill.skillId).points == destinationSkill.pointIncrement
+    }
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def "a proxied destination admin can request approval but cannot skip it for a cross-project skill"() {
+        List<String> users = getRandomUsers(2)
+        SkillsService contextAdmin = createService(users[0])
+        SkillsService destinationAdmin = createService(users[1])
+
+        Map contextProject = SkillsFactory.createProject(1)
+        Map contextSkill = SkillsFactory.createSkills(1, 1, 1, 100)[0]
+        contextAdmin.createProjectAndSubjectAndSkills(contextProject, SkillsFactory.createSubject(1, 1), [contextSkill])
+        Map destinationProject = SkillsFactory.createProject(2)
+        Map destinationSkill = SkillsFactory.createSkills(1, 2, 2, 100)[0]
+        destinationSkill.selfReportingType = SkillDef.SelfReportingType.Approval
+        destinationAdmin.createProjectAndSubjectAndSkills(destinationProject, SkillsFactory.createSubject(2, 2), [destinationSkill])
+        destinationAdmin.shareSkill(destinationProject.projectId, destinationSkill.skillId, contextProject.projectId)
+        contextAdmin.addLearningPathPrerequisite(contextProject.projectId, contextSkill.skillId, destinationProject.projectId, destinationSkill.skillId)
+
+        contextAdmin.setProxyCredentials(contextProject.projectId, contextAdmin.getClientSecret(contextProject.projectId))
+        String token = contextAdmin.wsHelper.getTokenForUser(destinationAdmin.userName)
+        String path = "api/projects/${contextProject.projectId}/crossProject/${destinationProject.projectId}/skills/${destinationSkill.skillId}"
+
+        when:
+        ResponseEntity<String> overrideResponse
+        ResponseEntity<String> approvalResponse
+        contextAdmin.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${token}"
+        try {
+            overrideResponse = contextAdmin.wsHelper.rawRequest(HttpMethod.PUT, path, [doNotRequireApproval: true])
+            approvalResponse = contextAdmin.wsHelper.rawRequest(HttpMethod.PUT, path, [:])
+        } finally {
+            contextAdmin.wsHelper.restTemplateWrapper.authenticationToken = null
+        }
+
+        then:
+        overrideResponse.statusCode.value() == 400
+        new JsonSlurper().parseText(overrideResponse.body).errorCode == 'AccessDenied'
+        approvalResponse.statusCode.value() == 200
+        new JsonSlurper().parseText(approvalResponse.body).explanation == 'Skill was submitted for approval'
+        destinationAdmin.getSingleSkillSummaryForCurrentUser(destinationProject.projectId, destinationSkill.skillId).points == 0
+    }
+
+    def "cross-project #method reporting requires invite-only access to the #protectedProject project"() {
+        SkillsService learner = createService(getRandomUsers(1)[0])
+        Map contextProject = SkillsFactory.createProject(1)
+        Map contextSkill = SkillsFactory.createSkills(1, 1, 1, 100)[0]
+        skillsService.createProjectAndSubjectAndSkills(contextProject, SkillsFactory.createSubject(1, 1), [contextSkill])
+        Map destinationProject = SkillsFactory.createProject(2)
+        Map destinationSkill = SkillsFactory.createSkills(1, 2, 2, 100)[0]
+        skillsService.createProjectAndSubjectAndSkills(destinationProject, SkillsFactory.createSubject(2, 2), [destinationSkill])
+        skillsService.shareSkill(destinationProject.projectId, destinationSkill.skillId, contextProject.projectId)
+        skillsService.addLearningPathPrerequisite(contextProject.projectId, contextSkill.skillId, destinationProject.projectId, destinationSkill.skillId)
+
+        String protectedProjectId = protectedProject == 'context' ? contextProject.projectId : destinationProject.projectId
+        skillsService.configuredProjectAsInviteOnly(protectedProjectId)
+        String path = "api/projects/${contextProject.projectId}/crossProject/${destinationProject.projectId}/skills/${destinationSkill.skillId}"
+
+        expect:
+        learner.wsHelper.rawRequest(method, path, [:]).statusCode.value() == 403
+
+        when:
+        skillsService.addProjectAdmin(protectedProjectId, learner.userName)
+
+        then:
+        learner.getSingleSkillSummaryForCurrentUser(destinationProject.projectId, destinationSkill.skillId).points == 0
+
+        when:
+        ResponseEntity<String> allowed = learner.wsHelper.rawRequest(method, path, [:])
+
+        then:
+        allowed.statusCode.value() == 200
+        new JsonSlurper().parseText(allowed.body).skillApplied
+        learner.getSingleSkillSummaryForCurrentUser(destinationProject.projectId, destinationSkill.skillId).points == destinationSkill.pointIncrement
+
+        where:
+        method          | protectedProject
+        HttpMethod.POST | 'context'
+        HttpMethod.PUT  | 'context'
+        HttpMethod.POST | 'destination'
+        HttpMethod.PUT  | 'destination'
+    }
+
+    def "cross-project #method reporting checks the destination community before checking the link"() {
+        List<String> users = getRandomUsers(2)
+        SkillsService owner = createService(users[0])
+        SkillsService learner = createService(users[1])
+        createRootSkillService().saveUserTag(owner.userName, 'dragons', ['DivineDragon'])
+        Map contextProject = SkillsFactory.createProject(1)
+        owner.createProject(contextProject)
+        Map destinationProject = SkillsFactory.createProject(2) + [enableProtectedUserCommunity: true]
+        Map destinationSkill = SkillsFactory.createSkills(1, 2, 2, 100)[0]
+        owner.createProjectAndSubjectAndSkills(destinationProject, SkillsFactory.createSubject(2, 2), [destinationSkill])
+        String path = "api/projects/${contextProject.projectId}/crossProject/${destinationProject.projectId}/skills/${destinationSkill.skillId}"
+
+        when:
+        ResponseEntity<String> denied = learner.wsHelper.rawRequest(method, path, [:])
+        ResponseEntity<String> unlinked = owner.wsHelper.rawRequest(method, path, [:])
+
+        then:
+        denied.statusCode.value() == 403
+        unlinked.statusCode.value() == 400
+        new JsonSlurper().parseText(unlinked.body).errorCode == 'BadParam'
+
+        where:
+        method << [HttpMethod.POST, HttpMethod.PUT]
     }
 
     def "not allowed to report cross-project skill unless it's part of the Learning Path for that project"() {

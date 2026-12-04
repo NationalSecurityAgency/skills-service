@@ -119,6 +119,7 @@ class BatchOperationsTransactionalAccessor {
     @Autowired
     UserPerformedSkillRepo userPerformedSkillRepo
 
+
     @Autowired
     UserCommunityService userCommunityService
 
@@ -490,10 +491,19 @@ class BatchOperationsTransactionalAccessor {
 
     @Transactional
     @Profile
-    void batchRemovePerformedSkillsForUserAndSpecificSkills(String userId, String projectId, List<Integer> skillRefIds) {
+    void batchRemovePerformedSkillsForUserAndSpecificSkills(String userId, String projectId, List<Integer> skillRefIds,
+                                                            boolean preserveOtherActivity = false) {
+        if (preserveOtherActivity) {
+            // Match the cleanup worker's lock order when called directly.
+            lockingService.lockEventCompaction()
+        }
         lockingService.lockForSkillReporting(userId, projectId)
+        if (preserveOtherActivity) {
+            userEventsRepo.removePerformedSkillActivity(userId, skillRefIds)
+        } else {
+            userEventsRepo.deleteAllByUserIdAndSkillRefIdIn(userId, skillRefIds)
+        }
         userPerformedSkillRepo.deleteAllByUserIdAndSkillRefIdIn(userId, skillRefIds)
-        userEventsRepo.deleteAllByUserIdAndSkillRefIdIn(userId, skillRefIds)
         userPointsRepo.deleteAllByUserIdAndSkillRefIdIn(userId, skillRefIds)
         userAchievedLevelRepo.deleteAllBySkillRefIdInAndUserId(skillRefIds, userId)
 
@@ -548,14 +558,18 @@ class BatchOperationsTransactionalAccessor {
     }
 
     @Profile
-    private void removeGroupAchievementsForSkillsForASpecificUser(List<Integer> skillRefIds, String userId) {
+    void removeGroupAchievementsForSkillsForASpecificUser(List<Integer> skillRefIds, String userId) {
         List<SkillDef> groups = skillRefIds.collect {
             ruleSetDefGraphService.getMyGroupParent(it)
         }.findAll { it != null }.unique { it.id }
         if (groups) {
             groups.each { SkillDef group ->
-                long userAchievementNumRemoved = userAchievedLevelRepo.deleteAllBySkillRefIdAndUserId(group.id, userId)
-                log.info("Removed [{}] UserAchievement records for user=[{}], group.id=[{}({})]", userAchievementNumRemoved, userId, group.skillId, group.id)
+                int required = skillsGroupAdminService.getActualNumSkillsRequred(group.numSkillsRequired, group.id)
+                int achieved = userAchievedLevelRepo.countAchievedChildren(userId, group.projectId, group.skillId, SkillRelDef.RelationshipType.SkillsGroupRequirement)
+                if (achieved < required) {
+                    long userAchievementNumRemoved = userAchievedLevelRepo.deleteAllBySkillRefIdAndUserId(group.id, userId)
+                    log.info("Removed [{}] UserAchievement records for user=[{}], group.id=[{}({})]", userAchievementNumRemoved, userId, group.skillId, group.id)
+                }
             }
         }
     }

@@ -552,9 +552,17 @@ class SkillsService {
         wsHelper.adminDelete(url, props)
     }
 
+    def deleteSkillEventBatch(String projectId, String userId, List<Integer> ids) {
+        wsHelper.adminDelete("/projects/${projectId}/users/${userId}/events/bulkDelete", ids)
+    }
+
     def deleteAllSkillEvents(Map props) {
         String url = "/projects/${props.projectId}/users/${props.userId}/events"
         wsHelper.adminDelete(url, props)
+    }
+
+    Map removeUserFromProject(String projectId, String userId) {
+        return wsHelper.adminDelete("/projects/${projectId}/users/${userId}")
     }
 
     def getSkill(Map props) {
@@ -689,8 +697,8 @@ class SkillsService {
         return wsHelper.adminPost("/projects/${projectId}/reportSkillEvents", props ?: null)
     }
 
-    def reportCrossProjectSkill(String projId, String crossProjectId, String otherProjId, String optionalUserId = null, Date optionalDate = null, String optionalApprovalMsg = null) {
-        String url = "/projects/${projId}/crossProject/${crossProjectId}/skills/${otherProjId}"
+    def reportCrossProjectSkill(String projId, String crossProjectId, String skillId, String optionalUserId = null, Date optionalDate = null, String optionalApprovalMsg = null, boolean doNotRequireApproval = false) {
+        String url = "/projects/${projId}/crossProject/${crossProjectId}/skills/${skillId}"
         Map params = [:]
 
         if (optionalUserId) {
@@ -702,6 +710,9 @@ class SkillsService {
         }
         if (optionalApprovalMsg) {
             params.approvalRequestedMsg = optionalApprovalMsg
+        }
+        if (doNotRequireApproval) {
+            params.doNotRequireApproval = true
         }
 
         return wsHelper.apiPost(url, params ?: null)
@@ -2563,6 +2574,9 @@ class SkillsService {
     }
     def archiveUsers(List<String> userIds, String projectId) {
         return wsHelper.adminPost("/projects/${projectId}/users/archive", [userIds: userIds])
+    }
+    Map getArchivedUsers(String projectId) {
+        return wsHelper.adminGet("/projects/${projectId}/users/archive?page=1&limit=10&orderBy=userId&ascending=true".toString())
     }
     def restoreArchivedUser(String userId, String projectId) {
         return wsHelper.adminPost("/projects/${projectId}/users/${userId}/restore", [:])

@@ -21,8 +21,11 @@ import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.scheduling.annotation.Async
 import org.springframework.stereotype.Service
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import skills.utils.MatomoReporter
 import skills.utils.MetricsLogger
+import skills.utils.RetryUtil
 
 @Service
 @CompileStatic
@@ -51,6 +54,7 @@ class SkillEventsService {
         boolean isFromPassingQuiz = false
         String approvalRequestedMsg
         boolean forAnotherUser = false
+        boolean bulkReportForAnotherUser = false
         boolean doNotRequireApproval = false
 
         SkillApprovalParams(){}
@@ -65,17 +69,50 @@ class SkillEventsService {
             this.doNotRequireApproval = doNotRequireApproval
         }
     }
-    static SkillApprovalParams defaultSkillApprovalParams = new SkillApprovalParams()
 
     @Profile
-    SkillEventResult reportSkill(String projectId, String skillId, String userId, Boolean notifyIfNotApplied, Date incomingSkillDate, SkillApprovalParams skillApprovalParams = defaultSkillApprovalParams) {
-        SkillEventResult result = skillEventsTransactionalService.reportSkillInternal(projectId, skillId, userId, incomingSkillDate, skillApprovalParams)
-        if (notifyIfNotApplied || result.skillApplied) {
+    SkillEventResult reportSkill(String projectId, String skillId, String userId, Boolean notifyIfNotApplied, Date incomingSkillDate, SkillApprovalParams skillApprovalParams = new SkillApprovalParams()) {
+        return reportSkillWithDate(projectId, skillId, userId, notifyIfNotApplied, SkillDate.fromIncomingDate(incomingSkillDate), skillApprovalParams)
+    }
+
+    SkillEventResult reportSkillWithDate(String projectId, String skillId, String userId, Boolean notifyIfNotApplied, SkillDate skillDate, SkillApprovalParams skillApprovalParams) {
+        boolean joinsTransaction = TransactionSynchronizationManager.isActualTransactionActive()
+        // If the award joins another transaction, only its owner can retry after rollback.
+        SkillEventResult result
+        if (joinsTransaction) {
+            result = skillEventsTransactionalService.reportSkillWithDate(projectId, skillId, userId, skillDate, skillApprovalParams)
+        } else {
+            result = RetryUtil.retryPostgresDeadlockOnce("skill report for project [${projectId}], skill [${skillId}]") {
+                skillEventsTransactionalService.reportSkillWithDate(projectId, skillId, userId, skillDate, skillApprovalParams)
+            }
+        }
+        boolean publishUpdate = notifyIfNotApplied || result.skillApplied
+        if (joinsTransaction) {
+            // The outer transaction can still roll back this award.
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                void afterCommit() {
+                    try {
+                        publishSkillReport(userId, result, publishUpdate)
+                    } catch (RuntimeException failure) {
+                        // The award has committed; a publication failure must not retry it.
+                        log.error('Failed to publish committed skill report for user [{}], project [{}], skill [{}]',
+                                userId, result.projectId, result.skillId, failure)
+                    }
+                }
+            })
+        } else {
+            publishSkillReport(userId, result, publishUpdate)
+        }
+        return result
+    }
+
+    private void publishSkillReport(String userId, SkillEventResult result, boolean publishUpdate) {
+        if (publishUpdate) {
             skillEventPublisher.publishSkillUpdate(result, userId)
         }
         metricsLogger.logSkillReported(userId, result)
         matomoReporter.reportSkill(userId, result.projectId, result.skillId)
-        return result
     }
 
     @Async

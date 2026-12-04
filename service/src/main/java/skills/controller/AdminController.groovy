@@ -762,6 +762,15 @@ class AdminController {
 
         SkillsValidator.isTrue(!skillCatalogService.isSkillImportedFromCatalog(projectId, skillId), "Cannot configure expiration attribute on skills imported from the catalog")
         SkillsValidator.isTrue(!SkillReuseIdUtil.isTagged(skillId), "Cannot configure expiration attribute on skills that are reused")
+        String expirationType = skillExpirationAttrsRequest.expirationType
+        boolean calendarExpiration = expirationType == ExpirationAttrs.MONTHLY || expirationType == ExpirationAttrs.YEARLY
+        if (calendarExpiration || expirationType == ExpirationAttrs.DAILY) {
+            Integer interval = skillExpirationAttrsRequest.every
+            SkillsValidator.isTrue(interval != null && interval > 0, 'Expiration interval (every) must be greater than zero.', projectId, skillId)
+        }
+        if (calendarExpiration) {
+            SkillsValidator.isNotNull(skillExpirationAttrsRequest.nextExpirationDate, 'Next expiration date (nextExpirationDate)', projectId, skillId)
+        }
         skillAttributeService.saveExpirationAttrs(projectId, skillId, skillExpirationAttrsRequest)
         return new RequestResult(success: true)
     }
@@ -949,6 +958,15 @@ class AdminController {
         SkillsValidator.isNotBlank(skillId, "Skill Id", projectId)
 
         skillsAdminService.deleteSkill(projectId, skillId)
+    }
+
+    @RequestMapping(value = "/projects/{projectId}/users/{userId}", method = RequestMethod.DELETE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseBody
+    RequestResult removeUserFromProject(@PathVariable("projectId") String projectId,
+                                        @PathVariable("userId") String userId) {
+        SkillsValidator.isNotBlank(projectId, "Project Id")
+        SkillsValidator.isNotBlank(userId, "User Id", projectId)
+        return skillEventService.removeUserFromProject(projectId, userId.toLowerCase(Locale.ROOT))
     }
 
     @RequestMapping(value = "/projects/{projectId}/users/{userId}/events", method = RequestMethod.DELETE, produces = MediaType.APPLICATION_JSON_VALUE)

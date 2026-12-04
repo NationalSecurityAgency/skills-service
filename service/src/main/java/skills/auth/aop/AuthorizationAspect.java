@@ -17,6 +17,7 @@ package skills.auth.aop;
 
 import callStack.profiler.Profile;
 import groovy.util.logging.Slf4j;
+import jakarta.servlet.http.HttpServletRequest;
 import org.apache.commons.lang3.StringUtils;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
@@ -30,6 +31,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.SpringSecurityMessageSource;
 import org.springframework.stereotype.Component;
+import skills.auth.UserAuthService;
 import skills.auth.UserInfo;
 import skills.auth.UserInfoService;
 import skills.auth.UserSkillsGrantedAuthority;
@@ -39,7 +41,9 @@ import skills.storage.model.auth.RoleName;
 import java.util.Collection;
 
 import static skills.auth.AuthUtils.RequestAttributes;
+import static skills.auth.AuthUtils.getCrossProjectReportDestination;
 import static skills.auth.AuthUtils.getRequestAttributes;
+import static skills.auth.AuthUtils.getServletRequest;
 
 @Aspect
 @Component
@@ -55,14 +59,22 @@ class AuthorizationAspect {
     private UserInfoService userInfoService;
 
     @Autowired
-    skills.auth.UserAuthService userAuthService;
+    private UserAuthService userAuthService;
 
     @Around(value = "@within(skills.auth.aop.AdminOrApproverGetRequestUsersOnlyWhenUserIdSupplied) || @annotation(skills.auth.aop.AdminOrApproverGetRequestUsersOnlyWhenUserIdSupplied)")
     Object authorizeAdmin(ProceedingJoinPoint joinPoint) throws Throwable {
         String userIdProvided = getUserIdParam(joinPoint);
-        if (StringUtils.isNotBlank(userIdProvided)) {
-            UserInfo userInfo = userInfoService.getCurrentUser();
-            checkAccess(userInfo);
+        if (StringUtils.isNotEmpty(userIdProvided)) {
+            HttpServletRequest request = getServletRequest();
+            String destinationProjectId = request != null ? getCrossProjectReportDestination(request) : null;
+            if (destinationProjectId != null) {
+                UserInfo userInfo = userInfoService.getCurrentUser();
+                if (userInfo == null || userInfo.isProxied() || !userAuthService.isUserProjectAdmin(userInfo, destinationProjectId)) {
+                    throw accessDenied(userInfo);
+                }
+            } else if (StringUtils.isNotBlank(userIdProvided)) {
+                checkAccess(userInfoService.getCurrentUser());
+            }
         }
         return joinPoint.proceed();
     }
@@ -94,10 +106,14 @@ class AuthorizationAspect {
         }
 
         if (!foundRole) {
-            log.trace("Access is denied for userName=[{}]", userInfo.getUsername());
-            throw new AccessDeniedException(messages.getMessage(
-                    "AbstractAccessDecisionManager.accessDenied", "Access is denied"));
+            throw accessDenied(userInfo);
         }
+    }
+
+    private AccessDeniedException accessDenied(UserInfo userInfo) {
+        log.trace("Access is denied for userName=[{}]", userInfo != null ? userInfo.getUsername() : null);
+        return new AccessDeniedException(messages.getMessage(
+                "AbstractAccessDecisionManager.accessDenied", "Access is denied"));
     }
 
     @Profile

@@ -17,8 +17,10 @@ package skills.intTests.reportSkills
 
 import groovy.util.logging.Slf4j
 import skills.intTests.utils.DefaultIntSpec
+import skills.intTests.utils.QuizDefFactory
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsFactory
+import skills.intTests.utils.SkillsService
 import spock.lang.Requires
 
 @Slf4j
@@ -50,6 +52,173 @@ class BulkReportSkillsSpecs extends DefaultIntSpec {
         res.body.userIdsAppliedCount == sampleUserIds.size()
         res.body.userIdsNotAppliedCount == 0
         res.body.userIdsErrored.size() == 0
+    }
+
+    def "bulk reporting returns committed awards and only the learner whose retry failed"() {
+        Map skill = SkillsFactory.createSkill(1, 1, 1, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(SkillsFactory.createProject(), SkillsFactory.createSubject(), [skill])
+        List<String> users = getRandomUsers(3)
+        SkillsService first = createService(users[0])
+        SkillsService failed = createService(users[1])
+        SkillsService last = createService(users[2])
+        String failedStoredUserId = userAttrsRepo.findByUserIdIgnoreCase(users[1]).userId
+        String failedRequestId = skillsService.getUserId(users[1], false)
+        Date reportDate = new Date()
+        jdbcTemplate.execute("""create function bulk_award_test_failure() returns trigger language plpgsql as \$\$
+            begin
+                if new.user_id = '${failedStoredUserId}' and new.project_id = '${skill.projectId}' then
+                    raise exception 'injected bulk award deadlock' using errcode = '40P01';
+                end if;
+                return new;
+            end;
+            \$\$""")
+        jdbcTemplate.execute('''create trigger bulk_award_test_failure before insert on user_performed_skill
+            for each row execute function bulk_award_test_failure()''')
+
+        when:
+        Map result = skillsService.bulkAddSkill(skill, users + users[1], reportDate).body
+
+        then:
+        result.userIdsAppliedCount == 2
+        result.userIdsNotAppliedCount == 0
+        result.userIdsErrored == [failedRequestId]
+        first.getSkillsSummaryForCurrentUser(skill.projectId).points == 100
+        failed.getSkillsSummaryForCurrentUser(skill.projectId).points == 0
+        last.getSkillsSummaryForCurrentUser(skill.projectId).points == 100
+
+        when:
+        jdbcTemplate.execute('drop trigger bulk_award_test_failure on user_performed_skill')
+        Map retry = skillsService.bulkAddSkill(skill, result.userIdsErrored, reportDate).body
+
+        then:
+        retry.userIdsAppliedCount == 1
+        retry.userIdsErrored == []
+        failed.getSkillsSummaryForCurrentUser(skill.projectId).points == 100
+
+        cleanup:
+        jdbcTemplate.execute('drop trigger if exists bulk_award_test_failure on user_performed_skill')
+        jdbcTemplate.execute('drop function if exists bulk_award_test_failure()')
+    }
+
+    def "bulk reporting retries a deadlock during points insertion"() {
+        Map skill = SkillsFactory.createSkill(1, 1, 1, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(SkillsFactory.createProject(), SkillsFactory.createSubject(), [skill])
+        String userId = getRandomUsers(1)[0]
+        SkillsService learner = createService(userId)
+        String storedUserId = userAttrsRepo.findByUserIdIgnoreCase(userId).userId
+        jdbcTemplate.execute('create sequence bulk_points_test_attempts')
+        jdbcTemplate.execute("""create function bulk_points_test_failure() returns trigger language plpgsql as \$\$
+            begin
+                if new.user_id = '${storedUserId}' and new.project_id = '${skill.projectId}' and new.skill_id is null then
+                    if nextval('bulk_points_test_attempts') = 1 then
+                        raise exception 'injected points insertion deadlock' using errcode = '40P01';
+                    end if;
+                end if;
+                return new;
+            end;
+            \$\$""")
+        jdbcTemplate.execute('''create trigger bulk_points_test_failure before insert on user_points
+            for each row execute function bulk_points_test_failure()''')
+
+        when:
+        Map result = skillsService.bulkAddSkill(skill, [userId], new Date()).body
+
+        then:
+        result.userIdsAppliedCount == 1
+        result.userIdsErrored == []
+        learner.getSkillsSummaryForCurrentUser(skill.projectId).points == 100
+        jdbcTemplate.queryForObject('select last_value from bulk_points_test_attempts', Long) == 2L
+
+        cleanup:
+        jdbcTemplate.execute('drop trigger if exists bulk_points_test_failure on user_points')
+        jdbcTemplate.execute('drop function if exists bulk_points_test_failure()')
+        jdbcTemplate.execute('drop sequence if exists bulk_points_test_attempts')
+    }
+
+    def "bulk reporting awards a repeated learner only once on a multi-occurrence skill"() {
+        Map skill = SkillsFactory.createSkill(1, 1, 1, 0, 3, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(SkillsFactory.createProject(), SkillsFactory.createSubject(), [skill])
+        String userId = getRandomUsers(1)[0]
+        SkillsService learner = createService(userId)
+
+        when:
+        Map result = skillsService.bulkAddSkill(skill, [userId, userId], new Date()).body
+
+        then:
+        result.userIdsAppliedCount == 1
+        result.userIdsNotAppliedCount == 0
+        result.userIdsErrored == []
+        learner.getSkillsSummaryForCurrentUser(skill.projectId).points == 100
+    }
+
+    def "bulk reporting a quiz skill returns a structured validation error"() {
+        Map quiz = QuizDefFactory.createQuiz(1)
+        skillsService.createQuizDef(quiz)
+        Map skill = SkillsFactory.createSkill(1, 1, 1, 0, 1, 0, 100) + [selfReportingType: 'Quiz', quizId: quiz.quizId]
+        skillsService.createProjectAndSubjectAndSkills(SkillsFactory.createProject(), SkillsFactory.createSubject(), [skill])
+        List<String> users = getRandomUsers(2)
+
+        when:
+        skillsService.bulkAddSkill(skill, users, new Date())
+
+        then:
+        SkillsClientException exception = thrown(SkillsClientException)
+        exception.message.contains('errorCode:SkillEventForQuizSkillIsNotAllowed')
+        exception.message.contains('success:false')
+    }
+
+    def "bulk reporting with insufficient subject points returns the subject validation error"() {
+        Map project = SkillsFactory.createProject(1)
+        Map firstSubject = SkillsFactory.createSubject(1, 1)
+        Map secondSubject = SkillsFactory.createSubject(1, 2)
+        Map skill = SkillsFactory.createSkill(1, 2, 26, 0, 1, 0, 10)
+        skillsService.createProjectAndSubjectAndSkills(project, firstSubject, SkillsFactory.createSkills(25, 1, 1))
+        skillsService.createSubject(secondSubject)
+        skillsService.createSkill(skill)
+        List<String> users = getRandomUsers(2)
+
+        when:
+        skillsService.bulkAddSkill(skill, users, new Date())
+
+        then:
+        SkillsClientException exception = thrown(SkillsClientException)
+        exception.message.contains('errorCode:InsufficientSubjectPoints')
+        exception.message.contains("skillId:${secondSubject.subjectId}")
+        exception.message.contains('success:false')
+    }
+
+    def "a dependent quiz subject validation failure affects only the learner with a saved pass"() {
+        Map quiz = QuizDefFactory.createQuiz(1)
+        skillsService.createQuizDef(quiz)
+        skillsService.createQuizQuestionDefs(QuizDefFactory.createChoiceQuestions(1, 1, 2))
+        Map project = SkillsFactory.createProject(1)
+        Map firstSubject = SkillsFactory.createSubject(1, 1)
+        Map secondSubject = SkillsFactory.createSubject(1, 2)
+        Map prerequisite = SkillsFactory.createSkill(1, 1, 1, 0, 1, 0, 100)
+        Map dependent = SkillsFactory.createSkill(1, 2, 2, 0, 1, 0, 10) + [selfReportingType: 'Quiz', quizId: quiz.quizId]
+        Map filler = SkillsFactory.createSkill(1, 2, 3, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(project, firstSubject, [prerequisite])
+        skillsService.createSubject(secondSubject)
+        skillsService.createSkills([dependent, filler])
+        skillsService.addLearningPathPrerequisite(project.projectId, dependent.skillId, prerequisite.skillId)
+        List<String> users = getRandomUsers(2)
+        SkillsService withPass = createService(users[0])
+        SkillsService withoutPass = createService(users[1])
+        Map attempt = withPass.startQuizAttempt(quiz.quizId).body
+        withPass.reportQuizAnswer(quiz.quizId, attempt.id, attempt.questions[0].answerOptions[0].id)
+        assert withPass.completeQuizAttempt(quiz.quizId, attempt.id).body.passed
+        assert withPass.getSkillsSummaryForCurrentUser(project.projectId).points == 0
+        skillsService.deleteSkill(filler)
+
+        when:
+        Map result = skillsService.bulkAddSkill(prerequisite, users, new Date()).body
+
+        then:
+        result.userIdsAppliedCount == 1
+        result.userIdsNotAppliedCount == 0
+        result.userIdsErrored == [skillsService.getUserId(users[0], false)]
+        withPass.getSkillsSummaryForCurrentUser(project.projectId).points == 0
+        withoutPass.getSkillsSummaryForCurrentUser(project.projectId).points == 100
     }
 
     @Requires({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
