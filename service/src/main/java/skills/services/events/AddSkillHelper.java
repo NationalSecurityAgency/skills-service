@@ -85,9 +85,9 @@ public class AddSkillHelper {
                 && !canSkipApproval(contextProjectId, projectId)) {
             throw new SkillException("Only project admins and root users can apply approval-based skills without approval", projectId, skillId, ErrorCode.AccessDenied);
         }
-        boolean forAnotherUser = requestedUserId != null && currentUser != null && !requestedUserId.equalsIgnoreCase(currentUser);
         String idType = (skillEventRequest != null && StringUtils.isNotBlank(skillEventRequest.getUserId())) ? skillEventRequest.getIdType() : null;
         String userId = userInfoService.getUserName(requestedUserId, false, idType);
+        boolean forAnotherUser = currentUser != null && !currentUser.equalsIgnoreCase(userId);
         if (log.isInfoEnabled()) {
             log.info("ReportSkill (ProjectId=[{}], SkillId=[{}], CurrentUser=[{}], RequestUser=[{}], UserId=[{}], RequestDate=[{}], IsRetry=[{}])",
                     projectId, skillId, userInfoService.getCurrentUserId(), requestedUserId, userId, toDateString(requestedTimestamp), isRetry.toString());

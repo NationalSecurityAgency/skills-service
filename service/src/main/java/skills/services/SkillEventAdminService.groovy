@@ -23,6 +23,7 @@ import jakarta.annotation.PostConstruct
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Lazy
+import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import skills.auth.UserInfoService
@@ -35,6 +36,7 @@ import skills.services.admin.SkillCatalogService
 import skills.services.admin.SkillCatalogFinalizationService
 import skills.services.admin.SkillCatalogFinalizationService.FinalizeState
 import skills.services.events.*
+import skills.services.events.SkillEventsService.SkillApprovalParams
 import skills.services.events.pointsAndAchievements.ImportedSkillsAchievementsHandler
 import skills.services.userActions.DashboardAction
 import skills.services.userActions.DashboardItem
@@ -188,6 +190,10 @@ class SkillEventAdminService {
     private Map<String, SkillEventResult> bulkReportSkillsInternal(String projectId, String skillId, List<Map.Entry<String, String>> users, Date incomingSkillDate, List<String> userIdsErrored) {
         Map<String, SkillEventResult> results = [:]
         Set<String> processedUsers = new HashSet<>()
+        String callerId = userInfoService.currentUserId
+        // Authorize the whole batch before any award, even if the first recipient is the caller.
+        SkillApprovalParams approvalParams = new SkillApprovalParams(
+                bulkReportForAnotherUser: users.any { it.value && !it.value.equalsIgnoreCase(callerId) })
         for (Map.Entry<String, String> user : users) {
             String userId = user.value
             if (!userId) {
@@ -202,12 +208,13 @@ class SkillEventAdminService {
             // transaction, so retry only the rolled-back award, never earlier committed awards.
             try {
                 SkillEventResult result = RetryUtil.retryPostgresDeadlockOnce("bulk skill report for project [${projectId}], skill [${skillId}]") {
-                    skillEventsTransactionalService.reportSkillInternal(projectId, skillId, userId, incomingSkillDate)
+                    skillEventsTransactionalService.reportSkillInternal(projectId, skillId, userId, incomingSkillDate, approvalParams)
                 }
                 results.put(userId, result)
             } catch (RuntimeException failure) {
                 // Preserve request-wide validation errors when no learner outcome has committed.
-                if (!results && failure instanceof SkillException && isBulkRequestValidationError(failure, projectId, skillId)) {
+                if (!results && (failure instanceof AccessDeniedException ||
+                        (failure instanceof SkillException && isBulkRequestValidationError(failure, projectId, skillId)))) {
                     throw failure
                 }
                 log.warn('Failed bulk skill report for user [{}], project [{}], skill [{}]', userId, projectId, skillId, failure)

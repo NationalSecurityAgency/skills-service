@@ -20,6 +20,7 @@ import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
 import org.apache.commons.lang3.Validate
 import org.apache.commons.lang3.exception.ExceptionUtils
+import org.springframework.security.access.AccessDeniedException
 import skills.controller.exceptions.SkillException
 
 import java.sql.SQLException
@@ -60,10 +61,8 @@ class RetryUtil {
                 }
                 return res
             } catch (Throwable t) {
-                if (t instanceof SkillException) {
-                    if (t.doNotRetry){
-                        throw t
-                    }
+                if (t instanceof AccessDeniedException || (t instanceof SkillException && t.doNotRetry)) {
+                    throw t
                 }
 
                 if (!attemptsId) {

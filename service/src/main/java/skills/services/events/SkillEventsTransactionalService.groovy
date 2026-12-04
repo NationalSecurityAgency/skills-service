@@ -22,9 +22,13 @@ import org.hibernate.exception.ConstraintViolationException
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.dao.DataIntegrityViolationException
+import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import skills.auth.AuthMode
+import skills.auth.UserAuthService
+import skills.auth.UserInfo
+import skills.auth.UserInfoService
 import skills.controller.exceptions.ErrorCode
 import skills.controller.exceptions.SkillException
 import skills.controller.exceptions.SkillExceptionBuilder
@@ -130,6 +134,12 @@ class SkillEventsTransactionalService {
     @Autowired
     CatalogParticipantBackfillService catalogBackfillService
 
+    @Autowired
+    UserAuthService userAuthService
+
+    @Autowired
+    UserInfoService userInfoService
+
     @Transactional
     void notifyUserOfAchievements(String userId){
         try {
@@ -220,10 +230,17 @@ class SkillEventsTransactionalService {
             if (approvalParams?.doNotRequireApproval) {
                 throw new SkillException("doNotRequireApproval property is not allowed for imported skills", projectId, skillId, ErrorCode.AccessDenied);
             }
-            projectId = skillDefinition.copiedFromProjectId
             skillDefinition = getCopiedFromSkillDef(skillDefinition, userId)
+            projectId = skillDefinition.projectId
             // override it as reused skill's id will not match
             skillId = skillDefinition.skillId
+            if ((approvalParams.forAnotherUser || approvalParams.bulkReportForAnotherUser) &&
+                    !requestedSkill.projectId.equalsIgnoreCase(projectId)) {
+                UserInfo caller = userInfoService.currentUser
+                if (caller == null || caller.isProxied() || !userAuthService.isUserProjectAdmin(caller, projectId, false)) {
+                    throw new AccessDeniedException('Only admins of the native skill project can report an imported skill for another user')
+                }
+            }
         }
         Boolean isMotivationalSkill = skillAttributeService.isMotivationalSkill(projectId, skillId)
         SkillEventResult res = new SkillEventResult(projectId: projectId, skillId: skillId, name: skillDefinition.name, selfReportType: skillDefinition.getSelfReportingType()?.toString(), userId: userId)

@@ -17,7 +17,9 @@ package skills.intTests.catalog
 
 import groovy.json.JsonOutput
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.HttpStatus
 import skills.intTests.utils.SkillsClientException
+import skills.intTests.utils.SkillsService
 import skills.storage.model.SkillApproval
 import skills.storage.model.SkillDef
 import skills.storage.repos.SkillApprovalRepo
@@ -119,6 +121,56 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
         exc.getMessage().contains("explanation:Insufficient project points, skill achievement is disallowed")
         exc.getMessage().contains("errorCode:InsufficientProjectPoints")
         skillsService.getUserStats(project2.projectId, user).userTotalPoints == 0
+    }
+
+
+    def "#reportType reporting an imported Honor System skill for another learner requires native project admin access (invite only: #inviteOnly)"() {
+        List<String> users = getRandomUsers(3)
+        SkillsService sourceAdmin = createService(users[0])
+        SkillsService importingAdmin = createService(users[1])
+        SkillsService learner = createService(users[2])
+
+        Map sourceProject = createProject(1)
+        Map importingProject = createProject(2)
+        Map importingSubject = createSubject(2, 1)
+        Map sourceSkill = createSkill(1, 1, 1, 0, 1, 0, 200) + [selfReportingType: SkillDef.SelfReportingType.HonorSystem]
+        sourceAdmin.createProjectAndSubjectAndSkills(sourceProject, createSubject(1, 1), [sourceSkill])
+        importingAdmin.createProjectAndSubjectAndSkills(importingProject, importingSubject, [createSkill(2, 1, 2, 0, 1, 0, 100)])
+        sourceAdmin.exportSkillToCatalog(sourceProject.projectId, sourceSkill.skillId)
+        importingAdmin.importSkillFromCatalogAndFinalize(importingProject.projectId, importingSubject.subjectId, sourceProject.projectId, sourceSkill.skillId)
+        if (inviteOnly) {
+            sourceAdmin.configuredProjectAsInviteOnly(sourceProject.projectId)
+        }
+
+        Map importedSkill = [projectId: importingProject.projectId, skillId: sourceSkill.skillId]
+        boolean bulk = reportType == 'bulk'
+
+        when:
+        if (bulk) {
+            importingAdmin.bulkAddSkill(importedSkill, [importingAdmin.userName, learner.userName], new Date())
+        } else {
+            importingAdmin.addSkill(importedSkill, learner.userName)
+        }
+
+        then:
+        SkillsClientException denied = thrown()
+        denied.httpStatus == HttpStatus.FORBIDDEN
+        sourceAdmin.getUserStats(sourceProject.projectId, learner.userName).userTotalPoints == 0
+        sourceAdmin.getUserStats(sourceProject.projectId, importingAdmin.userName).userTotalPoints == 0
+        inviteOnly || learner.getSingleSkillSummaryForCurrentUser(sourceProject.projectId, sourceSkill.skillId).points == 0
+
+        when:
+        sourceAdmin.addProjectAdmin(sourceProject.projectId, importingAdmin.userName)
+        Map result = bulk ? importingAdmin.bulkAddSkill(importedSkill, [learner.userName], new Date()).body :
+                importingAdmin.addSkill(importedSkill, learner.userName).body
+
+        then:
+        bulk ? (result.userIdsAppliedCount == 1 && result.userIdsErrored == []) : result.skillApplied
+        sourceAdmin.getUserStats(sourceProject.projectId, learner.userName).userTotalPoints == 200
+        inviteOnly || learner.getSingleSkillSummaryForCurrentUser(sourceProject.projectId, sourceSkill.skillId).points == 200
+
+        where:
+        [reportType, inviteOnly] << [['bulk', 'single'], [false, true]].combinations()
     }
 
 
