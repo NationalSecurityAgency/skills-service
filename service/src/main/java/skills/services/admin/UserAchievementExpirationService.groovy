@@ -207,6 +207,9 @@ class UserAchievementExpirationService {
         ExpirationAttrs expirationAttrs = skillAttributeService.convertAttrs(skillAttributesDef, ExpirationAttrs)
         ExpirationCheck check = new ExpirationCheck(settings: skillAttributesDef, attrs: expirationAttrs)
         if (expirationAttrs.expirationType == ExpirationAttrs.YEARLY || expirationAttrs.expirationType == ExpirationAttrs.MONTHLY) {
+            if (expirationAttrs.every == null || expirationAttrs.every <= 0) {
+                throw new IllegalArgumentException("Calendar expiration interval must be positive for skill [${skillAttributesDef.skillRefId}]")
+            }
             return expirationAttrs.nextExpirationDate.toLocalDateTime().isBefore(now) ? check : null
         } else if (expirationAttrs.expirationType == ExpirationAttrs.DAILY) {
             LocalDateTime achievedOnOlderThan = now.minusDays(expirationAttrs.every)
@@ -413,7 +416,7 @@ class UserAchievementExpirationService {
             }
             ExpirationAttrs attrs = skillAttributeService.convertAttrs(current, ExpirationAttrs)
             if (attrs == cycle) {
-                attrs.nextExpirationDate = getNextExpirationDate(attrs)?.toDate()
+                attrs.nextExpirationDate = getNextExpirationDate(attrs, LocalDateTime.now()).toDate()
                 attrs.calendarCycleCutoff = null
                 current.attributes = skillAttributeService.mapper.writeValueAsString(attrs)
                 log.info("Expired achievements for skill: ${skillRefId}, next expiration date: ${attrs.nextExpirationDate}")
@@ -603,18 +606,19 @@ class UserAchievementExpirationService {
         return true
     }
 
-    private LocalDateTime getNextExpirationDate(ExpirationAttrs expirationAttrs) {
-        LocalDateTime nextExpirationDate
-        LocalDateTime existingNextExpDate = expirationAttrs.nextExpirationDate.toLocalDateTime()
-        if (expirationAttrs.expirationType == ExpirationAttrs.YEARLY) {
-            nextExpirationDate = existingNextExpDate.plusYears(expirationAttrs.every)
-        } else if (expirationAttrs.expirationType == ExpirationAttrs.MONTHLY) {
-            nextExpirationDate = existingNextExpDate.plusMonths(expirationAttrs.every)
-            if (expirationAttrs.monthlyDay == ExpirationAttrs.LAST_DAY_OF_MONTH) {
-                nextExpirationDate = nextExpirationDate.with (lastDayOfMonth())
+    private LocalDateTime getNextExpirationDate(ExpirationAttrs expirationAttrs, LocalDateTime completedAt) {
+        LocalDateTime nextExpirationDate = expirationAttrs.nextExpirationDate.toLocalDateTime()
+        do {
+            if (expirationAttrs.expirationType == ExpirationAttrs.YEARLY) {
+                nextExpirationDate = nextExpirationDate.plusYears(expirationAttrs.every)
+            } else {
+                nextExpirationDate = nextExpirationDate.plusMonths(expirationAttrs.every)
+                if (expirationAttrs.monthlyDay == ExpirationAttrs.LAST_DAY_OF_MONTH) {
+                    nextExpirationDate = nextExpirationDate.with(lastDayOfMonth())
+                }
             }
-        }
-        nextExpirationDate
+        } while (!nextExpirationDate.isAfter(completedAt))
+        return nextExpirationDate
     }
 
     private int calculateNotificationDays(int daysBeforeExpiring) {

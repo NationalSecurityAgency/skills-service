@@ -31,8 +31,10 @@ import skills.storage.model.UserPoints
 import skills.storage.repos.ExpiredUserAchievementRepo
 import skills.tasks.executors.ExpireUserAchievementsTaskExecutor
 
+import java.time.Instant
 import java.time.LocalDateTime
 
+import static java.time.temporal.TemporalAdjusters.lastDayOfMonth
 import static skills.intTests.utils.SkillsFactory.*
 
 class RecurringSkillExpirationSpecs extends DefaultIntSpec {
@@ -107,6 +109,42 @@ class RecurringSkillExpirationSpecs extends DefaultIntSpec {
 
         !userAchievements_t1.find { it.skillId == skills[0].skillId }
         expiredUserAchievements_t1.find { it.skillId == skills[0].skillId }
+    }
+
+    def "a calendar sweep skips missed intervals and preserves credit earned after it finishes"() {
+        given:
+        Map proj = createProject()
+        Map subj = createSubject()
+        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        SkillsService learner = createService(getRandomUsers(1).first())
+        skillsService.createProjectAndSubjectAndSkills(proj, subj, [skill])
+
+        LocalDateTime nextBoundary = LocalDateTime.now().plusMonths(1).with(lastDayOfMonth())
+                .toLocalDate().atTime(12, 0)
+        LocalDateTime overdueBoundary = nextBoundary.minusMonths(8).with(lastDayOfMonth())
+        skillsService.saveSkillExpirationAttributes(proj.projectId, skill.skillId, [
+                expirationType    : ExpirationAttrs.MONTHLY,
+                every             : 2,
+                monthlyDay        : ExpirationAttrs.LAST_DAY_OF_MONTH,
+                nextExpirationDate: overdueBoundary.toDate(),
+        ])
+        assert skillsService.addSkill(skill, learner.userName, new Date() - 1).body.skillApplied
+        assert learner.getSkillSummary(null, proj.projectId, subj.subjectId).skills[0].points == 100
+
+        when:
+        expireUserAchievementsTaskExecutor.removeExpiredUserAchievements()
+
+        then:
+        learner.getSkillSummary(null, proj.projectId, subj.subjectId).skills[0].points == 0
+        Instant.parse(skillsService.getSkillExpirationAttributes(proj.projectId, skill.skillId).nextExpirationDate) ==
+                nextBoundary.toDate().toInstant()
+
+        when:
+        assert skillsService.addSkill(skill, learner.userName).body.skillApplied
+        expireUserAchievementsTaskExecutor.removeExpiredUserAchievements()
+
+        then:
+        learner.getSkillSummary(null, proj.projectId, subj.subjectId).skills[0].points == 100
     }
 
     def "expire skill events for multiple skills"() {
