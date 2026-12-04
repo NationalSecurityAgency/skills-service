@@ -252,15 +252,7 @@ describe('Generate Quiz Tests', () => {
         cy.validateMarkdownEditorText('[data-cy="questionDisplayCard-3"] [data-cy="markdownEditorInput"]', ['this is a new question 3']);
         cy.wait(500) //wait for debounce
 
-        cy.intercept('POST', '/admin/quiz-definitions/skill1Quiz/create-question', (req) => {
-            if (req.body && req.body.question) {
-                expect(req.body.question).to.match(/^this is a new question ([123])/)
-            }
-            req.continue();
-        }).as('createQuestion');
         cy.get('[data-cy="useGenValueBtn-2"]').click()
-        cy.wait('@createQuestion')
-        cy.wait('@createQuestion')
         cy.get('[data-cy="useGenValueBtn-2"]').should('not.exist')
 
         cy.get('[data-cy="selfReportMediaCard"]').contains('Self Report: Quiz')
@@ -272,6 +264,13 @@ describe('Generate Quiz Tests', () => {
           .should('have.attr', 'href')
           .and('include', '/administrator/quizzes/skill1Quiz');
         cy.get('[data-cy="buttonToQuiz"]').contains('View Quiz')
+        cy.get('[data-cy="buttonToQuiz"]').click()
+        cy.get('[data-cy="btn_Questions"]').click()
+        const questionNumbers = [1, 2, 3]
+        questionNumbers.forEach((questionNum) => {
+            cy.get(`[data-cy="questionDisplayCard-${questionNum}"] [data-cy="questionDisplayText"]`)
+                .should('contain.text', `this is a new question ${questionNum}`)
+        })
     });
 
     it('apply prefix after generating a new quiz for a skill, Add Prefix Then Use', () => {
@@ -321,27 +320,27 @@ describe('Generate Quiz Tests', () => {
         })
         cy.get(`[data-pc-section="overlay"] [data-pc-section="list"] [aria-label="(${options[2]}) "]`).click()
 
-        // Intercept and modify the create-question requests
-        cy.intercept('POST', '/admin/quiz-definitions/skill1Quiz/create-question', (req) => {
-          if (req.body && req.body.question) {
-              const question = req.body.question
-              if (question.includes('jabberwock')) {
-                  expect(question).to.match(/^\(C\) /)
-                  req.body.question = question.replace(/jabberwocky/gi, '');
-              }
-          }
-          req.continue();
-        }).as('createQuestion');
+        // This test server rejects a forbidden word rather than missing markings.
+        // Remove that test-only word from the prefixed response so the complete
+        // quiz can pass validation before it is submitted for saving.
+        cy.intercept('POST', '/api/validation/addPrefixToInvalidParagraphs', (req) => {
+            req.continue((res) => {
+                res.body.newDescription = res.body.newDescription.replace(/jabberwocky/gi, '')
+            })
+        })
 
 
         cy.get(`[data-cy="aiMsg-2"] [data-cy="finalSegment"] [data-cy="addPrefixBtn"]`).should('be.enabled');
         cy.get(`[data-cy="aiMsg-2"] [data-cy="finalSegment"] [data-cy="addPrefixBtn"]`).click()
 
-        // Wait for the request to complete
-        cy.wait('@createQuestion');
-
         cy.get('[data-cy="aiMsg-2"] [data-cy="finalSegment"] [data-cy="useGenValueBtn-2"]').should('not.exist')
         cy.get(`[data-cy="aiMsg-2"] [data-cy="finalSegment"] [data-cy="addPrefixBtn"]`).should('not.exist')
+        cy.get('[data-cy="selfReportMediaCard"]').should('contain.text', 'Self Report: Quiz')
+        cy.get('[data-cy="buttonToQuiz"]').click()
+        cy.get('[data-cy="btn_Questions"]').click()
+        cy.get('[data-cy="questionDisplayCard-1"] [data-cy="questionDisplayText"]')
+            .should('contain.text', '(C) Has')
+            .and('not.contain.text', 'jabberwocky')
     });
 
     it('conversation to generate a new quiz for a skill', () => {
@@ -480,5 +479,3 @@ describe('Generate Quiz Tests', () => {
         cy.get('[data-cy="disabledAiMsg"]').should('have.text', 'The question type can not be changed as there are currently answers to this question waiting to be graded');
     });
 });
-
-

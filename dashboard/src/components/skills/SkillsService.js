@@ -159,6 +159,10 @@ export default {
         return this.addMetaToSkillObj(item)
       }))
   },
+  saveGeneratedQuizForSkill(skill, quiz) {
+    const url = `/admin/projects/${encodeURIComponent(skill.projectId)}/subjects/${encodeURIComponent(skill.subjectId)}/skills/${encodeURIComponent(skill.skillId)}/generated-quiz`
+    return axios.post(url, quiz, { handleError: false }).then((response) => response.data)
+  },
   saveSkill(skill) {
     const copy = enrichSkillObjWithRequiredAtts(skill)
     let requestSkillId = skill.skillId

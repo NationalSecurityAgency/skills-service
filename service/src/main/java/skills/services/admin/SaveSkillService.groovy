@@ -18,8 +18,10 @@ package skills.services.admin
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
+import skills.controller.request.model.GeneratedQuizRequest
 import skills.controller.request.model.MultiSkillUpdateRequest
 import skills.controller.request.model.SkillRequest
+import skills.controller.result.model.QuizDefResult
 import skills.tasks.TaskSchedulerService
 
 @Service
@@ -32,9 +34,19 @@ class SaveSkillService {
     @Autowired
     TaskSchedulerService taskSchedulerService
 
+    QuizDefResult saveGeneratedQuiz(String projectId, String subjectId, String skillId, GeneratedQuizRequest request) {
+        SkillsAdminService.SaveGeneratedQuizRes result = skillsAdminService.saveGeneratedQuiz(projectId, subjectId, skillId, request)
+        schedulePropagation(result.skill)
+        return result.quiz
+    }
+
     void saveSkillAndSchedulePropagationToImportedSkills(String originalSkillId, SkillRequest skillRequest, boolean performCustomValidation=true, String groupId=null) {
         SkillsAdminService.SaveSkillTmpRes saveSkillTmpRes =
                 skillsAdminService.saveSkill(originalSkillId, skillRequest, performCustomValidation, groupId)
+        schedulePropagation(saveSkillTmpRes)
+    }
+
+    private void schedulePropagation(SkillsAdminService.SaveSkillTmpRes saveSkillTmpRes) {
         if (saveSkillTmpRes.isImportedByOtherProjects) {
             // IMPORTANT: must schedule once transaction that saves skill committed; logic in the async propagation relies on the completion of the original skill modification
             taskSchedulerService.scheduleCatalogSkillUpdate(saveSkillTmpRes.projectId, saveSkillTmpRes.skillId, saveSkillTmpRes.skillRefId)

@@ -1409,8 +1409,16 @@ class QuizDefService {
         return res;
     }
 
+    void validateNewQuizQuestions(String quizId, List<QuizQuestionDefRequest> questions) {
+        QuizValidator.isTrue(questions != null && !questions.isEmpty(), "Generated quiz must contain at least one question", quizId)
+        propsBasedValidator.quizValidationMaxIntValue(PublicProps.UiProp.maxQuestionsPerQuiz, "Number of Questions", questions.size(), quizId)
+        QuizDef quiz = new QuizDef(quizId: quizId, type: QuizDefParent.QuizType.Quiz)
+        questions.each { QuizQuestionDefRequest question -> validate(quiz, question) }
+    }
+
     private void validate(QuizDef quizDef, QuizQuestionDefRequest questionDefRequest) {
         String quizId = quizDef.getQuizId()
+        QuizValidator.isNotNull(questionDefRequest, "question", quizId)
         QuizValidator.isNotBlank(questionDefRequest.question, "question", quizId)
         QuizValidator.isNotNull(questionDefRequest.questionType, "questionType", quizId)
 
@@ -1455,6 +1463,7 @@ class QuizDefService {
             Set<String> matchingTerms = new HashSet<>()
             Set<String> matchingValues = new HashSet<>()
             questionDefRequest.answers.each {
+                QuizValidator.isNotNull(it, "answers entry", quizId)
                 if (questionDefRequest.questionType != QuizQuestionType.Matching) {
                     QuizValidator.isNotBlank(it.answer, "answers.answer", quizId, true)
                     propsBasedValidator.quizValidationMaxStrLength(PublicProps.UiProp.maxQuizTextAnswerLength, "Answer", it.answer, quizDef.quizId)
