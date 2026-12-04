@@ -16,6 +16,7 @@
 package skills.tasks.executors
 
 import callStack.profiler.CProf
+import callStack.profiler.Profile
 import callStack.profiler.ProfileEvent
 import com.github.kagkarlsson.scheduler.task.ExecutionContext
 import com.github.kagkarlsson.scheduler.task.TaskInstance
@@ -61,13 +62,15 @@ class ExpireUserAchievementsTaskExecutor implements VoidExecutionHandler<ExpireU
             removeExpiredUserAchievements()
         } finally {
             ProfileEvent resProfEvent = CProf.stop(profName)
-            if (resProfEvent.getRuntimeInMillis() > LOGGING_THRESHOLD) {
-                log.info("Expiring user achievements took > [${LOGGING_THRESHOLD}]ms", CProf.prettyPrint())
+            long runtimeMillis = resProfEvent.getRuntimeInMillis()
+            if (runtimeMillis > LOGGING_THRESHOLD) {
+                log.info("Expiring user achievements took [{}]ms:\n{}", runtimeMillis, CProf.prettyPrint())
             }
         }
     }
 
     @Transactional
+    @Profile
     void removeExpiredUserAchievements() {
         log.info("Checking for expiring user achievements.")
         userAchievementExpirationService.setExpirationLockTimeout()
