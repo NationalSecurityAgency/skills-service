@@ -56,14 +56,14 @@ class BatchReportSkillEventProcessor {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     @Profile
-    SkillEventResult processSkillForUserInItsOwnTransaction(String projectId, String skillId, String userId, Date incomingDate, String userSuggestOption,
+    SkillEventResult processSkillForUserInItsOwnTransaction(String projectId, String skillId, String userId, SkillDate skillDate, String userSuggestOption,
                                                             Map<String, List<UserInfo>> userInfoCache,
                                                             Map<String, String> userIdForDisplayCache) {
         String userIdToProcess = getUserName(userId, userSuggestOption, userInfoCache);
         SkillEventsService.SkillApprovalParams skillApprovalParams = new SkillEventsService.SkillApprovalParams();
         skillApprovalParams.setForAnotherUser(true);
         skillApprovalParams.setDoNotRequireApproval(true)
-        SkillEventResult res = skillsManagementFacade.reportSkill(projectId, skillId, userIdToProcess, true, incomingDate, skillApprovalParams);
+        SkillEventResult res = skillsManagementFacade.reportSkillWithDate(projectId, skillId, userIdToProcess, true, skillDate, skillApprovalParams);
 
         handleUserIdForDisplay(userIdForDisplayCache, userIdToProcess, res)
 

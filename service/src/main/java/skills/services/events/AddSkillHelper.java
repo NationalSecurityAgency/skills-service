@@ -15,8 +15,6 @@
  */
 package skills.services.events;
 
-import callStack.profiler.CProf;
-import groovy.lang.Closure;
 import org.apache.commons.lang3.StringUtils;
 import org.joda.time.format.DateTimeFormatter;
 import org.joda.time.format.ISODateTimeFormat;
@@ -33,7 +31,6 @@ import skills.controller.exceptions.SkillException;
 import skills.controller.exceptions.SkillsValidator;
 import skills.controller.request.model.SkillEventRequest;
 import skills.services.ProjectErrorService;
-import skills.utils.RetryUtil;
 
 import java.util.Date;
 import java.util.Locale;
@@ -79,7 +76,6 @@ public class AddSkillHelper {
             SkillsValidator.isTrue(msgLength <= maxLength, String.format("message has length of %d, maximum allowed length is %d", msgLength, maxLength), projectId, skillId);
         }
 
-        SkillEventResult result;
         String currentUser = userInfoService.getCurrentUserId();
         if (skillEventRequest != null && Boolean.TRUE.equals(skillEventRequest.getDoNotRequireApproval())
                 && !canSkipApproval(contextProjectId, projectId)) {
@@ -93,30 +89,19 @@ public class AddSkillHelper {
                     projectId, skillId, userInfoService.getCurrentUserId(), requestedUserId, userId, toDateString(requestedTimestamp), isRetry.toString());
         }
 
-        String prof = "retry-reportSkill";
-        CProf.start(prof);
+        SkillEventsService.SkillApprovalParams skillApprovalParams = skillEventRequest != null && skillEventRequest.getApprovalRequestedMsg() != null
+                ? new SkillEventsService.SkillApprovalParams(skillEventRequest.getApprovalRequestedMsg())
+                : new SkillEventsService.SkillApprovalParams();
+        skillApprovalParams.setForAnotherUser(forAnotherUser);
+        skillApprovalParams.setDoNotRequireApproval(skillEventRequest != null && Boolean.TRUE.equals(skillEventRequest.getDoNotRequireApproval()));
         try {
-            final Date dataParam = incomingDate;
-            Closure<SkillEventResult> closure = new Closure<SkillEventResult>(null) {
-                @Override
-                public SkillEventResult call() {
-                    SkillEventsService.SkillApprovalParams skillApprovalParams = (skillEventRequest !=null && skillEventRequest.getApprovalRequestedMsg() != null) ?
-                            new SkillEventsService.SkillApprovalParams(skillEventRequest.getApprovalRequestedMsg()) : new SkillEventsService.SkillApprovalParams();
-                    skillApprovalParams.setForAnotherUser(forAnotherUser);
-                    skillApprovalParams.setDoNotRequireApproval(skillEventRequest != null && skillEventRequest.getDoNotRequireApproval() != null ? skillEventRequest.getDoNotRequireApproval() : false);
-                    return skillsManagementFacade.reportSkill(projectId, skillId, userId, notifyIfSkillNotApplied, dataParam, skillApprovalParams);
-                }
-            };
-            result = (SkillEventResult) RetryUtil.withRetry(3, false, closure);
-        } catch(SkillException ske) {
+            return skillsManagementFacade.reportSkill(projectId, skillId, userId, notifyIfSkillNotApplied, incomingDate, skillApprovalParams);
+        } catch (SkillException ske) {
             if (ske.getErrorCode() == ErrorCode.SkillNotFound) {
                 projectErrorService.invalidSkillReported(projectId, skillId);
             }
             throw ske;
-        }finally {
-            CProf.stop(prof);
         }
-        return result;
     }
 
     private boolean canSkipApproval(String contextProjectId, String projectId) {

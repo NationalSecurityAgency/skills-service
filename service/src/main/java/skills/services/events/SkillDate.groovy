@@ -18,4 +18,8 @@ package skills.services.events
 class SkillDate {
     Date date
     boolean isProvided
+
+    static SkillDate fromIncomingDate(Date incomingDate) {
+        return new SkillDate(date: incomingDate ?: new Date(), isProvided: incomingDate != null)
+    }
 }

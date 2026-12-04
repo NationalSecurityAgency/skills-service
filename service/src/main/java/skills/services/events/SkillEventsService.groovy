@@ -25,6 +25,7 @@ import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
 import skills.utils.MatomoReporter
 import skills.utils.MetricsLogger
+import skills.utils.RetryUtil
 
 @Service
 @CompileStatic
@@ -71,11 +72,23 @@ class SkillEventsService {
 
     @Profile
     SkillEventResult reportSkill(String projectId, String skillId, String userId, Boolean notifyIfNotApplied, Date incomingSkillDate, SkillApprovalParams skillApprovalParams = new SkillApprovalParams()) {
-        SkillEventResult result = skillEventsTransactionalService.reportSkillInternal(projectId, skillId, userId, incomingSkillDate, skillApprovalParams)
+        return reportSkillWithDate(projectId, skillId, userId, notifyIfNotApplied, SkillDate.fromIncomingDate(incomingSkillDate), skillApprovalParams)
+    }
+
+    SkillEventResult reportSkillWithDate(String projectId, String skillId, String userId, Boolean notifyIfNotApplied, SkillDate skillDate, SkillApprovalParams skillApprovalParams) {
+        boolean joinsTransaction = TransactionSynchronizationManager.isActualTransactionActive()
+        // If the award joins another transaction, only its owner can retry after rollback.
+        SkillEventResult result
+        if (joinsTransaction) {
+            result = skillEventsTransactionalService.reportSkillWithDate(projectId, skillId, userId, skillDate, skillApprovalParams)
+        } else {
+            result = RetryUtil.retryPostgresDeadlockOnce("skill report for project [${projectId}], skill [${skillId}]") {
+                skillEventsTransactionalService.reportSkillWithDate(projectId, skillId, userId, skillDate, skillApprovalParams)
+            }
+        }
         boolean publishUpdate = notifyIfNotApplied || result.skillApplied
-        if (TransactionSynchronizationManager.isActualTransactionActive()) {
-            // Quiz awards join the outer transaction. A later award can roll back the entire
-            // attempt, so do not queue updates or metrics until the outer commit succeeds.
+        if (joinsTransaction) {
+            // The outer transaction can still roll back this award.
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 void afterCommit() {

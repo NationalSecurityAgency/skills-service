@@ -111,6 +111,80 @@ class SharedQuizCleanupRetakeIT extends QuizSkillAchievementsBaseIntSpec {
         learner.getSkillsSummaryForCurrentUser(shared.projectId).points == 100
     }
 
+    def "#reportType retries a prerequisite award after a deadlock at commit"() {
+        Map quiz = createQuiz(1)
+        Map association = [selfReportingType: SelfReportingType.Quiz, quizId: quiz.quizId]
+        Map dependent = createSkill(1, 1, 1, 0, 1, 0, 100) + association
+        Map shared = createSkill(2, 1, 1, 0, 1, 0, 100) + association
+        Map prerequisite = createSkill(2, 1, 2, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [dependent])
+        skillsService.createProjectAndSubjectAndSkills(createProject(2), createSubject(2, 1), [shared, prerequisite])
+        skillsService.shareSkill(prerequisite.projectId, prerequisite.skillId, dependent.projectId)
+        skillsService.addLearningPathPrerequisite(dependent.projectId, dependent.skillId, prerequisite.projectId, prerequisite.skillId)
+        List<String> users = getRandomUsers(2)
+        SkillsService learner = createService(users[0])
+        SkillsService peer = createService(users[1])
+        Integer passId = passQuiz(learner, quiz)
+        assert learner.getSkillsSummaryForCurrentUser(dependent.projectId).points == 0
+        assert learner.getSkillsSummaryForCurrentUser(shared.projectId).points == 100
+        Date quizDate = userQuizAttemptRepo.findById(passId).orElseThrow().completed
+        Date reportDate = new Date() - 1
+        Integer prerequisiteRefId = skillDefRepo.findByProjectIdAndSkillId(prerequisite.projectId, prerequisite.skillId).id
+        Integer dependentRefId = skillDefRepo.findByProjectIdAndSkillId(dependent.projectId, dependent.skillId).id
+        jdbcTemplate.execute('create sequence shared_quiz_report_retry_attempts')
+        jdbcTemplate.execute('''create function shared_quiz_report_retry_failure() returns trigger language plpgsql as $$
+            begin
+                if nextval('shared_quiz_report_retry_attempts') = 1 then
+                    raise exception 'injected deadlock at award commit' using errcode = '40P01';
+                end if;
+                return new;
+            end;
+            $$''')
+        // Fail after the dependent award has registered its publication callback. Sequence increments survive rollback.
+        jdbcTemplate.execute("""create constraint trigger shared_quiz_report_retry_failure after insert on user_performed_skill
+            deferrable initially deferred for each row when (new.skill_ref_id = ${dependentRefId})
+            execute function shared_quiz_report_retry_failure()""")
+        clearInvocations(skillEventPublisher, metricsLogger, matomoReporter)
+
+        when:
+        List<Boolean> applied
+        if (manualBatch) {
+            // The peer commits before the learner's award and has no saved quiz pass.
+            Map response = skillsService.addBatchSkillsForBatchUsers(prerequisite.projectId, [
+                    userIds: [users[1], users[0]], skillIds: [prerequisite.skillId], timestamp: reportDate.time,
+            ]).body
+            applied = response.results*.skillApplied
+        } else {
+            Map response = skillsService.addSkill(prerequisite, users[0], reportDate).body
+            applied = [response.skillApplied]
+        }
+
+        then:
+        applied == (manualBatch ? [true, true] : [true])
+        jdbcTemplate.queryForObject('select last_value from shared_quiz_report_retry_attempts', Long) == 2L
+        learner.getSkillsSummaryForCurrentUser(dependent.projectId).points == 100
+        learner.getSkillsSummaryForCurrentUser(shared.projectId).points == 200
+        userPerformedSkillRepo.findAllBySkillRefIdAndUserId(prerequisiteRefId, learner.userName)*.performedOn*.time == [reportDate.time]
+        userPerformedSkillRepo.findAllBySkillRefIdAndUserId(dependentRefId, learner.userName)*.performedOn*.time == [quizDate.time]
+        verify(skillEventPublisher, times(2)).publishSkillUpdate(any(SkillEventResult), eq(learner.userName))
+        verify(metricsLogger, times(2)).logSkillReported(eq(learner.userName), any(SkillEventResult))
+        verify(matomoReporter).reportSkill(learner.userName, prerequisite.projectId, prerequisite.skillId)
+        verify(matomoReporter).reportSkill(learner.userName, dependent.projectId, dependent.skillId)
+        peer.getSkillsSummaryForCurrentUser(prerequisite.projectId).points == (manualBatch ? 100 : 0)
+        verify(skillEventPublisher, times(manualBatch ? 1 : 0)).publishSkillUpdate(any(SkillEventResult), eq(peer.userName))
+        verify(metricsLogger, times(manualBatch ? 1 : 0)).logSkillReported(eq(peer.userName), any(SkillEventResult))
+
+        cleanup:
+        jdbcTemplate.execute('drop trigger if exists shared_quiz_report_retry_failure on user_performed_skill')
+        jdbcTemplate.execute('drop function if exists shared_quiz_report_retry_failure()')
+        jdbcTemplate.execute('drop sequence if exists shared_quiz_report_retry_attempts')
+
+        where:
+        reportType      | manualBatch
+        'single report' | false
+        'manual batch'  | true
+    }
+
     def "delayed shared quiz cleanup preserves a later pass after #operation"() {
         Map quiz = createQuiz(1)
         Map otherQuiz = createQuiz(2)

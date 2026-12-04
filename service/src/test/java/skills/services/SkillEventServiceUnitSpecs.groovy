@@ -31,6 +31,7 @@ import skills.utils.MatomoReporter
 import skills.utils.MetricsLogger
 import spock.lang.Specification
 
+import java.sql.SQLException
 import java.util.concurrent.atomic.AtomicInteger
 
 class SkillEventServiceUnitSpecs extends Specification {
@@ -38,6 +39,67 @@ class SkillEventServiceUnitSpecs extends Specification {
     String userId = 'userId'
     String projId = 'projId'
     String skillId = 'skillId'
+
+    def "a standalone report keeps the server-assigned event date across a deadlock retry"() {
+        SkillEventsTransactionalService transaction = Mock()
+        SkillEventPublisher publisher = Mock()
+        MetricsLogger metrics = Mock()
+        MatomoReporter matomo = Mock()
+        SkillEventsService service = new SkillEventsService(skillEventsTransactionalService: transaction,
+                skillEventPublisher: publisher, metricsLogger: metrics, matomoReporter: matomo)
+        SkillEventResult committed = new SkillEventResult(projectId: projId, skillId: skillId, skillApplied: true)
+        Date firstEventDate
+
+        when:
+        SkillEventResult result = service.reportSkill(projId, skillId, userId, false, null)
+
+        then:
+        1 * transaction.reportSkillWithDate(projId, skillId, userId, _, _) >> { String project, String skill, String user, SkillDate date, SkillEventsService.SkillApprovalParams params ->
+            assert !date.isProvided
+            assert date.date != null
+            firstEventDate = date.date
+            throw new IllegalStateException(new SQLException('deadlock', '40P01'))
+        }
+
+        then:
+        1 * transaction.reportSkillWithDate(projId, skillId, userId, _, _) >> { String project, String skill, String user, SkillDate date, SkillEventsService.SkillApprovalParams params ->
+            assert !date.isProvided
+            assert date.date.is(firstEventDate)
+            return committed
+        }
+
+        then:
+        1 * publisher.publishSkillUpdate(committed, userId)
+        1 * metrics.logSkillReported(userId, committed)
+        1 * matomo.reportSkill(userId, projId, skillId)
+        result.is(committed)
+    }
+
+    def "a failed standalone report with SQLSTATE #sqlState makes #attempts transaction attempts"() {
+        SkillEventsTransactionalService transaction = Mock()
+        SkillEventPublisher publisher = Mock()
+        MetricsLogger metrics = Mock()
+        MatomoReporter matomo = Mock()
+        SkillEventsService service = new SkillEventsService(skillEventsTransactionalService: transaction,
+                skillEventPublisher: publisher, metricsLogger: metrics, matomoReporter: matomo)
+        IllegalStateException failure = new IllegalStateException(new SQLException('award failed', sqlState))
+
+        when:
+        service.reportSkill(projId, skillId, userId, false, null)
+
+        then:
+        IllegalStateException reported = thrown()
+        reported.is(failure)
+        attempts * transaction.reportSkillWithDate(projId, skillId, userId, _, _) >> { throw failure }
+        0 * publisher._
+        0 * metrics._
+        0 * matomo._
+
+        where:
+        sqlState | attempts
+        '40P01'  | 2
+        '40001'  | 1
+    }
 
     def "test reportSkill will notify when skills is applied"() {
         SkillEventPublisher mockSkillEventPublisher = Mock()
