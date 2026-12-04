@@ -73,26 +73,33 @@ class ExpireUserAchievementsTaskExecutor implements VoidExecutionHandler<ExpireU
     @Profile
     void removeExpiredUserAchievements() {
         log.info("Checking for expiring user achievements.")
-        userAchievementExpirationService.setExpirationLockTimeout()
-        lockingService.lockForSkillExpiration()
+        userAchievementExpirationService.withExpirationLockTimeoutLogging('acquire expiration run lock', null, null) {
+            userAchievementExpirationService.setExpirationLockTimeout()
+            lockingService.lockForSkillExpiration()
+        }
 
         final LocalDate todayLd = LocalDate.now()
         final String today = todayLd.format(DateTimeFormatter.BASIC_ISO_DATE)
 
-        SettingsResult expirationLastRan = settingService.getGlobalSetting(SKILL_EXPIRATION_LAST_RUN_DATE, SCHEDULED_SETTING_GROUP)
+        SettingsResult expirationLastRan = userAchievementExpirationService.withExpirationLockTimeoutLogging('read last expiration run date', null, null) {
+            settingService.getGlobalSetting(SKILL_EXPIRATION_LAST_RUN_DATE, SCHEDULED_SETTING_GROUP)
+        }
 
         if (expirationLastRan && !LocalDate.parse(expirationLastRan.getValue(), DateTimeFormatter.BASIC_ISO_DATE).isBefore(todayLd)) {
             log.info("skill expiration was already run today (potentially by another node), will not run again today")
             return
         }
 
-        userAchievementExpirationService.checkAndExpireSkills(userAchievementExpirationService.getSkillAttributesForExpirationCheck())
+        int skippedSkills = userAchievementExpirationService.checkAndExpireSkills(userAchievementExpirationService.getSkillAttributesForExpirationCheck())
 
         // A lock timeout leaves the day incomplete so the scheduler can retry it.
         GlobalSettingsRequest lastRunSettingRequest = new GlobalSettingsRequest()
         lastRunSettingRequest.value = today
         lastRunSettingRequest.setting = SKILL_EXPIRATION_LAST_RUN_DATE
         lastRunSettingRequest.settingGroup = SCHEDULED_SETTING_GROUP
-        settingService.saveSetting(lastRunSettingRequest)
+        userAchievementExpirationService.withExpirationLockTimeoutLogging('save last expiration run date', null, null) {
+            settingService.saveSetting(lastRunSettingRequest)
+        }
+        log.info('Finished checking skill expiration for [{}]; skipped [{}] skills due to errors', today, skippedSkills)
     }
 }
