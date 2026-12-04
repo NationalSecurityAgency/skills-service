@@ -145,7 +145,6 @@ class UserAchievementExpirationService {
 
             // notify users about expiring achievements
             if (expirationAttrs.emailNotificationsEnabled && featureService.isEmailServiceFeatureEnabled()) {
-                SkillDefRepo.SkillProjectAndSubjectIdsAndNames skillProjectAndSubjectIdsAndNames = skillDefRepo.getSkillProjectAndSubjectIdsAndNamesBySkillRefId(skillAttributesDef.skillRefId)
                 // For daily expiration, find achievements that will expire within N days
                 int days = calculateNotificationDays(expirationAttrs.every)
                 LocalDateTime expirationThreshold = achievedOnOlderThan.plusDays(days)
@@ -157,8 +156,15 @@ class UserAchievementExpirationService {
                 for (UserAchievement candidate : achievementsThatWillExpire) {
                     boolean stillCurrent = learnerTransaction.execute {
                         Integer skillRefId = skillAttributesDef.skillRefId
+                        // Project ID changes take this lock too. Hold it through enqueueing so
+                        // the reporting lock, access check, and email all use the same project.
+                        lockingService.lockEventCompaction()
+                        SkillDefRepo.SkillProjectAndSubjectIdsAndNames skill = skillDefRepo.getSkillProjectAndSubjectIdsAndNamesBySkillRefId(skillRefId)
+                        if (skill == null) {
+                            return false
+                        }
                         lockingService.lockForLearnerProgress(candidate.userId)
-                        lockingService.lockForSkillReporting(candidate.userId, candidate.projectId)
+                        lockingService.lockForSkillReporting(candidate.userId, skill.projectId)
                         lockingService.lockForSkillExpirationOrDeletion(skillRefId)
                         SkillAttributesDef current = skillAttributesDefRepo.findAndLockById(skillAttributesDef.id)
                         if (current == null || skillAttributeService.convertAttrs(current, ExpirationAttrs) != expirationAttrs) {
@@ -168,7 +174,7 @@ class UserAchievementExpirationService {
                         Date latestPerformedOn = userPerformedSkillRepo.findLatestPerformedOn(skillRefId, candidate.userId).orElse(null)
                         if (!achievement || achievement.expirationNotificationState == EXPIRATION_WARNING_NOTIFICATION_SENT ||
                                 !latestPerformedOn?.before(expirationThreshold.toDate()) || latestPerformedOn.before(achievedOnOlderThan.toDate()) ||
-                                !isUserStillPermitted(candidate.projectId, candidate.userId)) {
+                                !isUserStillPermitted(skill.projectId, candidate.userId)) {
                             return true
                         }
                         String publicUrl = featureService.getPublicUrl()
@@ -177,11 +183,11 @@ class UserAchievementExpirationService {
                                 userIds: [achievement.userId],
                                 type: Notification.Type.SkillDailyExpirationWarning.toString(),
                                 keyValParams: [
-                                        skillName           : skillProjectAndSubjectIdsAndNames.skillName,
-                                        projectName         : skillProjectAndSubjectIdsAndNames.projectName,
+                                        skillName           : skill.skillName,
+                                        projectName         : skill.projectName,
                                         retentionDeadline   : formatWithOrdinal(retentionDeadline),
-                                        skillTrainingUrl    : buildSkillTrainingUrl(publicUrl, skillProjectAndSubjectIdsAndNames),
-                                        contactProjectUrl   : "${publicUrl}progress-and-rankings/projects/${skillProjectAndSubjectIdsAndNames.projectId}?openContact=true",
+                                        skillTrainingUrl    : buildSkillTrainingUrl(publicUrl, skill),
+                                        contactProjectUrl   : "${publicUrl}progress-and-rankings/projects/${skill.projectId}?openContact=true",
                                         communityHeaderDescriptor: uiConfigProperties.ui.defaultCommunityDescriptor
                                 ]
                         )
@@ -227,15 +233,15 @@ class UserAchievementExpirationService {
         if (cycle == null) {
             return
         }
-        SkillDefMin skill = skillDefRepo.findSkillDefMinById(skillRefId)
-        if (skill == null) {
-            return
-        }
-        SkillDefRepo.SkillProjectAndSubjectIdsAndNames notificationSkill = cycle.emailNotificationsEnabled && featureService.isEmailServiceFeatureEnabled() ?
-                skillDefRepo.getSkillProjectAndSubjectIdsAndNamesBySkillRefId(skillRefId) : null
+        boolean sendEmails = cycle.emailNotificationsEnabled && featureService.isEmailServiceFeatureEnabled()
         for (String userId : expiredUserAchievementRepo.findUsersWithAchievementsOrEvents(skillRefId).sort()) {
             boolean stillCurrent = transaction.execute {
+                // Resolve the project only after any in-flight project ID change commits.
                 lockingService.lockEventCompaction()
+                SkillDefMin skill = skillDefRepo.findSkillDefMinById(skillRefId)
+                if (skill == null) {
+                    return false
+                }
                 lockingService.lockForLearnerProgress(userId)
                 lockingService.lockForSkillReporting(userId, skill.projectId)
                 lockingService.lockForSkillExpirationOrDeletion(skillRefId)
@@ -251,8 +257,11 @@ class UserAchievementExpirationService {
                     boolean removedEvents = skillEventAdminService.deleteAllSkillEventsForSkillAndUser(skillRefId, userId)
                     // Preserve notifications for partial credit. Queue them with deletion so a
                     // retry finds no events left to remove and cannot queue a duplicate.
-                    if (removedEvents && notificationSkill && isUserStillPermitted(skill.projectId, userId)) {
-                        notifyCalendarExpiration(notificationSkill, userId, cycle)
+                    if (removedEvents && sendEmails) {
+                        SkillDefRepo.SkillProjectAndSubjectIdsAndNames notificationSkill = skillDefRepo.getSkillProjectAndSubjectIdsAndNamesBySkillRefId(skillRefId)
+                        if (notificationSkill != null && isUserStillPermitted(notificationSkill.projectId, userId)) {
+                            notifyCalendarExpiration(notificationSkill, userId, cycle)
+                        }
                     }
                 }
                 return true
@@ -310,8 +319,12 @@ class UserAchievementExpirationService {
         for (UserAchievement ua : expiredUserAchievements.sort { it.userId }) {
             boolean stillCurrent = learnerTransaction.execute {
                 lockingService.lockEventCompaction()
+                SkillDefMin skill = skillDefRepo.findSkillDefMinById(skillRefId)
+                if (skill == null) {
+                    return false
+                }
                 lockingService.lockForLearnerProgress(ua.userId)
-                lockingService.lockForSkillReporting(ua.userId, ua.projectId)
+                lockingService.lockForSkillReporting(ua.userId, skill.projectId)
                 lockingService.lockForSkillExpirationOrDeletion(skillRefId)
                 SkillAttributesDef current = skillAttributesDefRepo.findAndLockById(settings.id)
                 if (current == null || skillAttributeService.convertAttrs(current, ExpirationAttrs) != expectedAttrs) {
