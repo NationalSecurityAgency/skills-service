@@ -179,6 +179,89 @@ class ApproverProjectAuthorizationSpecs extends DefaultIntSpec {
         role << ['admin', 'root']
     }
 
+    def "approver can remove only their own role (invite-only: #inviteOnly, uppercase request: #uppercaseRequest)"() {
+        Map project = SkillsFactory.createProject(1)
+        Map otherProject = SkillsFactory.createProject(2)
+        skillsService.createProject(project)
+        skillsService.createProject(otherProject)
+        List<SkillsService> approvers = getRandomUserServices(2)
+        SkillsService approver = approvers[0]
+        SkillsService otherApprover = approvers[1]
+        skillsService.addUserRole(approver.userName, project.projectId, RoleName.ROLE_PROJECT_APPROVER.name())
+        skillsService.addUserRole(otherApprover.userName, project.projectId, RoleName.ROLE_PROJECT_APPROVER.name())
+        skillsService.addUserRole(approver.userName, otherProject.projectId, RoleName.ROLE_PROJECT_APPROVER.name())
+        if (inviteOnly) {
+            skillsService.configuredProjectAsInviteOnly(project.projectId)
+        }
+        String requestProjectId = uppercaseRequest ? project.projectId.toUpperCase(Locale.ROOT) : project.projectId
+
+        when:
+        ResponseEntity<String> response = approver.wsHelper.rawRequest(HttpMethod.DELETE,
+                "admin/projects/${requestProjectId}/approverRole")
+
+        then:
+        response.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(response.body).success
+        !skillsService.getUserRolesForProjectAndUser(project.projectId, approver.userName).find {
+            it.roleName == RoleName.ROLE_PROJECT_APPROVER.name()
+        }
+        skillsService.getUserRolesForProjectAndUser(project.projectId, otherApprover.userName).roleName.contains(RoleName.ROLE_PROJECT_APPROVER.name())
+        skillsService.getUserRolesForProjectAndUser(otherProject.projectId, approver.userName).roleName.contains(RoleName.ROLE_PROJECT_APPROVER.name())
+        approver.getProjects().projectId.contains(otherProject.projectId)
+        !approver.getProjects().projectId.contains(project.projectId)
+        approver.wsHelper.rawGet("admin/projects/${project.projectId}/approvals", [:]).statusCode == HttpStatus.FORBIDDEN
+        approver.wsHelper.rawRequest(HttpMethod.DELETE, "admin/projects/${project.projectId}/approverRole").statusCode == HttpStatus.FORBIDDEN
+
+        where:
+        inviteOnly | uppercaseRequest
+        false      | false
+        false      | true
+        true       | false
+        true       | true
+    }
+
+    def "project admin without an approver role cannot leave through the approver endpoint (invite-only: #inviteOnly)"() {
+        Map project = SkillsFactory.createProject()
+        skillsService.createProject(project)
+        SkillsService approver = createApprover(project.projectId, inviteOnly)
+
+        expect:
+        skillsService.getUserRolesForProjectAndUser(project.projectId, skillsService.userName).roleName.contains(RoleName.ROLE_PROJECT_ADMIN.name())
+
+        when:
+        ResponseEntity<String> response = skillsService.wsHelper.rawRequest(HttpMethod.DELETE,
+                "admin/projects/${project.projectId}/approverRole")
+
+        then:
+        response.statusCode == HttpStatus.FORBIDDEN
+        new JsonSlurper().parseText(response.body).errorCode == 'AccessDenied'
+        skillsService.getUserRolesForProjectAndUser(project.projectId, skillsService.userName).roleName.contains(RoleName.ROLE_PROJECT_ADMIN.name())
+        skillsService.getUserRolesForProjectAndUser(project.projectId, approver.userName).roleName.contains(RoleName.ROLE_PROJECT_APPROVER.name())
+        skillsService.getProject(project.projectId).projectId == project.projectId
+
+        where:
+        inviteOnly << [false, true]
+    }
+
+    def "approver cannot remove roles for other users or projects"() {
+        Map project = SkillsFactory.createProject(1)
+        Map otherProject = SkillsFactory.createProject(2)
+        skillsService.createProject(project)
+        skillsService.createProject(otherProject)
+        List<SkillsService> approvers = getRandomUserServices(2)
+        SkillsService approver = approvers[0]
+        SkillsService otherApprover = approvers[1]
+        skillsService.addUserRole(approver.userName, project.projectId, RoleName.ROLE_PROJECT_APPROVER.name())
+        skillsService.addUserRole(otherApprover.userName, otherProject.projectId, RoleName.ROLE_PROJECT_APPROVER.name())
+
+        expect:
+        approver.wsHelper.rawRequest(HttpMethod.DELETE, "admin/projects/${otherProject.projectId}/approverRole").statusCode == HttpStatus.FORBIDDEN
+        approver.wsHelper.rawRequest(HttpMethod.DELETE,
+                "admin/projects/${project.projectId}/users/${skillsService.userName}/roles/ROLE_PROJECT_ADMIN").statusCode == HttpStatus.FORBIDDEN
+        otherApprover.getProjects().projectId.contains(otherProject.projectId)
+        skillsService.getUserRolesForProjectAndUser(project.projectId, skillsService.userName).roleName.contains(RoleName.ROLE_PROJECT_ADMIN.name())
+    }
+
     private SkillsService createApprover(String projectId, boolean inviteOnly) {
         SkillsService approver = createService(getRandomUsers(1)[0])
         skillsService.addUserRole(approver.userName, projectId, RoleName.ROLE_PROJECT_APPROVER.name())

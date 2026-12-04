@@ -920,7 +920,7 @@ class ManageTheApproverConfSpecs extends DefaultIntSpec {
         true
     }
 
-    def "when approver is removed its conf is also removed"() {
+    def "when approver is removed its conf is also removed (self removal: #selfRemoval)"() {
         def proj = SkillsFactory.createProject()
         def subj = SkillsFactory.createSubject()
         def skills = SkillsFactory.createSkills(3, 1, 1, 100)
@@ -951,11 +951,18 @@ class ManageTheApproverConfSpecs extends DefaultIntSpec {
 
         when:
         def conf_t0 = skillsService.getApproverConf(proj.projectId)
-        skillsService.deleteUserRole(user1Service.userName, proj.projectId, RoleName.ROLE_PROJECT_APPROVER.toString())
+        if (selfRemoval) {
+            user1Service.wsHelper.adminDelete("/projects/${proj.projectId}/approverRole")
+        } else {
+            skillsService.deleteUserRole(user1Service.userName, proj.projectId, RoleName.ROLE_PROJECT_APPROVER.toString())
+        }
         def conf_t1 = skillsService.getApproverConf(proj.projectId)
         then:
         conf_t0.collect { it.approverUserId } == [user1Service.userName, user1Service.userName, user2Service.userName, user1Service.userName, user2Service.userName]
         conf_t1.collect { it.approverUserId } == [user2Service.userName, user2Service.userName]
+
+        where:
+        selfRemoval << [false, true]
     }
 
     def "when admin is removed its conf is also removed"() {

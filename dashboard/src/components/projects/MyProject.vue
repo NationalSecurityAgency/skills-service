@@ -30,13 +30,14 @@ import ProjectExpirationWarning from '@/components/projects/ProjectExpirationWar
 import { useAdminProjectsState } from '@/stores/UseAdminProjectsState.js'
 import {useDialogMessages} from "@/components/utils/modal/UseDialogMessages.js";
 import ProjectRemovalValidation from "@/components/utils/modal/ProjectRemovalValidation.vue";
+import RemovalValidation from "@/components/utils/modal/RemovalValidation.vue";
 import projectService from "@/components/projects/ProjectService";
 import AccessService from "@/components/access/AccessService.js";
 
 const dialogMessages = useDialogMessages()
 const props = defineProps(['project', 'disableSortControl'])
 const appConfig = useAppConfig()
-const emit = defineEmits(['project-deleted', 'copy-project', 'pin-removed', 'sort-changed-requested'])
+const emit = defineEmits(['project-deleted', 'copy-project', 'pin-removed', 'sort-changed-requested', 'approver-role-removed'])
 const numberFormat = useNumberFormat()
 const projectsState = useAdminProjectsState()
 
@@ -46,6 +47,9 @@ const projectInternal = computed(() => props.project );
 const stats = ref([]);
 const showCopyProjectModal = ref(false);
 const showDeleteValidation = ref(false);
+const showLeaveValidation = ref(false);
+const leavingProject = ref(false);
+const leaveError = ref(null);
 let overSortControl = ref(false);
 const sortControl = ref();
 
@@ -111,6 +115,26 @@ const doDeleteProject = () => {
           emit('project-deleted', projectInternal.value);
         }
       });
+};
+
+const leaveProject = async () => {
+  if (leavingProject.value) {
+    return;
+  }
+  leavingProject.value = true;
+  leaveError.value = null;
+  try {
+    const result = await ProjectService.removeOwnApproverRole(projectInternal.value.projectId);
+    if (result.success) {
+      emit('approver-role-removed', projectInternal.value);
+    } else {
+      leaveError.value = result.explanation || 'Unable to leave the project. Please try again.';
+    }
+  } catch (error) {
+    leaveError.value = error.response?.data?.explanation || 'Unable to leave the project. Please try again.';
+  } finally {
+    leavingProject.value = false;
+  }
 };
 
 const copyProject = () => {
@@ -204,9 +228,13 @@ defineExpose({
                 @copy-project="copyProject"
                 @delete-project="showDeleteModal"
                 @unpin-project="unpin"
+                @leave-project="showLeaveValidation = true"
+                :leaving-project="leavingProject"
                 :read-only-project="isReadOnlyProj"/>
           </div>
         </div>
+
+        <Message v-if="leaveError" severity="error" :closable="false" data-cy="leaveProjectError">{{ leaveError }}</Message>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-center justify-center mt-2" :class="{
           'lg:grid-cols-4' : !projectsState.shouldTileProjectsCards,
@@ -263,6 +291,18 @@ defineExpose({
                   :is-copy="true"
                   @project-saved="projectCopied"
                   :enable-return-focus="true" />
+
+    <RemovalValidation
+      v-if="showLeaveValidation"
+      v-model="showLeaveValidation"
+      :item-name="projectInternal.name"
+      removal-text-prefix="This will remove your Approver role from"
+      validation-text="Leave Project"
+      remove-button-label="Leave Project"
+      :focus-on-close-id="`leaveProjectBtn${projectInternal.projectId}`"
+      @do-remove="leaveProject">
+      You will no longer be able to manage approvals for this project. Your account, training progress and other project roles will not be removed.
+    </RemovalValidation>
 
     <project-removal-validation
       v-if="showDeleteValidation"

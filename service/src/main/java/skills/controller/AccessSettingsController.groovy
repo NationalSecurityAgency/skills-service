@@ -20,7 +20,9 @@ import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.data.domain.PageRequest
+import org.springframework.security.access.AccessDeniedException
 import org.springframework.security.core.userdetails.UserDetailsService
+import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.bind.annotation.*
 import skills.UIConfigProperties
 import skills.auth.UserInfoService
@@ -162,6 +164,22 @@ class AccessSettingsController {
             @PathVariable("userId") String userId) {
         String uid = userNameService.normalizeUserId(userId)
         accessSettingsStorageService.getUserRolesForProjectIdAndUserId(projectId, uid?.toLowerCase())
+    }
+
+    @Transactional
+    @RequestMapping(value = "/projects/{projectId}/approverRole", method = RequestMethod.DELETE)
+    RequestResult removeOwnApproverRole(@PathVariable("projectId") String projectId) {
+        String userId = userInfoService.getCurrentUserId()?.toLowerCase(Locale.ROOT)
+        String canonicalProjectId = projDefAccessor.getProjDef(projectId).projectId
+        RoleName role = RoleName.ROLE_PROJECT_APPROVER
+        if (!userId || !userRoleRepo.findByUserIdAndRoleNameAndProjectIdAndAdminGroupId(userId, role, canonicalProjectId, null)) {
+            throw new AccessDeniedException("You do not have a directly assigned Approver role for this project.")
+        }
+
+        accessSettingsStorageService.deleteUserRole(userId, canonicalProjectId, role, false, true)
+        skillApprovalService.deleteApproverForProject(canonicalProjectId, userId)
+        saveUserAction(userId, role, canonicalProjectId, DashboardAction.Delete)
+        return new RequestResult(success: true)
     }
 
     @RequestMapping(value = "/projects/{projectId}/users/{userId}/roles/{roleName}", method = RequestMethod.DELETE)

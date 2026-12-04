@@ -30,6 +30,7 @@ class ApproverRoleDecider {
                         requestAttributes.isSupportedHttpMethod()
                         || requestAttributes.isSelfReportAction()
                         || requestAttributes.isSelfReportEmailSubscriptionAction()
+                        || requestAttributes.isApproverSelfRemovalAction()
                 )
     }
 }

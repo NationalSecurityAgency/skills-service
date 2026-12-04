@@ -140,12 +140,12 @@ const hasSlot = computed(() => {
 
       <div v-if="!removalNotAvailable" class="mb-6 mt-2">
         <p
-            :aria-label="`Please type ${validationText} in the input box to permanently remove the record. To complete deletion press 'Yes, Do Remove' button!`">
+            :aria-label="`Please type ${validationText} in the input box to permanently remove the record. To complete removal press '${removeButtonLabel}' button!`">
           Please type <span class="italic font-bold text-primary">{{ validationText }}</span> to permanently
           remove the record.
         </p>
         <InputText v-model="currentValidationText" data-cy="currentValidationText" aria-required="true" style="width: 100%"
-                   aria-label="Type 'Delete Me' text here to enable the removal operation. Please make sure that 'D' and 'M' are uppercase." />
+                   :aria-label="`Type '${validationText}' exactly as shown to enable the removal operation.`" />
       </div>
     </div>
   </SkillsDialog>

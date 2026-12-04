@@ -65,6 +65,31 @@ describe('Approver Role Projects Table Tests', () => {
         cy.createProject(20)
     });
 
+    it('allows an approver to leave only the selected project', () => {
+        cy.visit('/administrator/')
+        const card = '[data-cy="projectCard_proj10"]'
+        const leaveButton = card + ' [data-cy="leaveProjectBtn"]'
+        cy.get('[data-cy="projectCard_proj20"] [data-cy="leaveProjectBtn"]').should('not.exist')
+        cy.get(leaveButton).should('be.visible').click()
+        cy.injectAxe()
+        cy.customA11y()
+        cy.get('[data-cy="saveDialogBtn"]').should('be.disabled')
+        cy.get('[data-cy="currentValidationText"]')
+            .should('have.attr', 'aria-label', "Type 'Leave Project' exactly as shown to enable the removal operation.")
+            .type('leave project')
+        cy.get('[data-cy="saveDialogBtn"]').should('be.disabled')
+        cy.get('[data-cy="currentValidationText"]').clear().type('Leave Project')
+        cy.intercept('DELETE', '/admin/projects/proj10/approverRole').as('leaveProject')
+        cy.clickSaveDialogBtn()
+        cy.wait('@leaveProject').its('response.statusCode').should('eq', 200)
+        cy.get(card).should('not.exist')
+        cy.get('[data-cy="projectCard_proj9"] [data-cy="userRole"]').should('have.text', 'Approver')
+        cy.get('[data-cy="projectCard_proj20"] [data-cy="userRole"]').should('have.text', 'Admin')
+        cy.reload()
+        cy.get(card).should('not.exist')
+        cy.get('[data-cy="projectCard_proj9"]').should('be.visible')
+    })
+
     it('approval role can approve and reject skills', function () {
         cy.visit('/administrator/')
 
