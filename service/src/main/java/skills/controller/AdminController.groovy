@@ -762,6 +762,15 @@ class AdminController {
 
         SkillsValidator.isTrue(!skillCatalogService.isSkillImportedFromCatalog(projectId, skillId), "Cannot configure expiration attribute on skills imported from the catalog")
         SkillsValidator.isTrue(!SkillReuseIdUtil.isTagged(skillId), "Cannot configure expiration attribute on skills that are reused")
+        String expirationType = skillExpirationAttrsRequest.expirationType
+        boolean calendarExpiration = expirationType == ExpirationAttrs.MONTHLY || expirationType == ExpirationAttrs.YEARLY
+        if (calendarExpiration || expirationType == ExpirationAttrs.DAILY) {
+            Integer interval = skillExpirationAttrsRequest.every
+            SkillsValidator.isTrue(interval != null && interval > 0, 'Expiration interval (every) must be greater than zero.', projectId, skillId)
+        }
+        if (calendarExpiration) {
+            SkillsValidator.isNotNull(skillExpirationAttrsRequest.nextExpirationDate, 'Next expiration date (nextExpirationDate)', projectId, skillId)
+        }
         skillAttributeService.saveExpirationAttrs(projectId, skillId, skillExpirationAttrsRequest)
         return new RequestResult(success: true)
     }
