@@ -258,12 +258,14 @@ class DashboardUserActions_QuizzesSpec  extends DefaultIntSpec {
         res.count == 1
         res.data[0].action == DashboardAction.Delete.toString()
         res.data[0].item == DashboardItem.QuizAttempt.toString()
-        res.data[0].itemId == quiz.quizId
+        res.data[0].itemId == quizAttempt.id.toString()
         res.data[0].userId == skillsService.userName
         res.data[0].userIdForDisplay == displayName
         !res.data[0].projectId
         res.data[0].quizId == quiz.quizId
 
+        deleteAction.attemptId == quizAttempt.id
+        deleteAction.userId == userId.toLowerCase(Locale.ROOT)
         deleteAction.attemptStarted
         deleteAction.attemptCompleted
         deleteAction.status == UserQuizAttempt.QuizAttemptStatus.PASSED.toString()

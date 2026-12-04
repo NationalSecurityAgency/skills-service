@@ -1027,8 +1027,10 @@ class QuizDefService {
 
         userActionsHistoryService.saveUserAction(new UserActionInfo(
                 action: DashboardAction.Delete, item: DashboardItem.QuizAttempt,
-                itemId: quizDef1.quizId, quizId: quizDef1.quizId,
+                itemId: userQuizAttempt.id.toString(), quizId: quizDef1.quizId,
                 actionAttributes: [
+                        attemptId       : userQuizAttempt.id,
+                        userId          : userQuizAttempt.userId,
                         attemptStarted  : userQuizAttempt.started,
                         attemptCompleted: userQuizAttempt.completed,
                         status          : userQuizAttempt.status,
