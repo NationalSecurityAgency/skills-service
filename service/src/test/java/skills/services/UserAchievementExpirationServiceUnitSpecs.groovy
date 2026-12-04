@@ -23,11 +23,6 @@ import spock.lang.Specification
 import java.sql.SQLException
 import java.time.LocalDateTime
 
-import static skills.services.attributes.ExpirationAttrs.FIRST_DAY_OF_MONTH
-import static skills.services.attributes.ExpirationAttrs.LAST_DAY_OF_MONTH
-import static skills.services.attributes.ExpirationAttrs.MONTHLY
-import static skills.services.attributes.ExpirationAttrs.YEARLY
-
 class UserAchievementExpirationServiceUnitSpecs extends Specification {
 
     def "an unrelated deferred failure does not hide a later lock timeout"() {
@@ -67,17 +62,17 @@ class UserAchievementExpirationServiceUnitSpecs extends Specification {
                 LocalDateTime.parse(expected)
 
         where:
-        scenario                                  | type    | every | monthlyDay         | due                | completedAt        | expected
-        'this month is still ahead'                | MONTHLY | 1     | '31'               | '2025-01-31T12:00' | '2025-03-31T11:59' | '2025-03-31T12:00'
-        'completion is on the boundary'            | MONTHLY | 1     | '31'               | '2025-01-31T12:00' | '2025-03-31T12:00' | '2025-04-30T12:00'
-        'the first locally is January 31 in UTC'   | MONTHLY | 1     | FIRST_DAY_OF_MONTH | '2025-01-31T23:00' | '2025-02-01T01:00' | '2025-02-28T23:00'
-        'missed months include a shorter month'    | MONTHLY | 1     | '31'               | '2025-01-31T12:00' | '2025-04-30T12:00' | '2025-05-31T12:00'
-        'the next month is shorter'                | MONTHLY | 1     | '31'               | '2025-01-31T12:34' | '2025-01-31T12:35' | '2025-02-28T12:34'
-        'the 31st was clamped in February'         | MONTHLY | 1     | '31'               | '2025-02-28T12:34' | '2025-02-28T12:35' | '2025-03-31T12:34'
-        'the browser-local 15th is the 14th in UTC' | MONTHLY | 1     | '15'               | '2025-02-14T23:00' | '2025-02-15T00:00' | '2025-03-14T23:00'
-        'the configured day is not month end'      | MONTHLY | 1     | '30'               | '2025-02-28T12:34' | '2025-03-30T12:33' | '2025-03-30T12:34'
-        'a clamped deadline anchors the interval'  | MONTHLY | 2     | '31'               | '2025-02-28T12:34' | '2025-04-30T12:34' | '2025-06-30T12:34'
-        'several month-end intervals were missed'  | MONTHLY | 2     | LAST_DAY_OF_MONTH  | '2025-02-28T23:59' | '2025-06-30T23:59' | '2025-08-31T23:59'
-        'many yearly intervals elapsed'            | YEARLY  | 3     | null               | '1800-06-20T12:00' | '2026-06-21T12:00' | '2028-06-20T12:00'
+        scenario                                   | type                    | every | monthlyDay                         | due                | completedAt        | expected
+        'this month is still ahead'                | ExpirationAttrs.MONTHLY | 1     | '31'                               | '2025-01-31T12:00' | '2025-03-31T11:59' | '2025-03-31T12:00'
+        'completion is on the boundary'            | ExpirationAttrs.MONTHLY | 1     | '31'                               | '2025-01-31T12:00' | '2025-03-31T12:00' | '2025-04-30T12:00'
+        'the first locally is January 31 in UTC'   | ExpirationAttrs.MONTHLY | 1     | ExpirationAttrs.FIRST_DAY_OF_MONTH | '2025-01-31T23:00' | '2025-02-01T01:00' | '2025-02-28T23:00'
+        'missed months include a shorter month'    | ExpirationAttrs.MONTHLY | 1     | '31'                               | '2025-01-31T12:00' | '2025-04-30T12:00' | '2025-05-31T12:00'
+        'the next month is shorter'                | ExpirationAttrs.MONTHLY | 1     | '31'                               | '2025-01-31T12:34' | '2025-01-31T12:35' | '2025-02-28T12:34'
+        'the 31st was clamped in February'         | ExpirationAttrs.MONTHLY | 1     | '31'                               | '2025-02-28T12:34' | '2025-02-28T12:35' | '2025-03-31T12:34'
+        'the browser-local 15th is the 14th in UTC' | ExpirationAttrs.MONTHLY | 1     | '15'                               | '2025-02-14T23:00' | '2025-02-15T00:00' | '2025-03-14T23:00'
+        'the configured day is not month end'      | ExpirationAttrs.MONTHLY | 1     | '30'                               | '2025-02-28T12:34' | '2025-03-30T12:33' | '2025-03-30T12:34'
+        'a clamped deadline anchors the interval'  | ExpirationAttrs.MONTHLY | 2     | '31'                               | '2025-02-28T12:34' | '2025-04-30T12:34' | '2025-06-30T12:34'
+        'several month-end intervals were missed'  | ExpirationAttrs.MONTHLY | 2     | ExpirationAttrs.LAST_DAY_OF_MONTH  | '2025-02-28T23:59' | '2025-06-30T23:59' | '2025-08-31T23:59'
+        'many yearly intervals elapsed'            | ExpirationAttrs.YEARLY  | 3     | null                               | '1800-06-20T12:00' | '2026-06-21T12:00' | '2028-06-20T12:00'
     }
 }
