@@ -154,36 +154,30 @@ const skillIdOfTheOriginalSkill = computed(() => SkillReuseIdUtil.removeTag(skil
 const showGenerateQuizDialog = ref(false)
 const saveQuizForSkill = async (generatedQuiz) => {
   const quizDef = await createQuizDef()
-  await QuizService.updateQuizDef(quizDef);
-  const savePromises = generatedQuiz.map(question =>
-      QuizService.saveQuizQuestionDef(quizDef.quizId, question)
-  );
-  await Promise.all(savePromises);
-  skillInfo.value.quizId = quizDef.quizId;
-  skillInfo.value.quizName = quizDef.name;
-  skillInfo.value.quizType = quizDef.type;
-  skillInfo.value.selfReportingType = quizDef.type;
-  skillInfo.value.selfReportEnabled = true
-  SkillsService.saveSkill( {
-    ...skillInfo.value
-  }).then(() => {
-    const subjectSkillState = skillsState.subjectSkills.find((item) => item.skillId === skillInfo.value.skillId)
-    if (subjectSkillState) {
-      subjectSkillState.quizId = quizDef.quizId;
-      subjectSkillState.quizName = quizDef.name;
-      subjectSkillState.quizType = quizDef.type;
-      subjectSkillState.selfReportingType = quizDef.type;
-      subjectSkillState.selfReportEnabled = true
-    }
+  const savedQuiz = await SkillsService.saveGeneratedQuizForSkill(skillInfo.value, {
+    ...quizDef,
+    questions: generatedQuiz
   })
+  const quizState = {
+    quizId: savedQuiz.quizId,
+    quizName: savedQuiz.name,
+    quizType: savedQuiz.type,
+    selfReportingType: savedQuiz.type,
+    selfReportEnabled: true
+  }
+  Object.assign(skillInfo.value, quizState)
+  const subjectSkillState = skillsState.subjectSkills.find((item) => item.skillId === skillInfo.value.skillId)
+  if (subjectSkillState) {
+    Object.assign(subjectSkillState, quizState)
+  }
 }
 const createQuizDef = async () => {
   const randomId = Date.now().toString(36) + Math.random().toString(36).substring(2);
   const quizId = `${skillInfo.value.skillId}Quiz`;
   const name = `${skillInfo.value.name} Quiz`
   const type = 'Quiz'
-  const quizIdExists = await QuizService.checkIfQuizIdExist(quizId)
-  const quizNameExists = await QuizService.checkIfQuizNameExist(name)
+  const quizIdExists = await QuizService.checkIfQuizIdExist(quizId, false)
+  const quizNameExists = await QuizService.checkIfQuizNameExist(name, false)
   return {
     quizId: quizIdExists ? `${quizId}${randomId}` : quizId,
     name: quizNameExists ? `${name}${randomId}` : name,
@@ -304,7 +298,7 @@ const onDialogShow = () => {
               v-if="showGenerateQuizDialog"
               ref="generateQuizDialogRef"
               v-model="showGenerateQuizDialog"
-              @generated-quiz="saveQuizForSkill"
+              :save-quiz-fn="saveQuizForSkill"
               @show="onDialogShow" />
         </media-info-card>
       </div>

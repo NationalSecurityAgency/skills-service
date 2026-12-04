@@ -106,6 +106,44 @@ describe('Generated quiz JSON safety', () => {
         cy.get('[data-cy="selfReportMediaCard"]').should('not.contain.text', 'Self Report: Quiz')
     })
 
+    it('rejects a Matching question with no answers before the quiz can be saved', () => {
+        cy.get('[data-cy="instructionsInput"]').type('Quiz save regression - empty Matching answers{enter}')
+        cy.get('[data-cy="aiMsg-2"] [data-cy="finalSegment"]').should('contain.text', errMsg)
+        cy.get('[data-cy="useGenValueBtn-2"]').should('not.exist')
+        cy.get('[data-cy="instructionsInput"]').should('be.enabled')
+        cy.get('[data-cy="selfReportMediaCard"]').should('not.contain.text', 'Self Report: Quiz')
+    })
+
+    it('keeps generated questions open on save failure and supports a successful retry', () => {
+        cy.get('[data-cy="instructionsInput"]').type('Quiz JSON safety regression - valid split chunks{enter}')
+        cy.get('[data-cy="aiMsg-2"] [data-cy="finalSegment"]').should('contain.text', completedMsg)
+        // Only persistence is failed here; generation still uses WireMock and backend streaming.
+        cy.intercept({
+            method: 'POST',
+            url: '**/skills/skill1/generated-quiz',
+            times: 1,
+        }, {
+            statusCode: 400,
+            body: { explanation: 'The generated quiz could not be saved. Please retry.' },
+            delay: 1000,
+        })
+        cy.get('[data-cy="useGenValueBtn-2"]').click()
+        cy.get('[data-cy="instructionsInput"]').should('be.disabled')
+        cy.get('[data-cy="useGenValueBtn-2"]').should('be.disabled')
+        cy.get('[data-cy="applyGeneratedError"]').should('be.visible')
+            .and('contain.text', 'The generated quiz could not be saved. Please retry.')
+        cy.get('[data-cy="generatedQuestion"]').should('have.length', 2)
+        cy.get('[data-cy="instructionsInput"]').should('be.enabled')
+        cy.get('[data-cy="useGenValueBtn-2"]').should('be.enabled').click()
+        cy.get('[data-cy="useGenValueBtn-2"]').should('not.exist')
+        cy.get('[data-cy="selfReportMediaCard"]').should('contain.text', 'Self Report: Quiz')
+        cy.get('[data-cy="buttonToQuiz"]').click()
+        cy.get('[data-cy="btn_Questions"]').click()
+        cy.get('[data-cy^="questionDisplayCard-"]').should('have.length', 2)
+        cy.contains('[data-cy^="questionDisplayCard-"]', 'Which parser treats model output as data?').should('be.visible')
+        cy.contains('[data-cy^="questionDisplayCard-"]', 'Which inputs are valid JSON?').should('be.visible')
+    })
+
     it('renders, applies, and saves valid JSON questions split across content chunks', () => {
         cy.get('[data-cy="instructionsInput"]').type('Quiz JSON safety regression - valid split chunks{enter}')
         cy.get('[data-cy="aiMsg-2"] [data-cy="finalSegment"]').should('contain.text', completedMsg)

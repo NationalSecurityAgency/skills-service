@@ -32,9 +32,12 @@ import skills.controller.exceptions.SkillException
 import skills.controller.exceptions.SkillRequestValidator
 import skills.controller.exceptions.SkillsValidator
 import skills.controller.request.model.ActionPatchRequest
+import skills.controller.request.model.GeneratedQuizRequest
 import skills.controller.request.model.MultiSkillUpdateRequest
+import skills.controller.request.model.QuizQuestionDefRequest
 import skills.controller.request.model.SkillImportRequest
 import skills.controller.request.model.SkillRequest
+import skills.controller.result.model.QuizDefResult
 import skills.controller.result.model.SkillDefPartialRes
 import skills.controller.result.model.SkillDefRes
 import skills.controller.result.model.SkillDefSkinnyRes
@@ -43,6 +46,7 @@ import skills.services.*
 import skills.services.admin.skillReuse.SkillReuseIdUtil
 import skills.services.attributes.ExpirationAttrs
 import skills.services.attributes.SkillAttributeService
+import skills.services.quiz.QuizDefService
 import skills.services.quiz.QuizToSkillService
 import skills.services.userActions.DashboardAction
 import skills.services.userActions.DashboardItem
@@ -86,6 +90,10 @@ class SkillsAdminService {
 
     @Autowired
     QuizToSkillService quizToSkillService
+
+    @Autowired
+    @Lazy
+    QuizDefService quizDefService
 
     @Autowired
     QuizToSkillDefRepo quizToSkillDefRepo
@@ -157,6 +165,49 @@ class SkillsAdminService {
         String projectId
         String skillId
         Integer skillRefId
+    }
+
+    protected static class SaveGeneratedQuizRes {
+        QuizDefResult quiz
+        SaveSkillTmpRes skill
+    }
+
+    @Transactional()
+    @Profile
+    SaveGeneratedQuizRes saveGeneratedQuiz(String projectId, String subjectId, String skillId, GeneratedQuizRequest request) {
+        lockingService.lockProject(projectId)
+        SkillDefWithExtra skill = skillDefWithExtraRepo.findByProjectIdAndSubjectIdAndSkillIdIgnoreCaseAndTypeIn(
+                projectId, subjectId, skillId, [SkillDef.ContainerType.Skill])
+        SkillsValidator.isTrue(skill != null, "The target skill does not exist in this subject", projectId, skillId)
+        SkillsValidator.isTrue(!skill.copiedFrom && !SkillReuseIdUtil.isTagged(skill.skillId),
+                "Cannot generate a quiz for an imported or reused skill", projectId, skillId)
+        SkillsValidator.isTrue(skill.totalPoints == skill.pointIncrement,
+                "Quiz skills must require exactly one occurrence", projectId, skillId)
+        SkillsValidator.isTrue(skill.selfReportingType != SkillDef.SelfReportingType.Quiz,
+                "The skill already has a quiz attached. Refresh the page before trying again", projectId, skillId)
+        SkillsValidator.isNotNull(request, "Generated quiz", projectId, skillId)
+        SkillsValidator.isTrue(request.type == 'Quiz', "Generated content must be a Quiz", projectId, skillId)
+        SkillsValidator.isNotBlank(request.quizId, "Quiz ID", projectId, skillId)
+
+        // Never allow this create-only operation to update an existing quiz, including
+        // one owned by another administrator. Hold the same lock used by quiz creation.
+        lockingService.lockQuizDefs()
+        String quizId = InputSanitizer.sanitize(request.quizId)
+        SkillsValidator.isTrue(!quizDefService.existsByQuizId(quizId), "Quiz ID already exists", projectId, skillId)
+
+        // Apply community settings before validating questions against the quiz's policy.
+        QuizDefResult quiz = quizDefService.saveQuizDef(quizId, quizId, request)
+        quizDefService.validateNewQuizQuestions(quiz.quizId, request.questions)
+        request.questions.each { QuizQuestionDefRequest question -> quizDefService.saveQuestion(quiz.quizId, question) }
+
+        // Build the update from persisted values, not a stale browser copy of the skill.
+        SkillRequest skillRequest = Props.copy(skill, new SkillRequest())
+        skillRequest.subjectId = subjectId
+        skillRequest.numPerformToCompletion = 1
+        skillRequest.selfReportingType = SkillDef.SelfReportingType.Quiz.toString()
+        skillRequest.quizId = quiz.quizId
+        SaveSkillTmpRes savedSkill = saveSkill(skill.skillId, skillRequest)
+        return new SaveGeneratedQuizRes(quiz: quiz, skill: savedSkill)
     }
 
     @Transactional()

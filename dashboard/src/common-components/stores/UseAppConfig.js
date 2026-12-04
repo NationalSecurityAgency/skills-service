@@ -106,6 +106,7 @@ export const useAppConfig = defineStore('dashboardAppConfig', () => {
   const maxNumPointIncrementMaxOccurrences = computed(() => toNumOr0(config.value.maxNumPointIncrementMaxOccurrences))
   const maxTimeWindowInMinutes = computed(() => toNumOr0(config.value.maxTimeWindowInMinutes))
   const maxAnswersPerQuizQuestion = computed(() => config.value.maxAnswersPerQuizQuestion)
+  const maxQuestionsPerQuiz = computed(() => config.value.maxQuestionsPerQuiz)
   const maxTimeWindowInHrs = computed(() => maxTimeWindowInMinutes.value / 60)
   const maxSkillsPerSubject = computed(() => config.value.maxSkillsPerSubject)
   const needToBootstrap = computed(() => config.value.needToBootstrap)
@@ -245,6 +246,7 @@ export const useAppConfig = defineStore('dashboardAppConfig', () => {
     maxNumPointIncrementMaxOccurrences,
     maxTimeWindowInHrs,
     maxAnswersPerQuizQuestion,
+    maxQuestionsPerQuiz,
     maxSkillsPerSubject,
     needToBootstrap,
     verifyEmailAddresses,

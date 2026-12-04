@@ -2163,6 +2163,10 @@ class SkillsService {
     def getQuizDefSummary(String quizId) {
         wsHelper.adminGet("${getQuizDefUrl(quizId)}/summary")
     }
+    def saveGeneratedQuiz(Map skill, Map quiz) {
+        return wsHelper.adminPost("/projects/${skill.projectId}/subjects/${skill.subjectId}/skills/${skill.skillId}/generated-quiz".toString(), quiz)
+    }
+
     def createQuizDef(Map props, String originalQuizId = null) {
         if (originalQuizId) {
             return wsHelper.adminPost(getQuizDefUrl(originalQuizId), props)
