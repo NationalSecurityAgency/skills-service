@@ -377,11 +377,11 @@ class SkillEventAdminService {
         // Existing attachment links may remain usable. Asynchronous cleanup is planned.
         List<UserQuizAttemptRepo.DeletedProjectCleanupAttempt> deletedAttempts = attemptIds ?
                 userQuizAttemptRepo.deleteAttemptsForProjectAndUser(projectId, userId, quizStatuses, attemptIds) : []
-        recordQuizAttemptDeletions(deletedAttempts, projectId, cancelPendingQuizGrading ? 'Remove User' : 'Delete All Skill Events')
+        recordQuizAttemptDeletions(deletedAttempts, projectId, userId, cancelPendingQuizGrading ? 'Remove User' : 'Delete All Skill Events')
         return deletedAttempts.findAll { it.status == 'PASSED' }.collect { it.quizRefId }.unique()
     }
 
-    private void recordQuizAttemptDeletions(List<UserQuizAttemptRepo.DeletedProjectCleanupAttempt> attempts, String projectId, String source) {
+    private void recordQuizAttemptDeletions(List<UserQuizAttemptRepo.DeletedProjectCleanupAttempt> attempts, String projectId, String userId, String source) {
         if (attempts) {
             userActionsHistoryService.saveUserActions(attempts.collect { UserQuizAttemptRepo.DeletedProjectCleanupAttempt attempt ->
                 new UserActionInfo(
@@ -389,7 +389,7 @@ class SkillEventAdminService {
                         item: DashboardItem.QuizAttempt,
                         itemId: attempt.attemptId.toString(),
                         quizId: attempt.quizId,
-                        actionAttributes: [attemptId: attempt.attemptId, status: attempt.status,
+                        actionAttributes: [attemptId: attempt.attemptId, status: attempt.status, userId: userId,
                                             // Project IDs are non-sensitive audit metadata. Quiz audit readers can see
                                             // which project initiated the deletion; this does not grant project access.
                                             originatingProjectId: projectId,
@@ -594,7 +594,7 @@ class SkillEventAdminService {
                 List<UserQuizAttemptRepo.DeletedProjectCleanupAttempt> attempts = userQuizAttemptRepo.deletePassedAttemptsForQuizAndUser(quizRefId, performedSkill.userId)
                 if (attempts) {
                     if (auditDeletion) {
-                        recordQuizAttemptDeletions(attempts, performedSkill.projectId, 'Delete Skill Event')
+                        recordQuizAttemptDeletions(attempts, performedSkill.projectId, performedSkill.userId, 'Delete Skill Event')
                     }
                     // Do not acquire other projects' reporting locks while holding the deleted attempt row lock.
                     propagateUpdatesToQuizSkillsAndImportedSkills(performedSkill.projectId, performedSkill.userId, [quizRefId], false)
