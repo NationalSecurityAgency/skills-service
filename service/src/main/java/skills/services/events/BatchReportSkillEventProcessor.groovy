@@ -86,7 +86,7 @@ class BatchReportSkillEventProcessor {
     @Profile
     private String getUserName(String userIdToProcess, String userSuggestOption, Map<String, List<UserInfo>> userInfoCache) {
         boolean isPki = authMode == AuthMode.PKI
-        String idType = isPki ? "DN" : "ID"
+        String idType = isPki ? UserInfoService.DN_IDTYPE : UserInfoService.ID_IDTYPE
         log.debug("UserId To Process=[{}], Mode=[{}], dnCheckStr=[{}]", userIdToProcess, authMode, dnCheckStr)
         if (isPki && !userIdToProcess.toLowerCase().contains(dnCheckStr.toLowerCase())) {
             List<UserInfo> userInfos = userInfoCache.get(userIdToProcess)
@@ -109,6 +109,13 @@ class BatchReportSkillEventProcessor {
             userIdToProcess = userInfos.get(0).userDn
             if (!userIdToProcess) {
                 throw new SkillException("User [" + userIdToProcess + "] was found but did not have a DN set");
+            }
+        }
+
+        if (isPki) {
+            List<String> matchingUserIds = userAttrsRepo.findUserIdsByDnIgnoreCase(userIdToProcess)
+            if (matchingUserIds.size() == 1) {
+                return matchingUserIds[0]
             }
         }
 
