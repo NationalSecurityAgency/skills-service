@@ -52,6 +52,7 @@ import skills.storage.model.*
 import skills.storage.model.auth.RoleName
 import skills.storage.repos.*
 import skills.utils.InputSanitizer
+import skills.utils.RetryUtil
 
 @Service
 @Slf4j
@@ -320,14 +321,16 @@ class SkillApprovalService {
             if (candidate.projectId != projectId) {
                 throw new SkillException("Provided approval id [${candidate.id}] does not belong to [${projectId}]", projectId, null, ErrorCode.BadParam)
             }
-            transaction.executeWithoutResult {
-                // Another reviewer, conversion edit, or removal may have won while this action was waiting.
-                if (skillDefRepo.readAndLockSelfReportingType(candidate.skillRefId) == SkillDef.SelfReportingType.Approval.name()) {
-                    lockingService.lockForLearnerProgress(candidate.userId)
-                    lockingService.lockForSkillReporting(candidate.userId, projectId)
-                    SkillApproval current = skillApprovalRepo.findById(candidate.id).orElse(null)
-                    if (current && !current.approverActionTakenOn) {
-                        action.call(current, skillDefRepo.findById(current.skillRefId).orElseThrow())
+            RetryUtil.retryPostgresDeadlockOnce("approval request [${candidate.id}] for project [${projectId}]") {
+                transaction.executeWithoutResult {
+                    // Another reviewer, conversion edit, or removal may have won while this action was waiting.
+                    if (skillDefRepo.readAndLockSelfReportingType(candidate.skillRefId) == SkillDef.SelfReportingType.Approval.name()) {
+                        lockingService.lockForLearnerProgress(candidate.userId)
+                        lockingService.lockForSkillReporting(candidate.userId, projectId)
+                        SkillApproval current = skillApprovalRepo.findById(candidate.id).orElse(null)
+                        if (current && !current.approverActionTakenOn) {
+                            action.call(current, skillDefRepo.findById(current.skillRefId).orElseThrow())
+                        }
                     }
                 }
             }
