@@ -29,7 +29,6 @@ import skills.controller.result.model.SettingsResult
 import skills.services.LockingService
 import skills.services.admin.UserAchievementExpirationService
 import skills.services.settings.SettingsService
-import skills.storage.model.SkillAttributesDef
 import skills.tasks.data.ExpireUserAchievements
 
 import java.time.LocalDate
@@ -71,6 +70,7 @@ class ExpireUserAchievementsTaskExecutor implements VoidExecutionHandler<ExpireU
     @Transactional
     void removeExpiredUserAchievements() {
         log.info("Checking for expiring user achievements.")
+        userAchievementExpirationService.setExpirationLockTimeout()
         lockingService.lockForSkillExpiration()
 
         final LocalDate todayLd = LocalDate.now()
@@ -83,21 +83,13 @@ class ExpireUserAchievementsTaskExecutor implements VoidExecutionHandler<ExpireU
             return
         }
 
-        try {
-            List<SkillAttributesDef> skillAttributesDefList = userAchievementExpirationService.getSkillAttributesForExpirationCheck()
-            for (SkillAttributesDef skillAttributesDef : skillAttributesDefList) {
-                try {
-                    userAchievementExpirationService.checkAndExpireIfNecessary(skillAttributesDef)
-                } catch (Exception ex) {
-                    log.error("Unexpected error expiring skill - ${skillAttributesDef}", ex)
-                }
-            }
-        } finally {
-            GlobalSettingsRequest lastRunSettingRequest = new GlobalSettingsRequest()
-            lastRunSettingRequest.value = today
-            lastRunSettingRequest.setting = SKILL_EXPIRATION_LAST_RUN_DATE
-            lastRunSettingRequest.settingGroup = SCHEDULED_SETTING_GROUP
-            settingService.saveSetting(lastRunSettingRequest)
-        }
+        userAchievementExpirationService.checkAndExpireSkills(userAchievementExpirationService.getSkillAttributesForExpirationCheck())
+
+        // A lock timeout leaves the day incomplete so the scheduler can retry it.
+        GlobalSettingsRequest lastRunSettingRequest = new GlobalSettingsRequest()
+        lastRunSettingRequest.value = today
+        lastRunSettingRequest.setting = SKILL_EXPIRATION_LAST_RUN_DATE
+        lastRunSettingRequest.settingGroup = SCHEDULED_SETTING_GROUP
+        settingService.saveSetting(lastRunSettingRequest)
     }
 }

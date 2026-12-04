@@ -25,7 +25,6 @@ import org.springframework.lang.Nullable
 import org.springframework.data.repository.query.Param
 import skills.controller.result.model.ExpiredSkillRes
 import skills.storage.model.ExpiredUserAchievement
-import skills.storage.model.UserAchievement
 
 @CompileStatic
 interface ExpiredUserAchievementRepo extends CrudRepository<ExpiredUserAchievement, Integer> {
@@ -76,22 +75,50 @@ interface ExpiredUserAchievementRepo extends CrudRepository<ExpiredUserAchieveme
     ''', nativeQuery = true)
     int expireAchievementById(Integer id)
 
+    interface DailyExpirationRow {
+        Integer getAchievementId()
+        Integer getSettingsId()
+        String getUserId()
+        boolean getExpired()
+        boolean getWarn()
+    }
+
+    @Query(value = 'SELECT coalesce(max(id), 0) FROM user_achievement', nativeQuery = true)
+    Integer findLatestAchievementId()
+
     @Query(value = '''
-        SELECT ua
-        FROM UserAchievement ua
-             INNER JOIN UserPerformedSkill ups ON
-                ua.skillRefId = ups.skillRefId AND
-                ua.userId = ups.userId AND
-                ups.performedOn = (
-                    SELECT MAX(ups2.performedOn) 
-                    FROM UserPerformedSkill ups2
-                    WHERE ups2.skillRefId = ups.skillRefId AND ups2.userId = ups.userId
-                )
-        WHERE ups.performedOn < :olderThanDate
-          AND ua.skillRefId = :skillRefId
-    ''')
-    List<UserAchievement> findUserAchievementsBySkillRefIdWithMostRecentUserPerformedSkillBefore(@Param("skillRefId") Integer skillRefId,
-                                                                                                 @Param("olderThanDate") Date olderThanDate)
+        WITH policy AS (
+            SELECT * FROM jsonb_to_recordset(cast(:windows AS jsonb))
+                AS settings(settings_id integer, skill_ref_id integer, expire_before timestamp, warn_before timestamp)
+        ), page AS MATERIALIZED (
+            SELECT ua.id, ua.user_id, ua.skill_ref_id, ua.expiration_notification_state,
+                   policy.settings_id, policy.expire_before, policy.warn_before
+            FROM user_achievement ua
+            JOIN policy ON policy.skill_ref_id = ua.skill_ref_id
+            WHERE ua.id >= :afterAchievementId AND ua.id <= :lastAchievementId
+              AND (ua.id, policy.settings_id) > (:afterAchievementId, :afterSettingsId)
+            ORDER BY ua.id, policy.settings_id
+            LIMIT :pageSize
+        )
+        SELECT page.id AS "achievementId", page.settings_id AS "settingsId", page.user_id AS "userId",
+               coalesce(latest.performed_on < page.expire_before, false) AS expired,
+               coalesce(latest.performed_on >= page.expire_before AND latest.performed_on < page.warn_before
+                   AND page.expiration_notification_state IS DISTINCT FROM :warningSent, false) AS warn
+        FROM page
+        LEFT JOIN LATERAL (
+            SELECT max(ups.performed_on) AS performed_on
+            FROM user_performed_skill ups
+            WHERE ups.skill_ref_id = page.skill_ref_id AND ups.user_id = page.user_id
+            GROUP BY ups.skill_ref_id, ups.user_id
+        ) latest ON true
+        ORDER BY page.id, page.settings_id
+    ''', nativeQuery = true)
+    List<DailyExpirationRow> scanDailyExpirationPage(@Param('windows') String windows,
+                                                    @Param('warningSent') String warningSent,
+                                                    @Param('afterAchievementId') Integer afterAchievementId,
+                                                    @Param('afterSettingsId') Integer afterSettingsId,
+                                                    @Param('lastAchievementId') Integer lastAchievementId,
+                                                    @Param('pageSize') int pageSize)
 
     @Query(value = '''
        SELECT eua.userId as userId,
