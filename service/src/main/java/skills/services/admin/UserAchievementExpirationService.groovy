@@ -164,6 +164,7 @@ class UserAchievementExpirationService {
     @Profile
     int checkAndExpireSkills(List<SkillAttributesDef> settings) {
         int skippedSkills = 0
+        List<Closure> deferred = []
         LocalDateTime now = LocalDateTime.now()
         for (List<SkillAttributesDef> batch : settings.collate(DISCOVERY_BATCH_SIZE)) {
             List<ExpirationCheck> daily = []
@@ -184,10 +185,10 @@ class UserAchievementExpirationService {
                     continue
                 }
 
-                skippedSkills += scanDailyExpirations(daily, true)
+                skippedSkills += scanDailyExpirations(daily, true, deferred)
                 daily.clear()
                 try {
-                    expireCalendarCycle(check.settings, check.attrs)
+                    expireCalendarCycle(check.settings, check.attrs, deferred)
                 } catch (Exception ex) {
                     if (isLockUnavailable(ex)) {
                         throw ex
@@ -196,8 +197,9 @@ class UserAchievementExpirationService {
                     skippedSkills++
                 }
             }
-            skippedSkills += scanDailyExpirations(daily, true)
+            skippedSkills += scanDailyExpirations(daily, true, deferred)
         }
+        retryDeferred(deferred)
         return skippedSkills
     }
 
@@ -220,7 +222,7 @@ class UserAchievementExpirationService {
     }
 
     @Profile
-    private int scanDailyExpirations(List<ExpirationCheck> checks, boolean continueOnSkillError) {
+    private int scanDailyExpirations(List<ExpirationCheck> checks, boolean continueOnSkillError, List<Closure> deferred = null) {
         if (!checks) {
             return 0
         }
@@ -257,8 +259,8 @@ class UserAchievementExpirationService {
                 }
                 rows.sort { DailyExpirationRow row -> row.userId }
                 try {
-                    if (!expireDailyAchievements(check, rows.findAll { DailyExpirationRow row -> row.expired }) ||
-                            !warnDailyAchievements(check, rows.findAll { DailyExpirationRow row -> row.warn })) {
+                    if (!expireDailyAchievements(check, rows.findAll { DailyExpirationRow row -> row.expired }, deferred) ||
+                            !warnDailyAchievements(check, rows.findAll { DailyExpirationRow row -> row.warn }, deferred)) {
                         activeChecks.remove(settingsId)
                     }
                 } catch (Exception ex) {
@@ -287,11 +289,12 @@ class UserAchievementExpirationService {
     }
 
     @Profile
-    private boolean warnDailyAchievements(ExpirationCheck check, List<DailyExpirationRow> candidates) {
+    private boolean warnDailyAchievements(ExpirationCheck check, List<DailyExpirationRow> candidates, List<Closure> deferred) {
         Integer skillRefId = check.settings.skillRefId
         TransactionTemplate transaction = newTransaction()
-        for (DailyExpirationRow candidate : candidates) {
-            boolean stillCurrent = executeExpirationTransaction(transaction, 'send daily expiration warning', skillRefId, candidate.userId) {
+        for (DailyExpirationRow row : candidates) {
+            DailyExpirationRow candidate = row
+            boolean stillCurrent = executeExpirationTransaction(transaction, 'send daily expiration warning', skillRefId, candidate.userId, deferred) {
                 // Project ID changes take this lock too. Hold it through enqueueing so
                 // the reporting lock, access check, and email all use the same project.
                 lockingService.lockEventCompaction()
@@ -344,7 +347,7 @@ class UserAchievementExpirationService {
     }
 
     @Profile
-    private void expireCalendarCycle(SkillAttributesDef skillAttributesDef, ExpirationAttrs expectedAttrs) {
+    private void expireCalendarCycle(SkillAttributesDef skillAttributesDef, ExpirationAttrs expectedAttrs, List<Closure> deferred = null) {
         Integer attributesId = skillAttributesDef.id
         Integer skillRefId = skillAttributesDef.skillRefId
         TransactionTemplate transaction = newTransaction()
@@ -370,11 +373,24 @@ class UserAchievementExpirationService {
             return
         }
         boolean sendEmails = cycle.emailNotificationsEnabled && featureService.isEmailServiceFeatureEnabled()
+        List<Closure> blockedLearners = deferred == null ? null : []
         for (String userId : findCalendarExpirationLearners(skillRefId).sort()) {
-            if (!expireCalendarLearner(transaction, skillRefId, attributesId, userId, cycle, sendEmails)) {
+            if (!expireCalendarLearner(transaction, skillRefId, attributesId, userId, cycle, sendEmails, blockedLearners)) {
                 return
             }
         }
+        Closure finishCycle = { finishCalendarCycle(transaction, skillRefId, attributesId, cycle) }
+        if (blockedLearners) {
+            deferred.add {
+                retryDeferred(blockedLearners)
+                finishCycle.call()
+            }
+        } else {
+            finishCycle.call()
+        }
+    }
+
+    private void finishCalendarCycle(TransactionTemplate transaction, Integer skillRefId, Integer attributesId, ExpirationAttrs cycle) {
         executeExpirationTransaction(transaction, 'finish calendar expiration cycle', skillRefId, null) {
             lockingService.lockForSkillExpirationOrDeletion(skillRefId)
             SkillAttributesDef current = skillAttributesDefRepo.findAndLockById(attributesId)
@@ -400,8 +416,8 @@ class UserAchievementExpirationService {
 
     @Profile
     private boolean expireCalendarLearner(TransactionTemplate transaction, Integer skillRefId, Integer attributesId,
-                                          String userId, ExpirationAttrs cycle, boolean sendEmails) {
-        return executeExpirationTransaction(transaction, 'expire calendar learner', skillRefId, userId) {
+                                          String userId, ExpirationAttrs cycle, boolean sendEmails, List<Closure> deferred) {
+        return executeExpirationTransaction(transaction, 'expire calendar learner', skillRefId, userId, deferred) {
             // Resolve the project only after any in-flight project ID change commits.
             lockingService.lockEventCompaction()
             SkillDefMin skill = skillDefRepo.findSkillDefMinById(skillRefId)
@@ -457,6 +473,38 @@ class UserAchievementExpirationService {
         return transaction
     }
 
+    private static void retryDeferred(List<Closure> deferred) {
+        Exception failure = null
+        for (Closure retry : deferred) {
+            try {
+                retry.call()
+            } catch (Exception ex) {
+                if (failure == null) {
+                    failure = ex
+                } else {
+                    failure.addSuppressed(ex)
+                }
+            }
+        }
+        if (failure != null) {
+            throw failure
+        }
+    }
+
+    private boolean executeExpirationTransaction(TransactionTemplate transaction, String phase, Integer skillRefId,
+                                                 String userId, List<Closure> deferred, Closure<Boolean> work) {
+        try {
+            return executeExpirationTransaction(transaction, phase, skillRefId, userId, work)
+        } catch (Exception ex) {
+            if (deferred == null || !isLockUnavailable(ex)) {
+                throw ex
+            }
+            // The candidate transaction has rolled back; retry it after the sweep.
+            deferred.add { executeExpirationTransaction(transaction, phase, skillRefId, userId, work) }
+            return true
+        }
+    }
+
     private <T> T executeExpirationTransaction(TransactionTemplate transaction, String phase, Integer skillRefId,
                                                 String userId, Closure<T> work) {
         return withExpirationLockTimeoutLogging(phase, skillRefId, userId) {
@@ -472,7 +520,7 @@ class UserAchievementExpirationService {
             return work.call()
         } catch (Exception ex) {
             if (isLockUnavailable(ex)) {
-                log.warn('Skill expiration stopped on a database lock timeout: phase=[{}], skillRefId=[{}], userId=[{}]',
+                log.warn('Skill expiration encountered a database lock timeout: phase=[{}], skillRefId=[{}], userId=[{}]',
                         phase, skillRefId, userId)
             }
             throw ex
@@ -494,11 +542,12 @@ class UserAchievementExpirationService {
     }
 
     @Profile
-    private boolean expireDailyAchievements(ExpirationCheck check, List<DailyExpirationRow> candidates) {
+    private boolean expireDailyAchievements(ExpirationCheck check, List<DailyExpirationRow> candidates, List<Closure> deferred) {
         Integer skillRefId = check.settings.skillRefId
         TransactionTemplate learnerTransaction = newTransaction()
-        for (DailyExpirationRow candidate : candidates) {
-            boolean stillCurrent = executeExpirationTransaction(learnerTransaction, 'expire daily learner', skillRefId, candidate.userId) {
+        for (DailyExpirationRow row : candidates) {
+            DailyExpirationRow candidate = row
+            boolean stillCurrent = executeExpirationTransaction(learnerTransaction, 'expire daily learner', skillRefId, candidate.userId, deferred) {
                 lockingService.lockEventCompaction()
                 SkillDefMin skill = skillDefRepo.findSkillDefMinById(skillRefId)
                 if (skill == null) {

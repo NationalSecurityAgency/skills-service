@@ -455,20 +455,25 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
     }
 
-    def "expiration releases the compaction lock on timeout and can resume without repeating committed work"() {
+    def "#expirationType expiration defers a blocked learner and processes later learners and projects"() {
         String projectId = 'TestProject1'
         Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
         skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [skill])
+        Map unrelatedSkill = createSkill(2, 1, 1, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(createProject(2), createSubject(2, 1), [unrelatedSkill])
         List<String> users = getRandomUsers(2).sort()
         for (String userId : users) {
             assert skillsService.addSkill(skill, userId, new Date() - 10).body.skillApplied
         }
-        skillsService.saveSkillExpirationAttributes(projectId, skill.skillId, [expirationType: ExpirationAttrs.DAILY, every: 7])
+        assert skillsService.addSkill(unrelatedSkill, users[1], new Date() - 10).body.skillApplied
+        skillAttributeService.saveAttrs(projectId, skill.skillId, SkillAttributesDef.SkillAttributesType.AchievementExpiration,
+                new ExpirationAttrs(expirationType: expirationType, every: 7, nextExpirationDate: new Date() - 1))
+        skillsService.saveSkillExpirationAttributes('TestProject2', unrelatedSkill.skillId, [expirationType: ExpirationAttrs.DAILY, every: 7])
         ExecutorService caller = Executors.newSingleThreadExecutor()
 
         when:
         new TransactionTemplate(transactionManager).executeWithoutResult {
-            lockingService.lockForLearnerProgress(users[1])
+            lockingService.lockForLearnerProgress(users[0])
             Future<Boolean> deferred = caller.submit({
                 try {
                     expirationExecutor.removeExpiredUserAchievements()
@@ -482,7 +487,8 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
             // Expiration must release the global lock even though the learner is still blocked.
             jdbcTemplate.execute("set local lock_timeout = '1s'")
             assert lockingService.lockEventCompaction()
-            assert skillsService.getExpiredSkills(projectId, '', '').data*.userId == [users[0]]
+            assert skillsService.getExpiredSkills(projectId, '', '').data*.userId == [users[1]]
+            assert skillsService.getExpiredSkills('TestProject2', '', '').data*.userId == [users[1]]
             assert !settingsService.getGlobalSetting(ExpireUserAchievementsTaskExecutor.SKILL_EXPIRATION_LAST_RUN_DATE,
                     ExpireUserAchievementsTaskExecutor.SCHEDULED_SETTING_GROUP)
         }
@@ -490,13 +496,49 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
 
         then:
         skillsService.getExpiredSkills(projectId, '', '').data*.userId.sort() == users
-        skillsService.getPerformedSkills(users[1], projectId).totalCount == 0
+        skillsService.getPerformedSkills(users[0], projectId).totalCount == 0
         settingsService.getGlobalSetting(ExpireUserAchievementsTaskExecutor.SKILL_EXPIRATION_LAST_RUN_DATE,
                 ExpireUserAchievementsTaskExecutor.SCHEDULED_SETTING_GROUP)
 
         cleanup:
         caller?.shutdown()
         assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
+        where:
+        expirationType << [ExpirationAttrs.DAILY, ExpirationAttrs.MONTHLY]
+    }
+
+    def "the expiration sweep retries a transient candidate lock timeout before marking the day complete"() {
+        String projectId = 'TestProject1'
+        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [skill])
+        String userId = getRandomUsers(1)[0]
+        assert skillsService.addSkill(skill, userId, new Date() - 10).body.skillApplied
+        skillsService.saveSkillExpirationAttributes(projectId, skill.skillId, [expirationType: ExpirationAttrs.DAILY, every: 7])
+        jdbcTemplate.execute('create sequence expiration_retry_test_attempts')
+        jdbcTemplate.execute('''create function expiration_retry_test_failure() returns trigger language plpgsql as $$
+            begin
+                if nextval('expiration_retry_test_attempts') = 1 then
+                    raise exception 'simulated expiration lock timeout' using errcode = '55P03';
+                end if;
+                return new;
+            end;
+            $$''')
+        jdbcTemplate.execute('''create trigger expiration_retry_test_failure before insert on expired_user_achievement
+            for each row execute function expiration_retry_test_failure()''')
+
+        when:
+        expirationExecutor.removeExpiredUserAchievements()
+
+        then:
+        skillsService.getExpiredSkills(projectId, '', '').data*.userId == [userId]
+        skillsService.getPerformedSkills(userId, projectId).totalCount == 0
+        settingsService.getGlobalSetting(ExpireUserAchievementsTaskExecutor.SKILL_EXPIRATION_LAST_RUN_DATE,
+                ExpireUserAchievementsTaskExecutor.SCHEDULED_SETTING_GROUP)
+
+        cleanup:
+        jdbcTemplate.execute('drop trigger if exists expiration_retry_test_failure on expired_user_achievement')
+        jdbcTemplate.execute('drop function if exists expiration_retry_test_failure()')
+        jdbcTemplate.execute('drop sequence if exists expiration_retry_test_attempts')
     }
 
     @Unroll
