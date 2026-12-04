@@ -26,6 +26,16 @@ interface UserAttrsRepo extends CrudRepository<UserAttrs, Integer> {
     @Nullable
     UserAttrs findByUserIdIgnoreCase(String userId)
 
+    static interface UserIdForDn {
+        String getDn()
+        String getUserId()
+    }
+
+    @Query(value = '''select requested.dn as dn, attrs.user_id as "userId"
+        from unnest(cast(?1 as text[])) as requested(dn)
+        join user_attrs attrs on lower(attrs.dn) = lower(requested.dn)''', nativeQuery = true)
+    List<UserIdForDn> findUserIdsByDnsIgnoreCase(String[] dns)
+
     @Nullable
     @Query('''select attrs from UserAttrs attrs, User user where attrs.userId = user.userId and user.id = ?1''')
     UserAttrs findUserAttrsByUserTableRefId(Integer userTableRefId)
