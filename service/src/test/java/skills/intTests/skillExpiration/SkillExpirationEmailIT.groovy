@@ -15,6 +15,7 @@
  */
 package skills.intTests.skillExpiration
 
+import groovy.json.JsonOutput
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.jdbc.core.JdbcTemplate
@@ -33,6 +34,8 @@ import skills.settings.EmailSettingsService
 import skills.storage.model.SkillAttributesDef
 import skills.storage.model.UserAchievement
 import skills.storage.model.UserAttrs
+import skills.storage.repos.ExpiredUserAchievementRepo
+import skills.storage.repos.ExpiredUserAchievementRepo.DailyExpirationRow
 import skills.tasks.config.TaskConfig
 import skills.tasks.executors.ExpireUserAchievementsTaskExecutor
 import skills.utils.WaitFor
@@ -49,7 +52,7 @@ import java.util.regex.Pattern
 
 import static skills.services.admin.UserAchievementExpirationService.getEXPIRATION_WARNING_NOTIFICATION_SENT
 
-@SpringBootTest(properties = ['skills.config.expirationGracePeriod=0'],
+@SpringBootTest(properties = ['skills.config.expirationGracePeriod=0', 'skills.config.dailySkillExpirationPageSize=2'],
         webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT, classes = SpringBootApp)
 class SkillExpirationEmailIT extends InviteOnlyBaseSpec {
 
@@ -70,6 +73,57 @@ class SkillExpirationEmailIT extends InviteOnlyBaseSpec {
 
     @Autowired
     EmailNotifier emailNotifier
+
+    @Autowired
+    ExpiredUserAchievementRepo expiredUserAchievementRepo
+
+    def "daily discovery scans past an ineligible page and processes later pages across policies"() {
+        Map project = SkillsFactory.createProject()
+        Map shorterRetention = SkillsFactory.createSkill(1, 1, 1, 0, 1, 0, 100)
+        Map longerRetention = SkillsFactory.createSkill(1, 1, 2, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(project, SkillsFactory.createSubject(), [shorterRetention, longerRetention])
+        skillsService.saveSkillExpirationAttributes(project.projectId, shorterRetention.skillId,
+                [expirationType: ExpirationAttrs.DAILY, every: 7, emailNotificationsEnabled: true])
+        skillsService.saveSkillExpirationAttributes(project.projectId, longerRetention.skillId,
+                [expirationType: ExpirationAttrs.DAILY, every: 30])
+        List<String> users = getRandomUsers(6, true, ['skills@skills.org', DEFAULT_ROOT_USER_ID])
+        List<String> storedUserIds = users.collect { String userId -> skillsService.getUsername(userId).toLowerCase(Locale.ROOT) }
+        Date warningDate = new Date(System.currentTimeMillis() - TimeUnit.HOURS.toMillis(156))
+        assert skillsService.addSkill(shorterRetention, users[0], new Date() - 1).body.skillApplied
+        assert skillsService.addSkill(longerRetention, users[1], new Date() - 1).body.skillApplied
+        assert skillsService.addSkill(shorterRetention, users[2], new Date() - 10).body.skillApplied
+        assert skillsService.addSkill(longerRetention, users[3], new Date() - 10).body.skillApplied
+        assert skillsService.addSkill(shorterRetention, users[4], warningDate).body.skillApplied
+        assert skillsService.addSkill(longerRetention, users[5], new Date() - 35).body.skillApplied
+
+        // The first page should be full even though none of its rows are actionable.
+        LocalDateTime now = LocalDateTime.now()
+        String windows = JsonOutput.toJson(userAchievementExpirationService.getSkillAttributesForExpirationCheck().collect { SkillAttributesDef settings ->
+            int retentionDays = skillAttributeService.convertAttrs(settings, ExpirationAttrs).every
+            [settings_id: settings.id, skill_ref_id: settings.skillRefId,
+             expire_before: now.minusDays(retentionDays).toString(), warn_before: now.minusDays(retentionDays - 1).toString()]
+        })
+        List<DailyExpirationRow> firstPage = expiredUserAchievementRepo.scanDailyExpirationPage(windows,
+                EXPIRATION_WARNING_NOTIFICATION_SENT, 0, 0, expiredUserAchievementRepo.findLatestAchievementId(), 2)
+        assert firstPage*.userId == storedUserIds.take(2)
+        assert firstPage.every { DailyExpirationRow row -> !row.expired && !row.warn }
+
+        when:
+        createRootSkillService().expireSkills()
+        Map expired = skillsService.getExpiredSkills(project.projectId, '', '')
+        assert WaitFor.wait { greenMail.getReceivedMessages().size() == 1 }
+
+        then:
+        expired.totalCount == 2
+        expired.data.collectEntries { [(it.skillId): it.userId] } == [
+                (shorterRetention.skillId): storedUserIds[2],
+                (longerRetention.skillId): storedUserIds[5]
+        ]
+        [users[0], users[1], users[3], users[4]].every { String userId ->
+            skillsService.getPerformedSkills(userId, project.projectId).totalCount == 1
+        }
+        EmailUtils.getEmails(greenMail)*.recipients == [[userAttrsRepo.findByUserIdIgnoreCase(storedUserIds[4]).email]]
+    }
 
     def "removing a warning candidate does not interrupt daily warnings for other learners"() {
         Map project = SkillsFactory.createProject()
@@ -720,7 +774,7 @@ class SkillExpirationEmailIT extends InviteOnlyBaseSpec {
         skillsService.createSkills(skills)
 
         String userId = getRandomUsers(1, true, ['skills@skills.org', DEFAULT_ROOT_USER_ID]).first()
-        Date achievementDate = new Date() - 6
+        Date achievementDate = new Date(System.currentTimeMillis() - TimeUnit.HOURS.toMillis(156))
 
         // Configure skill expiration
         skillsService.saveSkillExpirationAttributes(proj.projectId, skills[0].skillId.toString(), [
@@ -737,11 +791,23 @@ class SkillExpirationEmailIT extends InviteOnlyBaseSpec {
         achievement.expirationNotificationState = EXPIRATION_WARNING_NOTIFICATION_SENT
         userAchievedRepo.save(achievement)
 
+        SkillAttributesDef attributes = userAchievementExpirationService.getSkillAttributesForExpirationCheck().first()
+        ExecutorService caller = Executors.newSingleThreadExecutor()
+
         when:
-        expireUserAchievementsTaskExecutor.removeExpiredUserAchievements()
+        new TransactionTemplate(transactionManager).executeWithoutResult {
+            // An already-warned learner must be filtered out before expiration tries to take this lock.
+            lockingService.lockEventCompaction()
+            caller.submit({ userAchievementExpirationService.checkAndExpireIfNecessary(attributes) } as Runnable)
+                    .get(15, TimeUnit.SECONDS)
+        }
 
         then:
         greenMail.getReceivedMessages().size() == 0
+
+        cleanup:
+        caller?.shutdown()
+        assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
     }
 
     def "do not send duplicate expired emails"() {

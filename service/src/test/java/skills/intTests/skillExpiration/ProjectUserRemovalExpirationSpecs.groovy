@@ -449,6 +449,50 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
     }
 
+    def "expiration releases the compaction lock on timeout and can resume without repeating committed work"() {
+        String projectId = 'TestProject1'
+        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [skill])
+        List<String> users = getRandomUsers(2).sort()
+        for (String userId : users) {
+            assert skillsService.addSkill(skill, userId, new Date() - 10).body.skillApplied
+        }
+        skillsService.saveSkillExpirationAttributes(projectId, skill.skillId, [expirationType: ExpirationAttrs.DAILY, every: 7])
+        ExecutorService caller = Executors.newSingleThreadExecutor()
+
+        when:
+        new TransactionTemplate(transactionManager).executeWithoutResult {
+            lockingService.lockForLearnerProgress(users[1])
+            Future<Boolean> deferred = caller.submit({
+                try {
+                    expirationExecutor.removeExpiredUserAchievements()
+                    return false
+                } catch (Exception ex) {
+                    assert UserAchievementExpirationService.isLockUnavailable(ex)
+                    return true
+                }
+            } as Callable<Boolean>)
+            assert deferred.get(15, TimeUnit.SECONDS)
+            // Expiration must release the global lock even though the learner is still blocked.
+            jdbcTemplate.execute("set local lock_timeout = '1s'")
+            assert lockingService.lockEventCompaction()
+            assert skillsService.getExpiredSkills(projectId, '', '').data*.userId == [users[0]]
+            assert !settingsService.getGlobalSetting(ExpireUserAchievementsTaskExecutor.SKILL_EXPIRATION_LAST_RUN_DATE,
+                    ExpireUserAchievementsTaskExecutor.SCHEDULED_SETTING_GROUP)
+        }
+        expirationExecutor.removeExpiredUserAchievements()
+
+        then:
+        skillsService.getExpiredSkills(projectId, '', '').data*.userId.sort() == users
+        skillsService.getPerformedSkills(users[1], projectId).totalCount == 0
+        settingsService.getGlobalSetting(ExpireUserAchievementsTaskExecutor.SKILL_EXPIRATION_LAST_RUN_DATE,
+                ExpireUserAchievementsTaskExecutor.SCHEDULED_SETTING_GROUP)
+
+        cleanup:
+        caller?.shutdown()
+        assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
+    }
+
     @Unroll
     def "#entryPoint expiration removes quiz credit and the passed attempt without an audit actor"() {
         Map quiz = QuizDefFactory.createQuiz(1)

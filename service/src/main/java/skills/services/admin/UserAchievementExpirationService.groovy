@@ -15,16 +15,17 @@
  */
 package skills.services.admin
 
+import groovy.json.JsonOutput
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Lazy
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageRequest
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionDefinition
-import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionTemplate
 import skills.UIConfigProperties
@@ -44,8 +45,9 @@ import skills.storage.model.UserAchievement
 import skills.storage.model.auth.RoleName
 import skills.storage.model.auth.UserRole
 import skills.storage.repos.*
-import skills.tasks.config.TaskConfig
+import skills.storage.repos.ExpiredUserAchievementRepo.DailyExpirationRow
 
+import java.sql.SQLException
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -58,6 +60,15 @@ import static skills.storage.model.SkillAttributesDef.SkillAttributesType.Achiev
 class UserAchievementExpirationService {
 
     static final String EXPIRATION_WARNING_NOTIFICATION_SENT = "EXPIRATION_WARNING_NOTIFICATION_SENT"
+    private static final int DISCOVERY_BATCH_SIZE = 100
+    private static final String LOCK_NOT_AVAILABLE_SQL_STATE = '55P03'
+
+    private static class ExpirationCheck {
+        SkillAttributesDef settings
+        ExpirationAttrs attrs
+        Date expireBefore
+        Date warnBefore
+    }
 
     @Autowired
     SkillAttributesDefRepo skillAttributesDefRepo
@@ -73,6 +84,15 @@ class UserAchievementExpirationService {
 
     @Autowired
     PlatformTransactionManager transactionManager
+
+    @Autowired
+    JdbcTemplate jdbcTemplate
+
+    @Value('${skills.config.skillExpirationLockTimeoutMillis:2000}')
+    int lockTimeoutMillis
+
+    @Value('${skills.config.dailySkillExpirationPageSize:500}')
+    int dailyExpirationPageSize
 
     @Autowired
     InviteOnlyProjectService inviteOnlyProjectService
@@ -101,9 +121,6 @@ class UserAchievementExpirationService {
     SkillDefRepo skillDefRepo
 
     @Autowired
-    TaskConfig taskConfig
-
-    @Autowired
     FeatureService featureService
 
     @Autowired
@@ -127,85 +144,179 @@ class UserAchievementExpirationService {
         return skillAttributesDefRepo.findAllByType(AchievementExpiration)
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     void checkAndExpireIfNecessary(SkillAttributesDef skillAttributesDef) {
+        ExpirationCheck check = buildExpirationCheck(skillAttributesDef, LocalDateTime.now())
+        if (check == null) {
+            return
+        }
+        if (check.expireBefore == null) {
+            expireCalendarCycle(check.settings, check.attrs)
+        } else {
+            scanDailyExpirations([check], false)
+        }
+    }
+
+    void checkAndExpireSkills(List<SkillAttributesDef> settings) {
         LocalDateTime now = LocalDateTime.now()
-        ExpirationAttrs expirationAttrs = skillAttributeService.convertAttrs(skillAttributesDef, ExpirationAttrs)
-        log.info("Checking expiration for skill: ${skillAttributesDef.skillRefId}, expiration attributes: ${expirationAttrs}")
-        if (expirationAttrs.expirationType == ExpirationAttrs.YEARLY || expirationAttrs.expirationType == ExpirationAttrs.MONTHLY) {
-            LocalDateTime nextExpirationDate = expirationAttrs.nextExpirationDate.toLocalDateTime()
-            if (nextExpirationDate.isBefore(now)) {
-                expireCalendarCycle(skillAttributesDef, expirationAttrs)
-            }
-        } else if (expirationAttrs.expirationType == ExpirationAttrs.DAILY) {
-            LocalDateTime achievedOnOlderThan = now.minusDays(expirationAttrs.every)
-            if (!expireDailyAchievements(skillAttributesDef, expirationAttrs, achievedOnOlderThan.toDate())) {
-                return
-            }
+        for (List<SkillAttributesDef> batch : settings.collate(DISCOVERY_BATCH_SIZE)) {
+            List<ExpirationCheck> daily = []
+            for (SkillAttributesDef skill : batch) {
+                ExpirationCheck check
+                try {
+                    check = buildExpirationCheck(skill, now)
+                } catch (Exception ex) {
+                    log.error("Unexpected error checking expiration settings - ${skill}", ex)
+                    continue
+                }
+                if (check == null) {
+                    continue
+                }
+                if (check.expireBefore != null) {
+                    daily.add(check)
+                    continue
+                }
 
-            // notify users about expiring achievements
-            if (expirationAttrs.emailNotificationsEnabled && featureService.isEmailServiceFeatureEnabled()) {
-                // For daily expiration, find achievements that will expire within N days
-                int days = calculateNotificationDays(expirationAttrs.every)
-                LocalDateTime expirationThreshold = achievedOnOlderThan.plusDays(days)
-                List<UserAchievement> achievementsThatWillExpire = expiredUserAchievementRepo.findUserAchievementsBySkillRefIdWithMostRecentUserPerformedSkillBefore(
-                    skillAttributesDef.skillRefId, expirationThreshold.toDate()
-                )
-                log.info("Sending warning emails for [${achievementsThatWillExpire.size()}] achievements for skill: ${skillAttributesDef.skillRefId}")
-                TransactionTemplate learnerTransaction = newTransaction()
-                for (UserAchievement candidate : achievementsThatWillExpire) {
-                    boolean stillCurrent = learnerTransaction.execute {
-                        Integer skillRefId = skillAttributesDef.skillRefId
-                        // Project ID changes take this lock too. Hold it through enqueueing so
-                        // the reporting lock, access check, and email all use the same project.
-                        lockingService.lockEventCompaction()
-                        SkillDefRepo.SkillProjectAndSubjectIdsAndNames skill = skillDefRepo.getSkillProjectAndSubjectIdsAndNamesBySkillRefId(skillRefId)
-                        if (skill == null) {
-                            return false
-                        }
-                        lockingService.lockForLearnerProgress(candidate.userId)
-                        lockingService.lockForSkillReporting(candidate.userId, skill.projectId)
-                        lockingService.lockForSkillExpirationOrDeletion(skillRefId)
-                        SkillAttributesDef current = skillAttributesDefRepo.findAndLockById(skillAttributesDef.id)
-                        if (current == null || skillAttributeService.convertAttrs(current, ExpirationAttrs) != expirationAttrs) {
-                            return false
-                        }
-                        UserAchievement achievement = userAchievementRepo.findById(candidate.id).orElse(null)
-                        Date latestPerformedOn = userPerformedSkillRepo.findLatestPerformedOn(skillRefId, candidate.userId).orElse(null)
-                        if (!achievement || achievement.expirationNotificationState == EXPIRATION_WARNING_NOTIFICATION_SENT ||
-                                !latestPerformedOn?.before(expirationThreshold.toDate()) || latestPerformedOn.before(achievedOnOlderThan.toDate()) ||
-                                !isUserStillPermitted(skill.projectId, candidate.userId)) {
-                            return true
-                        }
-                        String publicUrl = featureService.getPublicUrl()
-                        LocalDateTime retentionDeadline = LocalDateTime.ofInstant((latestPerformedOn + expirationAttrs.every).toInstant(), ZoneId.systemDefault())
-                        Notifier.NotificationRequest request = new Notifier.NotificationRequest(
-                                userIds: [achievement.userId],
-                                type: Notification.Type.SkillDailyExpirationWarning.toString(),
-                                keyValParams: [
-                                        skillName           : skill.skillName,
-                                        projectName         : skill.projectName,
-                                        retentionDeadline   : formatWithOrdinal(retentionDeadline),
-                                        skillTrainingUrl    : buildSkillTrainingUrl(publicUrl, skill),
-                                        contactProjectUrl   : "${publicUrl}progress-and-rankings/projects/${skill.projectId}?openContact=true",
-                                        communityHeaderDescriptor: uiConfigProperties.ui.defaultCommunityDescriptor
-                                ]
-                        )
-                        log.info("Sending daily skill expiration warning to user [${achievement.userId}] for skill [${achievement.skillId}] - expiring on [${retentionDeadline.format(DateTimeFormatter.ISO_DATE)}]")
-                        notifier.sendNotification(request)
-
-                        achievement.expirationNotificationState = EXPIRATION_WARNING_NOTIFICATION_SENT
-                        userAchievementRepo.save(achievement)
-                        return true
+                scanDailyExpirations(daily, true)
+                daily.clear()
+                try {
+                    expireCalendarCycle(check.settings, check.attrs)
+                } catch (Exception ex) {
+                    if (isLockUnavailable(ex)) {
+                        throw ex
                     }
-                    if (!stillCurrent) {
-                        return
-                    }
+                    log.error("Unexpected error expiring skill - ${check.settings}", ex)
                 }
             }
+            scanDailyExpirations(daily, true)
+        }
+    }
+
+    private ExpirationCheck buildExpirationCheck(SkillAttributesDef skillAttributesDef, LocalDateTime now) {
+        ExpirationAttrs expirationAttrs = skillAttributeService.convertAttrs(skillAttributesDef, ExpirationAttrs)
+        ExpirationCheck check = new ExpirationCheck(settings: skillAttributesDef, attrs: expirationAttrs)
+        if (expirationAttrs.expirationType == ExpirationAttrs.YEARLY || expirationAttrs.expirationType == ExpirationAttrs.MONTHLY) {
+            return expirationAttrs.nextExpirationDate.toLocalDateTime().isBefore(now) ? check : null
+        } else if (expirationAttrs.expirationType == ExpirationAttrs.DAILY) {
+            LocalDateTime achievedOnOlderThan = now.minusDays(expirationAttrs.every)
+            check.expireBefore = achievedOnOlderThan.toDate()
+            if (expirationAttrs.emailNotificationsEnabled) {
+                check.warnBefore = achievedOnOlderThan.plusDays(calculateNotificationDays(expirationAttrs.every)).toDate()
+            }
+            return check
         } else if (expirationAttrs.expirationType != ExpirationAttrs.NEVER) {
             log.error("Unexpected expirationType [${expirationAttrs?.expirationType}] - ${expirationAttrs}")
         }
+        return null
+    }
+
+    private void scanDailyExpirations(List<ExpirationCheck> checks, boolean continueOnSkillError) {
+        if (!checks) {
+            return
+        }
+
+        boolean sendWarnings = checks.any { ExpirationCheck check -> check.warnBefore != null } && featureService.isEmailServiceFeatureEnabled()
+        Map<Integer, ExpirationCheck> activeChecks = checks.collectEntries { ExpirationCheck check -> [(check.settings.id): check] }
+        int pageSize = Math.max(1, dailyExpirationPageSize)
+        // Don't chase new achievements indefinitely while a run is processing pages.
+        Integer lastAchievementId = expiredUserAchievementRepo.findLatestAchievementId()
+        Integer afterAchievementId = 0
+        Integer afterSettingsId = 0
+        while (activeChecks) {
+            String windows = JsonOutput.toJson(activeChecks.values().collect { ExpirationCheck check ->
+                [settings_id: check.settings.id, skill_ref_id: check.settings.skillRefId, expire_before: check.expireBefore.toLocalDateTime().toString(),
+                 warn_before: sendWarnings ? check.warnBefore?.toLocalDateTime()?.toString() : null]
+            })
+            List<DailyExpirationRow> page = expiredUserAchievementRepo.scanDailyExpirationPage(windows, EXPIRATION_WARNING_NOTIFICATION_SENT,
+                    afterAchievementId, afterSettingsId, lastAchievementId, pageSize)
+            if (!page) {
+                return
+            }
+            // Advance past every scanned row, including ones that need no write.
+            afterAchievementId = page.last().achievementId
+            afterSettingsId = page.last().settingsId
+            Map<Integer, List<DailyExpirationRow>> candidates = page.findAll { DailyExpirationRow row -> row.expired || row.warn }
+                    .groupBy { DailyExpirationRow row -> row.settingsId }
+            for (ExpirationCheck check : checks) {
+                Integer settingsId = check.settings.id
+                List<DailyExpirationRow> rows = candidates[settingsId]
+                if (!rows) {
+                    continue
+                }
+                rows.sort { DailyExpirationRow row -> row.userId }
+                try {
+                    if (!expireDailyAchievements(check, rows.findAll { DailyExpirationRow row -> row.expired }) ||
+                            !warnDailyAchievements(check, rows.findAll { DailyExpirationRow row -> row.warn })) {
+                        activeChecks.remove(settingsId)
+                    }
+                } catch (Exception ex) {
+                    if (!continueOnSkillError || isLockUnavailable(ex)) {
+                        throw ex
+                    }
+                    log.error("Unexpected error expiring skill - ${check.settings}", ex)
+                    activeChecks.remove(settingsId)
+                }
+            }
+            if (page.size() < pageSize) {
+                return
+            }
+        }
+    }
+
+    private boolean warnDailyAchievements(ExpirationCheck check, List<DailyExpirationRow> candidates) {
+        TransactionTemplate transaction = newTransaction()
+        for (DailyExpirationRow candidate : candidates) {
+            boolean stillCurrent = transaction.execute {
+                setExpirationLockTimeout()
+                Integer skillRefId = check.settings.skillRefId
+                // Project ID changes take this lock too. Hold it through enqueueing so
+                // the reporting lock, access check, and email all use the same project.
+                lockingService.lockEventCompaction()
+                SkillDefRepo.SkillProjectAndSubjectIdsAndNames skill = skillDefRepo.getSkillProjectAndSubjectIdsAndNamesBySkillRefId(skillRefId)
+                if (skill == null) {
+                    return false
+                }
+                lockingService.lockForLearnerProgress(candidate.userId)
+                lockingService.lockForSkillReporting(candidate.userId, skill.projectId)
+                lockingService.lockForSkillExpirationOrDeletion(skillRefId)
+                SkillAttributesDef current = skillAttributesDefRepo.findAndLockById(check.settings.id)
+                if (current == null || skillAttributeService.convertAttrs(current, ExpirationAttrs) != check.attrs) {
+                    return false
+                }
+                UserAchievement achievement = userAchievementRepo.findById(candidate.achievementId).orElse(null)
+                if (!achievement || achievement.expirationNotificationState == EXPIRATION_WARNING_NOTIFICATION_SENT) {
+                    return true
+                }
+                Date latestPerformedOn = userPerformedSkillRepo.findLatestPerformedOn(skillRefId, candidate.userId).orElse(null)
+                if (!latestPerformedOn?.before(check.warnBefore) || latestPerformedOn.before(check.expireBefore) ||
+                        !isUserStillPermitted(skill.projectId, candidate.userId)) {
+                    return true
+                }
+                String publicUrl = featureService.getPublicUrl()
+                LocalDateTime retentionDeadline = LocalDateTime.ofInstant((latestPerformedOn + check.attrs.every).toInstant(), ZoneId.systemDefault())
+                Notifier.NotificationRequest request = new Notifier.NotificationRequest(
+                        userIds: [achievement.userId],
+                        type: Notification.Type.SkillDailyExpirationWarning.toString(),
+                        keyValParams: [
+                                skillName           : skill.skillName,
+                                projectName         : skill.projectName,
+                                retentionDeadline   : formatWithOrdinal(retentionDeadline),
+                                skillTrainingUrl    : buildSkillTrainingUrl(publicUrl, skill),
+                                contactProjectUrl   : "${publicUrl}progress-and-rankings/projects/${skill.projectId}?openContact=true",
+                                communityHeaderDescriptor: uiConfigProperties.ui.defaultCommunityDescriptor
+                        ]
+                )
+                log.info("Sending daily skill expiration warning to user [${achievement.userId}] for skill [${achievement.skillId}] - expiring on [${retentionDeadline.format(DateTimeFormatter.ISO_DATE)}]")
+                notifier.sendNotification(request)
+
+                achievement.expirationNotificationState = EXPIRATION_WARNING_NOTIFICATION_SENT
+                userAchievementRepo.save(achievement)
+                return true
+            }
+            if (!stillCurrent) {
+                return false
+            }
+        }
+        return true
     }
 
     private void expireCalendarCycle(SkillAttributesDef skillAttributesDef, ExpirationAttrs expectedAttrs) {
@@ -213,6 +324,7 @@ class UserAchievementExpirationService {
         Integer skillRefId = skillAttributesDef.skillRefId
         TransactionTemplate transaction = newTransaction()
         ExpirationAttrs cycle = transaction.execute {
+            setExpirationLockTimeout()
             lockingService.lockForSkillExpirationOrDeletion(skillRefId)
             SkillAttributesDef current = skillAttributesDefRepo.findAndLockById(attributesId)
             if (current == null) {
@@ -236,6 +348,7 @@ class UserAchievementExpirationService {
         boolean sendEmails = cycle.emailNotificationsEnabled && featureService.isEmailServiceFeatureEnabled()
         for (String userId : expiredUserAchievementRepo.findUsersWithAchievementsOrEvents(skillRefId).sort()) {
             boolean stillCurrent = transaction.execute {
+                setExpirationLockTimeout()
                 // Resolve the project only after any in-flight project ID change commits.
                 lockingService.lockEventCompaction()
                 SkillDefMin skill = skillDefRepo.findSkillDefMinById(skillRefId)
@@ -271,6 +384,7 @@ class UserAchievementExpirationService {
             }
         }
         transaction.executeWithoutResult {
+            setExpirationLockTimeout()
             lockingService.lockForSkillExpirationOrDeletion(skillRefId)
             SkillAttributesDef current = skillAttributesDefRepo.findAndLockById(attributesId)
             if (current == null) {
@@ -309,31 +423,42 @@ class UserAchievementExpirationService {
         return transaction
     }
 
-    private boolean expireDailyAchievements(SkillAttributesDef settings, ExpirationAttrs expectedAttrs, Date expirationDate) {
-        Integer skillRefId = settings.skillRefId
-        // find any UserAchievement's for this skill where the most recent associated UserPerformedSkill.performedOn is older than the expiration date
-        List<UserAchievement> expiredUserAchievements = expiredUserAchievementRepo.findUserAchievementsBySkillRefIdWithMostRecentUserPerformedSkillBefore(skillRefId, expirationDate)
+    void setExpirationLockTimeout() {
+        // Only this transaction should use the timeout, even when its connection is returned to the pool.
+        jdbcTemplate.queryForObject("select set_config('lock_timeout', ?, true)", String, "${Math.max(1, lockTimeoutMillis)}ms".toString())
+    }
 
-        log.info("Expiring [${expiredUserAchievements.size()}] achievements for skill: ${skillRefId}, expiration date: ${expirationDate}")
+    static boolean isLockUnavailable(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.cause) {
+            if (cause instanceof SQLException && ((SQLException) cause).SQLState == LOCK_NOT_AVAILABLE_SQL_STATE) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private boolean expireDailyAchievements(ExpirationCheck check, List<DailyExpirationRow> candidates) {
+        Integer skillRefId = check.settings.skillRefId
         TransactionTemplate learnerTransaction = newTransaction()
-        for (UserAchievement ua : expiredUserAchievements.sort { it.userId }) {
+        for (DailyExpirationRow candidate : candidates) {
             boolean stillCurrent = learnerTransaction.execute {
+                setExpirationLockTimeout()
                 lockingService.lockEventCompaction()
                 SkillDefMin skill = skillDefRepo.findSkillDefMinById(skillRefId)
                 if (skill == null) {
                     return false
                 }
-                lockingService.lockForLearnerProgress(ua.userId)
-                lockingService.lockForSkillReporting(ua.userId, skill.projectId)
+                lockingService.lockForLearnerProgress(candidate.userId)
+                lockingService.lockForSkillReporting(candidate.userId, skill.projectId)
                 lockingService.lockForSkillExpirationOrDeletion(skillRefId)
-                SkillAttributesDef current = skillAttributesDefRepo.findAndLockById(settings.id)
-                if (current == null || skillAttributeService.convertAttrs(current, ExpirationAttrs) != expectedAttrs) {
+                SkillAttributesDef current = skillAttributesDefRepo.findAndLockById(check.settings.id)
+                if (current == null || skillAttributeService.convertAttrs(current, ExpirationAttrs) != check.attrs) {
                     return false
                 }
                 // A report or a prior expiration may have changed this candidate while we waited.
-                Date latestPerformedOn = userPerformedSkillRepo.findLatestPerformedOn(skillRefId, ua.userId).orElse(null)
-                if (latestPerformedOn?.before(expirationDate) && expiredUserAchievementRepo.expireAchievementById(ua.id) > 0) {
-                    skillEventAdminService.deleteAllSkillEventsForSkillAndUser(skillRefId, ua.userId)
+                Date latestPerformedOn = userPerformedSkillRepo.findLatestPerformedOn(skillRefId, candidate.userId).orElse(null)
+                if (latestPerformedOn?.before(check.expireBefore) && expiredUserAchievementRepo.expireAchievementById(candidate.achievementId) > 0) {
+                    skillEventAdminService.deleteAllSkillEventsForSkillAndUser(skillRefId, candidate.userId)
                 }
                 return true
             }

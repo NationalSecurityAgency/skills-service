@@ -28,6 +28,7 @@ import com.github.kagkarlsson.scheduler.task.Task
 import com.github.kagkarlsson.scheduler.task.helper.OneTimeTask
 import com.github.kagkarlsson.scheduler.task.helper.RecurringTask
 import com.github.kagkarlsson.scheduler.task.helper.Tasks
+import com.github.kagkarlsson.scheduler.task.schedule.Schedule
 import com.github.kagkarlsson.scheduler.task.schedule.Schedules
 import groovy.util.logging.Slf4j
 import org.slf4j.Logger
@@ -40,6 +41,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.core.env.Environment
 import org.springframework.jdbc.datasource.TransactionAwareDataSourceProxy
+import skills.services.admin.UserAchievementExpirationService
 import skills.tasks.JsonSerializer
 import skills.tasks.data.CatalogFinalizeRequest
 import skills.tasks.data.CatalogFinalizeReplayRequest
@@ -278,7 +280,19 @@ class TaskConfig {
     @Bean
     RecurringTask<ExpireUserAchievements> expireUserAchievements(ExpireUserAchievementsTaskExecutor expireUserAchievementsTaskExecutor) {
         //recurring tasks are automatically picked up by the scheduler
-        return Tasks.recurring("expire-user-achievements", Schedules.parseSchedule(expireUserAchievementsSchedule)).execute(expireUserAchievementsTaskExecutor)
+        Schedule schedule = Schedules.parseSchedule(expireUserAchievementsSchedule)
+        return Tasks.recurring("expire-user-achievements", schedule)
+                .onFailure { ExecutionComplete failure, ExecutionOperations<ExpireUserAchievements> operations ->
+                    Instant nextRun = schedule.getNextExecutionTime(failure)
+                    if (UserAchievementExpirationService.isLockUnavailable(failure.cause.orElse(null))) {
+                        Instant retry = failure.timeDone.plusSeconds(60)
+                        if (retry.isBefore(nextRun)) {
+                            nextRun = retry
+                        }
+                    }
+                    operations.reschedule(failure, nextRun)
+                }
+                .execute(expireUserAchievementsTaskExecutor)
     }
 
     Instant getExpireUserAchievementsTaskExecutionTime(Instant expirationTime) {
