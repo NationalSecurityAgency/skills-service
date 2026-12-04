@@ -265,7 +265,7 @@ where request.id in :approvalRequestIds
                                                    Pageable pageable)
 
     Long deleteByProjectIdAndSkillRefId(String projectId, Integer skillRefId)
-    void deleteAllByProjectIdAndUserId(String projectId, String userId)
+    long deleteAllByProjectIdAndUserId(String projectId, String userId)
 
     interface ApprovalCandidate {
         Integer getId()
