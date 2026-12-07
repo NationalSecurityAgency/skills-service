@@ -609,14 +609,16 @@ class SkillsLoader {
         int daysOfInactivityBeforeExp = 0
         Boolean isMotivationalSkill = false
         if (expirationAttrs) {
-            expirationDate = expirationAttrs.nextExpirationDate
+            isMotivationalSkill = expirationAttrs.hasValidDailyExpiration()
+            if (expirationAttrs.expirationType != ExpirationAttrs.DAILY || isMotivationalSkill) {
+                expirationDate = expirationAttrs.nextExpirationDate
+            }
             if(!achievedOn) {
                 def expiredSkill = expiredUserAchievementRepo.findMostRecentExpirationForSkill(projectId, userId, skillId)
                 if (expiredSkill) {
                     lastExpirationDate = expiredSkill.expiredOn
                 }
             }
-            isMotivationalSkill = expirationAttrs?.expirationType == ExpirationAttrs.DAILY
             if (isMotivationalSkill) {
                 UserPerformedSkill mostRecentUPS = userPerformedSkillRepo.findTopBySkillRefIdAndUserIdOrderByPerformedOnDesc(skillDef.id, userId)
                 if (mostRecentUPS) {
@@ -1497,11 +1499,13 @@ class SkillsLoader {
                 Boolean isMotivationalSkill = false
                 if (skillDefAndUserPoints.attributes && skillDefAndUserPoints.attributes.type == SkillAttributesDef.SkillAttributesType.AchievementExpiration) {
                     ExpirationAttrs expirationAttrs = skillAttributeService.convertAttrs(skillDefAndUserPoints.attributes, ExpirationAttrs)
-                    expirationDate = expirationAttrs.nextExpirationDate
+                    isMotivationalSkill = expirationAttrs.hasValidDailyExpiration()
+                    if (expirationAttrs.expirationType != ExpirationAttrs.DAILY || isMotivationalSkill) {
+                        expirationDate = expirationAttrs.nextExpirationDate
+                    }
                     if(!skillDefAndUserPoints.achievedOn) {
                         lastExpirationDate = skillDefAndUserPoints.expiredOn
                     }
-                    isMotivationalSkill = expirationAttrs?.expirationType == ExpirationAttrs.DAILY
                     if (isMotivationalSkill) {
                         UserPerformedSkill mostRecentUPS = userPerformedSkillRepo.findTopBySkillRefIdAndUserIdOrderByPerformedOnDesc(skillDef.id, userId)
                         if (mostRecentUPS) {

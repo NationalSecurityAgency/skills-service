@@ -128,7 +128,7 @@ class SkillAttributeService {
     }
     Boolean isMotivationalSkill(String projectId, String skillId) {
         ExpirationAttrs expirationAttrs = getExpirationAttrs(projectId, skillId)
-        return expirationAttrs?.expirationType == ExpirationAttrs.DAILY
+        return expirationAttrs.hasValidDailyExpiration()
     }
 
     void saveBadgeBonusAwardAttrs(String projectId, String skillId, BonusAwardAttrs bonusAwardAttrs) {

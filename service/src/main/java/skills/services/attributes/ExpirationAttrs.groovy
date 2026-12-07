@@ -39,4 +39,8 @@ class ExpirationAttrs {
     // Internal checkpoint for a partially processed monthly or yearly cycle.
     @JsonInclude(JsonInclude.Include.NON_NULL)
     Date calendarCycleCutoff
+
+    boolean hasValidDailyExpiration() {
+        return expirationType == DAILY && every != null && every > 0
+    }
 }

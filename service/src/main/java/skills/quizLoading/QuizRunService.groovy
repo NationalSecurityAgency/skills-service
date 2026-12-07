@@ -171,8 +171,7 @@ class QuizRunService {
     static final String AI_GRADER_USERID = 'ai-grader'
 
     private boolean skillExpiringSoon(String skillId, String projectId) {
-        ExpirationAttrs attrs = skillAttributeService.getExpirationAttrs( projectId, skillId )
-        return attrs && attrs?.expirationType == ExpirationAttrs.DAILY
+        return skillAttributeService.getExpirationAttrs(projectId, skillId).hasValidDailyExpiration()
     }
 
     @Transactional

@@ -31,6 +31,7 @@ import skills.storage.model.UserAchievement
 import skills.storage.model.UserPerformedSkill
 import skills.storage.model.UserPoints
 import skills.storage.repos.ExpiredUserAchievementRepo
+import skills.tasks.config.TaskConfig
 import skills.tasks.executors.ExpireUserAchievementsTaskExecutor
 
 import java.time.Instant
@@ -58,6 +59,9 @@ class RecurringSkillExpirationSpecs extends DefaultIntSpec {
 
     @Autowired
     SettingsService settingsService
+
+    @Autowired
+    TaskConfig taskConfig
 
     def setup() {
         skillsService.deleteProjectIfExist(projId)
@@ -142,11 +146,78 @@ class RecurringSkillExpirationSpecs extends DefaultIntSpec {
         then:
         Map summary = learner.getSkillSummary(null, project.projectId, subject.subjectId)
         summary.skills.find { it.skillId == invalidSkill.skillId }.points == 100
-        summary.skills.find { it.skillId == validSkill.skillId }.points == 0
+        Map expiredSkill = summary.skills.find { it.skillId == validSkill.skillId }
+        expiredSkill.points == 0
+        expiredSkill.lastExpirationDate != null
         skillsService.getExpiredSkills(project.projectId, '', '').data*.skillId == [validSkill.skillId]
 
+        when: 'the policy on the previously expired skill becomes invalid'
+        skillAttributeService.saveAttrs(project.projectId, validSkill.skillId, SkillAttributesDef.SkillAttributesType.AchievementExpiration,
+                new ExpirationAttrs(expirationType: ExpirationAttrs.DAILY, every: interval))
+        Map detail = learner.getSingleSkillSummaryForCurrentUser(project.projectId, validSkill.skillId)
+        Map listed = learner.getSubjectSummaryForCurrentUser(project.projectId, subject.subjectId).skills.find { it.skillId == validSkill.skillId }
+
+        then:
+        detail.lastExpirationDate == expiredSkill.lastExpirationDate
+        listed.lastExpirationDate == expiredSkill.lastExpirationDate
+
         where:
-        interval << [0, -1]
+        interval << [null, 0, -1]
+    }
+
+    def "stored daily interval #interval only affects learner summaries and credit renewal when valid"() {
+        given:
+        Map project = createProject()
+        Map subject = createSubject()
+        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        SkillsService learner = createService(getRandomUsers(1).first())
+        skillsService.createProjectAndSubjectAndSkills(project, subject, [skill])
+        Date performedOn = new Date() - 2
+        Date reportedOn = performedOn + 1
+        Date storedDeadline = performedOn + 30
+        Date expectedPerformedOn = active ? reportedOn : performedOn
+        Instant expectedExpiration = active ? taskConfig.getExpireUserAchievementsTaskExecutionTime((reportedOn + interval).toInstant()) : null
+        assert skillsService.addSkill(skill, learner.userName, performedOn).body.skillApplied
+
+        // Legacy daily settings can contain both an invalid interval and a stale deadline.
+        skillAttributeService.saveAttrs(project.projectId, skill.skillId, SkillAttributesDef.SkillAttributesType.AchievementExpiration,
+                new ExpirationAttrs(expirationType: ExpirationAttrs.DAILY, every: interval, nextExpirationDate: storedDeadline))
+        Integer skillRefId = skillDefRepo.findByProjectIdAndSkillId(project.projectId, skill.skillId).id
+
+        when:
+        Map report = skillsService.addSkill(skill, learner.userName, reportedOn).body
+        Map detail = learner.getSingleSkillSummaryForCurrentUser(project.projectId, skill.skillId)
+        Map listed = learner.getSubjectSummaryForCurrentUser(project.projectId, subject.subjectId).skills[0]
+        Map adminSettings = skillsService.getSkillExpirationAttributes(project.projectId, skill.skillId)
+
+        then:
+        report.skillApplied == active
+        report.explanation == (active ? 'Skill Achievement retained' : 'This skill reached its maximum points')
+        UserPerformedSkill credit = userPerformedSkillRepo.findTopBySkillRefIdAndUserIdOrderByPerformedOnDesc(skillRefId, learner.userName)
+        credit.performedOn.time == expectedPerformedOn.time
+
+        and:
+        verifyEach([detail, listed]) { Map summary ->
+            summary.points == 100
+            Instant.parse(summary.achievedOn) == performedOn.toInstant()
+            summary.isMotivationalSkill == active
+            summary.daysOfInactivityBeforeExp == (active ? interval : 0)
+            (summary.mostRecentlyPerformedOn ? Instant.parse(summary.mostRecentlyPerformedOn) : null) == (active ? reportedOn.toInstant() : null)
+            (summary.expirationDate ? Instant.parse(summary.expirationDate) : null) == expectedExpiration
+        }
+
+        and:
+        adminSettings.expirationType == ExpirationAttrs.DAILY
+        adminSettings.every == interval
+        Instant.parse(adminSettings.nextExpirationDate) == storedDeadline.toInstant()
+        !adminSettings.containsKey('validDailyExpiration')
+
+        where:
+        interval | active
+        null     | false
+        0        | false
+        -1       | false
+        7        | true
     }
 
     def "a calendar sweep skips missed intervals and preserves new credit for monthly day #monthlyDay"() {
