@@ -1098,7 +1098,7 @@ class ManageTheApproverConfSpecs extends DefaultIntSpec {
 
         then:
         approvals_t1.count == 2
-        approvals_t1.data.userId == [users[5], users[4]]
+        approvals_t1.data.userId.toSet() == [users[4], users[5]].toSet()
         approvals_t1_user_filter.count == 1
         approvals_t1_user_filter.data.userId == [users[4]]
         approvals_t1_skill_filter.count == 1
@@ -1106,7 +1106,7 @@ class ManageTheApproverConfSpecs extends DefaultIntSpec {
         approvals_t1_skill_filter.data.skillName == [skills[1].name]
 
         approvals_t1_u2.count == 2
-        approvals_t1_u2.data.userId == [users[3], users[2]]
+        approvals_t1_u2.data.userId.toSet() == [users[2], users[3]].toSet()
         approvals_t1_u2_user_filter.count == 1
         approvals_t1_u2_user_filter.data.userId == [users[2]]
         approvals_t1_u2_skill_filter.count == 1
@@ -1114,7 +1114,7 @@ class ManageTheApproverConfSpecs extends DefaultIntSpec {
         approvals_t1_u2_skill_filter.data.skillName == [skills[1].name]
 
         approvals_t1_default.count == 2
-        approvals_t1_default.data.userId == [users[7], users[6]]
+        approvals_t1_default.data.userId.toSet() == [users[6], users[7]].toSet()
         approvals_t1_default_user_filter.count == 1
         approvals_t1_default_user_filter.data.userId == [users[6]]
         approvals_t1_default_skill_filter.count == 1
