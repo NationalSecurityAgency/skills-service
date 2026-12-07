@@ -46,9 +46,11 @@ class SkillLearningPathLoader {
 
     @Transactional(readOnly = true)
     SkillSummary loadSharedSkillSummary(String projectId, String userId, String crossProjectId, String skillId, String subjectId) {
+        skillsDepsService.validateProjectAccess(projectId)
         skillsDepsService.validateProjectAccess(crossProjectId)
-        boolean directPrerequisite = skillsDepsService.checkIfSkillInAnotherProjectPartOfLearningPath(projectId, crossProjectId, skillId)
-        boolean inheritedPrerequisite = !directPrerequisite && isVisibleIndirectPrerequisite(projectId, userId, crossProjectId, skillId)
+        boolean canReportInViewingProject = skillsDepsService.checkIfSkillInAnotherProjectPartOfLearningPath(projectId, crossProjectId, skillId) ||
+                globalBadgesService.checkIfSkillBelongsToBadgeThatThisProjectIsPartOf(projectId, crossProjectId, skillId)
+        boolean inheritedPrerequisite = !canReportInViewingProject && isVisibleIndirectPrerequisite(projectId, userId, crossProjectId, skillId)
         // Preserve normal explicit-sharing checks; only a verified inherited prerequisite uses the read-only exception.
         return skillsLoader.loadSkillSummary(projectId, userId, crossProjectId, skillId, subjectId, inheritedPrerequisite)
     }

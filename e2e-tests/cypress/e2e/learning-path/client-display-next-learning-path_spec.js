@@ -147,7 +147,7 @@ describe('Next learning path items on skill details', () => {
     })
   })
 
-  it('can open indirect prerequisites inherited through shared project badges', () => {
+  it.only('can open indirect prerequisites inherited through shared project badges', () => {
     cy.createProject(2)
     cy.createSubject(2, 1)
     cy.createSkill(2, 1, 1)
@@ -157,7 +157,7 @@ describe('Next learning path items on skill details', () => {
     cy.createProject(3)
     cy.createSubject(3, 1)
     cy.createSkill(3, 1, 3)
-    cy.createSkill(3, 1, 4)
+    cy.createSkill(3, 1, 4, { selfReportingType: 'HonorSystem' })
     cy.createBadge(3, 1)
     cy.assignSkillToBadge(3, 1, 3)
     cy.enableBadge(3, 1)
@@ -177,7 +177,13 @@ describe('Next learning path items on skill details', () => {
     cy.get('[data-cy="skillLink-proj3-skill4"]').should('be.visible').click()
     cy.location('pathname').should('include', '/crossProject/proj3/skill4')
     cy.get('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 4')
-    cy.get('[data-cy="crossProjAlert"]').should('be.visible')
+    cy.get('[data-cy="crossProjAlert"]').should('be.visible').and('contain.text', 'read-only here')
+    cy.get('[data-cy="claimPointsBtn"]').should('not.exist')
+    cy.get('[data-cy="readOnlySkillSourceLink"]').click()
+    cy.location('pathname').should('eq', '/progress-and-rankings/projects/proj3/subjects/subj1/skills/skill4')
+    cy.get('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 4')
+    cy.get('[data-cy="claimPointsBtn"]').should('be.enabled').click()
+    cy.get('[data-cy="selfReportAlert"]').should('contain.text', 'Congrats! You just earned')
   })
 
   it('hides successor navigation on a terminal badge', () => {

@@ -693,6 +693,7 @@ class SkillsLoader {
                 dependencyInfo: skillDependencySummary,
                 badgeDependencyInfo: badgeDependencySummary,
                 crossProject: crossProjectId != null,
+                readOnly: inheritedPrerequisite,
                 achievedOn: achievedOn,
                 selfReporting: loadSelfReporting(userId, skillDef, quizNameAndId, achievedOn),
                 type: skillDef.type,

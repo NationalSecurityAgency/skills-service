@@ -313,8 +313,9 @@ class UserSkillLearningPathSecuritySpec extends DefaultIntSpec {
         unrelated.statusCode == HttpStatus.BAD_REQUEST
         parseBody(unrelated).errorCode == 'BadParam'
         summaries.every { ResponseEntity<String> response ->
-            response.statusCode == HttpStatus.OK && parseBody(response).skillId == fixture.skills[2][0].skillId &&
-                    parseBody(response).projectId == fixture.projects[2].projectId && parseBody(response).crossProject
+            Map summary = parseBody(response)
+            response.statusCode == HttpStatus.OK && summary.skillId == fixture.skills[2][0].skillId &&
+                    summary.projectId == fixture.projects[2].projectId && summary.crossProject && summary.readOnly == true
         }
         unrelatedSummary.statusCode == HttpStatus.BAD_REQUEST
 
@@ -364,6 +365,35 @@ class UserSkillLearningPathSecuritySpec extends DefaultIntSpec {
 
         where:
         protection << ['invite-only', 'community']
+    }
+
+    def "indirect shared summary requires access to the invite-only viewing project (with subject: #withSubject)"() {
+        Map fixture = createNestedBadgeFixture()
+        String viewingProjectId = fixture.projects[0].projectId
+        protectProject(viewingProjectId, 'invite-only')
+        SkillsService learner = createService(getRandomUsers(1)[0])
+
+        when:
+        ResponseEntity<String> indirect = loadIndirectSummary(learner, fixture, 0, withSubject)
+        ResponseEntity<String> unrelated = loadIndirectSummary(learner, fixture, 2, withSubject)
+
+        then:
+        indirect.statusCode == HttpStatus.FORBIDDEN
+        unrelated.statusCode == HttpStatus.FORBIDDEN
+        parseBody(indirect).explanation == parseBody(unrelated).explanation
+        !parseBody(indirect).containsKey('skill')
+
+        when:
+        grantSourceRole(learner, viewingProjectId, RoleName.ROLE_PRIVATE_PROJECT_USER)
+        ResponseEntity<String> allowed = loadIndirectSummary(learner, fixture, 0, withSubject)
+
+        then:
+        allowed.statusCode == HttpStatus.OK
+        parseBody(allowed).skill == fixture.skills[2][0].name
+        parseBody(allowed).readOnly == true
+
+        where:
+        withSubject << [false, true]
     }
 
     @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })

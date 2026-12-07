@@ -51,7 +51,7 @@ const selfReport = ref({
   res: null,
   msgHidden: true
 })
-const selfReportAvailable = computed(() => selfReportConfigured() && (!isCompleted.value || isMotivationalSkill.value) && !isLocked())
+const selfReportAvailable = computed(() => !props.skill.readOnly && selfReportConfigured() && (!isCompleted.value || isMotivationalSkill.value) && !isLocked())
 const skillInternal = computed(() => props.skill)
 const isPointsEarned = computed(() => selfReport.value && selfReport.value.res && selfReport.value.res.skillApplied)
 const isCompleted = computed(() => skillInternal.value.points === skillInternal.value.totalPoints)
@@ -201,7 +201,7 @@ const skillLabelLower = computed(() => attributes.skillDisplayNameLower)
 
 <template>
   <div>
-    <quiz-footer :skill="skillInternal"/>
+    <quiz-footer v-if="!skillInternal.readOnly" :skill="skillInternal"/>
     <Message v-if="isHonorSystem && selfReportAvailable && !isCompleted" class="mb-2 alert alert-info">
       <template #container>
         <div class="flex gap-2 p-4 content-center">
@@ -362,6 +362,7 @@ const skillLabelLower = computed(() => attributes.skillDisplayNameLower)
               </div>
               <div class="">
                 <SkillsButton
+                  v-if="!skillInternal.readOnly"
                   label="I got it!"
                   icon="fas fa-check"
                   outlined

@@ -15,7 +15,7 @@ limitations under the License.
 */
 <script setup>
 
-import { ref, computed, onMounted, nextTick, defineAsyncComponent } from 'vue';
+import { ref, computed, nextTick, defineAsyncComponent } from 'vue';
 import { useSkillsAnnouncer } from '@/common-components/utilities/UseSkillsAnnouncer.js';
 import { useSkillsDisplayService } from '@/skills-display/services/UseSkillsDisplayService.js'
 import { useSkillsDisplayAttributesState } from '@/skills-display/stores/UseSkillsDisplayAttributesState.js';
@@ -59,7 +59,6 @@ const errNotification = ref({
 const pendingReport = ref(null);
 const isReporting = ref(false);
 const reportedPoints = ref(0);
-const trackAchievement = ref(true);
 const justAchieved = ref(false);
 const transcript = ref({
   show: false,
@@ -72,7 +71,7 @@ const transcriptReadCert = ref(false);
 
 const isMotivationalSkill = computed(() => props.skill && props.skill.isMotivationalSkill)
 
-const shouldShowPercentWatched = computed(() => showPercent.value && (!isAlreadyAchieved.value || justAchieved.value) && isSelfReportTypeVideo.value);
+const shouldShowPercentWatched = computed(() => showPercent.value && (!isAlreadyAchieved.value || justAchieved.value) && canEarnVideoCredit.value);
 
 const isAlreadyAchieved = computed(() => {
   return props.skill.points > 0;
@@ -93,13 +92,9 @@ const videoConf = computed(() => {
     allowDownloads: props.skill.videoSummary.allowDownloads,
   };
 });
-const isSelfReportTypeVideo = computed(() => {
-  return props.skill.selfReporting.enabled && props.skill.selfReporting.type === 'Video';
+const canEarnVideoCredit = computed(() => {
+  return !props.skill.readOnly && props.skill.selfReporting.enabled && props.skill.selfReporting.type === 'Video';
 });
-
-onMounted(() => {
-  trackAchievement.value = props.skill.selfReporting.enabled && props.skill.selfReporting.type && props.skill.selfReporting.type === 'Video';
-})
 
 const resetVideoProgress = () => {
   percentWatched.value = 0
@@ -107,7 +102,7 @@ const resetVideoProgress = () => {
 }
 
 const videoFinished = (watchProgress) => {
-  if (trackAchievement.value && watchProgress.percentWatched > 96 && !justAchieved.value && !pendingReport.value) {
+  if (canEarnVideoCredit.value && watchProgress.percentWatched > 96 && !justAchieved.value && !pendingReport.value) {
     doReportSkill();
   }
 }
@@ -283,7 +278,7 @@ const pointsLbl = computed(() => pluralize.plural(attributes.pointDisplayNameLow
         </template>
         <template #content>
           <p class="m-0" data-cy="videoTranscript">{{ transcript.transcript }}</p>
-          <div v-if="isSelfReportTypeVideo && !isAlreadyAchieved && !justAchieved" class="mt-2 flex items-center">
+          <div v-if="canEarnVideoCredit && !isAlreadyAchieved && !justAchieved" class="mt-2 flex items-center">
             <div class="flex flex-1">
               <Checkbox
                   inputId="readTranscript"
@@ -309,7 +304,7 @@ const pointsLbl = computed(() => pluralize.plural(attributes.pointDisplayNameLow
           </div>
         </template>
       </Card>
-      <Message v-if="isSelfReportTypeVideo && isMotivationalSkill && skill.expirationDate">
+      <Message v-if="canEarnVideoCredit && isMotivationalSkill && skill.expirationDate">
         <template #container>
           <div class="flex gap-2 p-4 content-center">
             <div>
@@ -322,7 +317,7 @@ const pointsLbl = computed(() => pluralize.plural(attributes.pointDisplayNameLow
           </div>
         </template>
       </Message>
-      <Message v-if="isSelfReportTypeVideo && (!isAlreadyAchieved || justAchieved || skill.meta.inProgress || pendingReport)"
+      <Message v-if="canEarnVideoCredit && (!isAlreadyAchieved || justAchieved || skill.meta.inProgress || pendingReport)"
            class="mt-2"
            :severity="justAchieved ? 'success' : 'info'"
            ref="watchVideoAlert"
