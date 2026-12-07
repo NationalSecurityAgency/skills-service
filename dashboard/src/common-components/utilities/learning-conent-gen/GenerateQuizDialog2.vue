@@ -26,15 +26,19 @@ import {useDescriptionValidatorService} from '@/common-components/validators/Use
 import {object, string} from 'yup'
 import {useForm} from 'vee-validate'
 import ThinkingIndicator from "@/common-components/utilities/learning-conent-gen/ThinkingIndicator.vue";
+import { validateGeneratedQuiz } from '@/common-components/utilities/learning-conent-gen/ValidateGeneratedQuiz.js'
 
 const model = defineModel()
 const props = defineProps({
+  saveQuizFn: {
+    type: Function,
+    required: true
+  },
   communityValue: {
     type: String,
     default: null
   },
 })
-const emit = defineEmits(['generated-quiz'])
 const route = useRoute()
 const log = useLog()
 const imgHandler = useImgHandler()
@@ -81,10 +85,18 @@ defineExpose({
 });
 
 const useGenerated = (historyItem) => {
-  emit('generated-quiz', historyItem.generatedInfo.generatedQuiz);
+  return props.saveQuizFn(historyItem.generatedInfo.generatedQuiz)
 }
-const validateBeforeApply = (historyItem) => {
-  historyItem.generatedInfo.generatedQuiz.forEach(({ question }) => imgHandler.validateGeneratedImages(question))
+const validateBeforeApply = async (historyItem) => {
+  const questions = historyItem.generatedInfo.generatedQuiz
+  validateGeneratedQuiz(questions, appConfig)
+  await Promise.all(questions.map(async ({ question, answerHint }) => {
+    imgHandler.validateGeneratedImages(question)
+    await string().required().max(appConfig.descriptionMaxLength)
+      .customDescriptionValidator('Question', false).label('Question').validate(question)
+    await string().nullable().max(appConfig.maxQuizAnswerHintLength)
+      .customDescriptionValidator('Answer Hint', false).label('Answer Hint').validate(answerHint)
+  }))
 }
 const getQuizDataForDisplay = (quizData, historyId) => {
   let quizDataForDisplay = null
@@ -238,7 +250,7 @@ const safeJsonParse = (jsonString) => {
 }
 
 const ensureValidQuestionType = (question) => {
-  if (question.questionType === 'Matching') {
+  if (!['SingleChoice', 'MultipleChoice'].includes(question.questionType)) {
     return
   }
   const correctAnswersCount = question.answers.reduce((count, answer) => {
@@ -255,9 +267,9 @@ const ensureValidQuestionType = (question) => {
 
 const handleGenerationCompleted = (generated) => {
   log.debug(`handleGenerationCompleted: ${JSON.stringify(generated, null, 2)}`)
-  const generatedValue = generated.generatedValue
-      .replace(/^[\s\S]*?```(?:json)?\s*([\s\S]*?)\s*```[\s\S]*$/i, '$1')
-      .trim()
+  const response = generated.generatedValue.trim()
+  const outerFence = /^```(?:json)?[^\S\r\n]*\r?\n([\s\S]*?)\r?\n```[^\S\r\n]*$/i.exec(response)
+  const generatedValue = outerFence ? outerFence[1] : response
   const parsedGeneratedValue = JSON.parse(generatedValue)
 
   if (!Array.isArray(parsedGeneratedValue?.questions) || parsedGeneratedValue.questions.length === 0) {
@@ -276,6 +288,7 @@ const handleGenerationCompleted = (generated) => {
     ensureValidQuestionType(question)
     return question
   })
+  validateGeneratedQuiz(questions, appConfig)
 
   const changedNotes = Object.entries(parsedGeneratedValue)
       .find(([key]) => key.toLowerCase().includes('change'))?.[1] || null;
@@ -347,11 +360,11 @@ const handleQuestionUpdated = (updatedQuestion, historyItem) => {
       :generation-completed-fn="handleGenerationCompleted"
       :add-prefix-fn="handleAddPrefix"
       :validate-before-apply-fn="validateBeforeApply"
+      :apply-generated-fn="useGenerated"
       :generation-started-msg="'Generating a new quiz for this skill, please stand by...'"
       :use-generated-label="'Use Generated Quiz'"
       :instructions-placeholder="'Optional Additional Instructions Here'"
       :send-button-label="'Generate'"
-      @use-generated="useGenerated"
       :community-value="communityValue"
       :is-valid="meta.valid"
       :overall-err-msg="overallErrMsg"

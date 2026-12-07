@@ -67,6 +67,10 @@ const props = defineProps({
     type: Function,
     required: true,
   },
+  applyGeneratedFn: {
+    type: Function,
+    default: null,
+  },
   communityValue: {
     type: String,
     default: null
@@ -187,6 +191,7 @@ const close = () => {
 }
 
 const isAddingPrefix = ref(false)
+const isApplying = ref(false)
 const instructions = ref('')
 const isGenerating = ref(false)
 const chatCounter = ref(0)
@@ -384,23 +389,29 @@ const focusOnInstructionsInput = () => {
 
 const useGenerated = async (historyId, prefix = null) => {
   const historyItem = chatHistory.value.find(item => item.id === historyId)
-  if (!historyItem || isAddingPrefix.value) return
+  if (!historyItem || isApplying.value) return
 
   historyItem.applyError = ''
+  isApplying.value = true
   isAddingPrefix.value = prefix !== null
   try {
     const contentToApply = isAddingPrefix.value ? await props.addPrefixFn(historyItem, prefix) : historyItem
     if (!model.value || !isLastChatItem(historyItem)) return
-    props.validateBeforeApplyFn(contentToApply)
-    emit('use-generated', contentToApply)
+    await props.validateBeforeApplyFn(contentToApply)
+    if (props.applyGeneratedFn) {
+      await props.applyGeneratedFn(contentToApply)
+    } else {
+      emit('use-generated', contentToApply)
+    }
     announcer.polite('Using generated content. Closing dialog.')
     close()
   } catch (error) {
     log.error(`Failed to apply generated content: ${error}`)
-    historyItem.applyError = error?.userMessage || 'Could not apply the generated content. Please try again.'
+    historyItem.applyError = error?.userMessage || error?.response?.data?.explanation || error?.message || 'Could not apply the generated content. Please try again.'
     announcer.assertive(`Error: ${historyItem.applyError}`)
   } finally {
     isAddingPrefix.value = false
+    isApplying.value = false
   }
 }
 const addPrefix = ({ id, prefix }) => useGenerated(id, prefix)
@@ -409,7 +420,7 @@ const isLoading = computed(() => aiModelsState.loadingModels)
 const showChat = computed(() => !isLoading.value && !aiModelsState.failedToLoad)
 const finalMsgSeverity = (historyItem) => historyItem.failedToGenerate ? 'error' : historyItem.cancelled ? 'warn' : 'info'
 
-const isSendEnabled = computed(() => !isAddingPrefix.value && (
+const isSendEnabled = computed(() => !isApplying.value && (
     isGenerating.value || (props.allowInitialSubmitWithoutInput && chatHistory.value?.length === 1) || instructions.value?.trim()?.length > 0
 ))
 
@@ -426,6 +437,7 @@ const hasFooter = computed(() => appConfig.openaiFooterMsg || hasPoweredByInfo.v
       v-model="model"
       header="AI Assistant"
       :loading="isLoading"
+      :submitting="isApplying"
       :show-ok-button="false"
       :show-cancel-button="false"
       :enable-return-focus="true">
@@ -485,10 +497,10 @@ const hasFooter = computed(() => appConfig.openaiFooterMsg || hasPoweredByInfo.v
                 <SkillsButton
                     icon="fa-solid fa-check-double"
                     severity="info" :outlined="false"
-                    :disabled="!isValid"
+                    :disabled="!isValid || isApplying"
                     :label="useGeneratedLabel"
                     :data-cy="`useGenValueBtn-${historyItem.id}`"
-                    :loading="isAddingPrefix"
+                    :loading="isApplying"
                     @click="useGenerated(historyItem.id)"/>
 
                 <span v-if="appConfig.addPrefixToInvalidParagraphsOptions && props.addPrefixFn !== null">OR</span>
@@ -496,7 +508,7 @@ const hasFooter = computed(() => appConfig.openaiFooterMsg || hasPoweredByInfo.v
                 <prefix-controls
                     v-if="props.addPrefixFn !== null"
                     @add-prefix="addPrefix"
-                    :is-loading="isAddingPrefix"
+                    :is-loading="isApplying"
                     :id="historyItem.id"
                     size="normal"
                     :outlined-buttons="false"
@@ -520,7 +532,7 @@ const hasFooter = computed(() => appConfig.openaiFooterMsg || hasPoweredByInfo.v
               v-model="instructions"
               class="w-full"
               :placeholder="instructionsPlaceholder"
-              :disabled="isGenerating"
+              :disabled="isGenerating || isApplying"
               @keydown.enter="onInputEnter"
               data-cy="instructionsInput"
               autofocus/>

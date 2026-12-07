@@ -675,6 +675,17 @@ class AdminController {
         return new RequestResult(success: true)
     }
 
+    @RequestMapping(value = "/projects/{projectId}/subjects/{subjectId}/skills/{skillId}/generated-quiz", method = RequestMethod.POST, produces = MediaType.APPLICATION_JSON_VALUE)
+    QuizDefResult saveGeneratedQuiz(@PathVariable("projectId") String projectId,
+                                   @PathVariable("subjectId") String subjectId,
+                                   @PathVariable("skillId") String skillId,
+                                   @RequestBody GeneratedQuizRequest request) {
+        SkillsValidator.isNotBlank(projectId, "Project Id")
+        SkillsValidator.isNotBlank(subjectId, "Subject Id", projectId)
+        SkillsValidator.isNotBlank(skillId, "Skill Id", projectId)
+        return saveSkillService.saveGeneratedQuiz(projectId, subjectId, skillId, request)
+    }
+
     @RequestMapping(value = "/projects/{projectId}/batchUpdateSkills", method = [RequestMethod.POST, RequestMethod.PUT], produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     RequestResult batchUpdateSkills(@PathVariable("projectId") String projectId,

@@ -44,11 +44,11 @@ export default {
   getQuizDefSummary(quizId) {
     return axios.get(`/admin/quiz-definitions/${quizId}/summary`).then((response) => response.data)
   },
-  checkIfQuizIdExist(quizId) {
-    return axios.post('/app/quizDefExist', { quizId }).then((response) => response.data)
+  checkIfQuizIdExist(quizId, handleError = true) {
+    return axios.post('/app/quizDefExist', { quizId }, { handleError }).then((response) => response.data)
   },
-  checkIfQuizNameExist(name) {
-    return axios.post('/app/quizDefExist', { name }).then((response) => response.data)
+  checkIfQuizNameExist(name, handleError = true) {
+    return axios.post('/app/quizDefExist', { name }, { handleError }).then((response) => response.data)
   },
   getQuizQuestionDefs(quizId) {
     return axios
