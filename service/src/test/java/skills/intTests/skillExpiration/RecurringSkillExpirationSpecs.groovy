@@ -118,6 +118,37 @@ class RecurringSkillExpirationSpecs extends DefaultIntSpec {
         expiredUserAchievements_t1.find { it.skillId == skills[0].skillId }
     }
 
+    def "the sweep preserves credit for a stored daily interval of #interval and still expires other skills"() {
+        given:
+        Map project = createProject()
+        Map subject = createSubject()
+        Map invalidSkill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        Map validSkill = createSkill(1, 1, 2, 0, 1, 0, 100)
+        SkillsService learner = createService(getRandomUsers(1).first())
+        skillsService.createProjectAndSubjectAndSkills(project, subject, [invalidSkill, validSkill])
+        Date performedOn = new Date() - 10
+        assert skillsService.addSkill(invalidSkill, learner.userName, performedOn).body.skillApplied
+        assert skillsService.addSkill(validSkill, learner.userName, performedOn).body.skillApplied
+
+        // Seed legacy settings that the admin endpoint now rejects.
+        skillAttributeService.saveAttrs(project.projectId, invalidSkill.skillId, SkillAttributesDef.SkillAttributesType.AchievementExpiration,
+                new ExpirationAttrs(expirationType: ExpirationAttrs.DAILY, every: interval))
+        skillsService.saveSkillExpirationAttributes(project.projectId, validSkill.skillId,
+                [expirationType: ExpirationAttrs.DAILY, every: 7])
+
+        when:
+        createRootSkillService().expireSkills()
+
+        then:
+        Map summary = learner.getSkillSummary(null, project.projectId, subject.subjectId)
+        summary.skills.find { it.skillId == invalidSkill.skillId }.points == 100
+        summary.skills.find { it.skillId == validSkill.skillId }.points == 0
+        skillsService.getExpiredSkills(project.projectId, '', '').data*.skillId == [validSkill.skillId]
+
+        where:
+        interval << [0, -1]
+    }
+
     def "a calendar sweep skips missed intervals and preserves new credit for monthly day #monthlyDay"() {
         given:
         Map proj = createProject()

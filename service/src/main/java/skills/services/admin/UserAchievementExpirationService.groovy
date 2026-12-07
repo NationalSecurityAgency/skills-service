@@ -209,21 +209,25 @@ class UserAchievementExpirationService {
 
     private ExpirationCheck buildExpirationCheck(SkillAttributesDef skillAttributesDef, LocalDateTime now) {
         ExpirationAttrs expirationAttrs = skillAttributeService.convertAttrs(skillAttributesDef, ExpirationAttrs)
+        String expirationType = expirationAttrs.expirationType
+        boolean calendarExpiration = expirationType == ExpirationAttrs.YEARLY || expirationType == ExpirationAttrs.MONTHLY
+        boolean dailyExpiration = expirationType == ExpirationAttrs.DAILY
+        if ((calendarExpiration || dailyExpiration) && (expirationAttrs.every == null || expirationAttrs.every <= 0)) {
+            throw new IllegalArgumentException("${expirationType} expiration interval must be positive for skill [${skillAttributesDef.skillRefId}]")
+        }
+
         ExpirationCheck check = new ExpirationCheck(settings: skillAttributesDef, attrs: expirationAttrs)
-        if (expirationAttrs.expirationType == ExpirationAttrs.YEARLY || expirationAttrs.expirationType == ExpirationAttrs.MONTHLY) {
-            if (expirationAttrs.every == null || expirationAttrs.every <= 0) {
-                throw new IllegalArgumentException("Calendar expiration interval must be positive for skill [${skillAttributesDef.skillRefId}]")
-            }
+        if (calendarExpiration) {
             return expirationAttrs.nextExpirationDate.toLocalDateTime().isBefore(now) ? check : null
-        } else if (expirationAttrs.expirationType == ExpirationAttrs.DAILY) {
+        } else if (dailyExpiration) {
             LocalDateTime achievedOnOlderThan = now.minusDays(expirationAttrs.every)
             check.expireBefore = achievedOnOlderThan.toDate()
             if (expirationAttrs.emailNotificationsEnabled) {
                 check.warnBefore = achievedOnOlderThan.plusDays(calculateNotificationDays(expirationAttrs.every)).toDate()
             }
             return check
-        } else if (expirationAttrs.expirationType != ExpirationAttrs.NEVER) {
-            log.error("Unexpected expirationType [${expirationAttrs?.expirationType}] - ${expirationAttrs}")
+        } else if (expirationType != ExpirationAttrs.NEVER) {
+            log.error("Unexpected expirationType [${expirationType}] - ${expirationAttrs}")
         }
         return null
     }
