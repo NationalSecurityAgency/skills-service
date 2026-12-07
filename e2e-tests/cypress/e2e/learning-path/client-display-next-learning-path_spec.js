@@ -147,7 +147,7 @@ describe('Next learning path items on skill details', () => {
     })
   })
 
-  it.only('can open indirect prerequisites inherited through shared project badges', () => {
+  it('can open indirect prerequisites inherited through shared project badges', () => {
     cy.createProject(2)
     cy.createSubject(2, 1)
     cy.createSkill(2, 1, 1)
