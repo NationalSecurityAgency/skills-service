@@ -1048,6 +1048,9 @@ class SkillExpirationEmailIT extends InviteOnlyBaseSpec {
         skillsService.addSkill([projectId: proj1.projectId, skillId: skill4.skillId], userId, date)
         skillsService.addSkill([projectId: proj1.projectId, skillId: skill5.skillId], userId, date)
 
+        // Wait for the achievement to be copied to the importing project.
+        waitForAsyncTasksCompletion.waitForAllScheduleTasks()
+
         // Bypass endpoint validation to exercise a failure during the expiration sweep.
         LocalDateTime expirationDate = (new Date() - 1).toLocalDateTime() // yesterday
         skillAttributeService.saveAttrs(proj1.projectId, skill3_imported.skillId, SkillAttributesDef.SkillAttributesType.AchievementExpiration, new ExpirationAttrs(
