@@ -17,6 +17,7 @@ package skills.intTests.skillExpiration
 
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpStatus
+import skills.controller.exceptions.SkillException
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsFactory
@@ -1496,6 +1497,7 @@ class RecurringSkillExpirationSpecs extends DefaultIntSpec {
     }
 
     def "cannot expire skill event for skill imported from catalog"() {
+        given:
         def user = getRandomUsers(1)[0]
         def proj1 = SkillsFactory.createProject(1)
         def proj2 = SkillsFactory.createProject(2)
@@ -1512,7 +1514,6 @@ class RecurringSkillExpirationSpecs extends DefaultIntSpec {
         skillsService.createSkill(skill1)
         skillsService.createSkill(skill2)
 
-        when:
         skillsService.exportSkillToCatalog(proj1.projectId, skill1.skillId)
         skillsService.importSkillFromCatalog(proj2.projectId, subj2.subjectId, proj1.projectId, skill1.skillId)
         skillsService.finalizeSkillsImportFromCatalog(proj2.projectId, true)
@@ -1540,15 +1541,17 @@ class RecurringSkillExpirationSpecs extends DefaultIntSpec {
         def userAchievements_t0 = userAchievedRepo.findAll()
         def expiredUserAchievements_t0 = expiredUserAchievementRepo.findAll()
 
+        when:
         expireUserAchievementsTaskExecutor.removeExpiredUserAchievements()
 
+        then:
+        SkillException exception = thrown()
+        exception.message == 'Cannot delete skill events on skills imported from the catalog'
+
+        and: 'the sweep expires the local skill and preserves the imported achievement'
         def userAchievements_t1 = userAchievedRepo.findAll()
         def expiredUserAchievements_t1 = expiredUserAchievementRepo.findAll()
 
-        then:
-        // instead of failing the batch, the executor will log the error and move on to the next
-        // imported skill achievements are not removed or moved to the expired table
-        // other skills continue to be processed/expired even though the exception occurred
         !expiredUserAchievements_t0
         expiredUserAchievements_t1.size() == 1 && expiredUserAchievements_t1.find { it.skillId == skill2.skillId }
 

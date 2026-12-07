@@ -23,6 +23,7 @@ import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.QuizDefFactory
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsFactory
+import skills.services.UserEventService
 import skills.services.attributes.ExpirationAttrs
 import skills.services.settings.SettingsService
 import skills.storage.model.*
@@ -52,6 +53,9 @@ class PostAchievementSkillExpirationSpecs extends DefaultIntSpec {
 
     @Autowired
     SettingsService settingService
+
+    @Autowired
+    UserEventService userEventService
 
     def setup() {
         skillsService.deleteProjectIfExist(projId)
@@ -1771,6 +1775,16 @@ class PostAchievementSkillExpirationSpecs extends DefaultIntSpec {
         settingService.deleteGlobalSetting(ExpireUserAchievementsTaskExecutor.SKILL_EXPIRATION_LAST_RUN_DATE)
     }
 
+    private void backdateQuizSkillEvent(String projectId, String skillId, String userId) {
+        Integer skillRefId = skillDefRepo.findByProjectIdAndSkillId(projectId, skillId).id
+        UserPerformedSkill event = userPerformedSkillRepo.findAllBySkillRefIdAndUserId(skillRefId, userId).first()
+        // Keep the activity bucket in sync so expiration can remove the backdated event.
+        userEventService.removeEvent(event.performedOn, userId, skillRefId)
+        event.performedOn = new Date() - 2
+        userPerformedSkillRepo.saveAndFlush(event)
+        userEventService.recordEvent(projectId, skillRefId, userId, event.performedOn)
+    }
+
     def "get list of expired skills for project"() {
         def proj = SkillsFactory.createProject()
         def subj = SkillsFactory.createSubject()
@@ -2086,8 +2100,10 @@ class PostAchievementSkillExpirationSpecs extends DefaultIntSpec {
         assert performedSkills.count == 1
         assert performedSkills.data[0].skillId == skills[0].skillId
 
+        backdateQuizSkillEvent(proj.projectId, skills[0].skillId, users[0])
+
         when:
-        expireSkill(proj.projectId, skills[0], 0)
+        expireSkill(proj.projectId, skills[0], 1)
         def quizRuns = skillsService.getQuizRuns(quiz.quizId, 10, 1, 'started', true, '')
         performedSkills = skillsService.getPerformedSkills(users[0], proj.projectId)
 
@@ -2121,15 +2137,17 @@ class PostAchievementSkillExpirationSpecs extends DefaultIntSpec {
         skillsService.completeQuizAttemptForUserId(quiz.quizId, quizAttempt.id, users[0]).body
 
         def initialQuizRuns = skillsService.getQuizRuns(quiz.quizId, 10, 1, 'started', true, '')
-        expireSkill(proj.projectId, skills[0], 0)
+        backdateQuizSkillEvent(proj.projectId, skills[0].skillId, users[0])
+        expireSkill(proj.projectId, skills[0], 1)
         def quizRuns = skillsService.getQuizRuns(quiz.quizId, 10, 1, 'started', true, '')
 
         when:
         def quizAttempt2 =  skillsService.startQuizAttemptForUserId(quiz.quizId, users[0]).body
-        skillsService.reportQuizAnswerForUserId(quiz.quizId, quizAttempt2.id, quizAttempt.questions[0].answerOptions[0].id, users[0])
-        skillsService.completeQuizAttemptForUserId(quiz.quizId, quizAttempt2.id, users[0]).body
+        skillsService.reportQuizAnswerForUserId(quiz.quizId, quizAttempt2.id, quizAttempt2.questions[0].answerOptions[0].id, users[0])
+        def quizResult = skillsService.completeQuizAttemptForUserId(quiz.quizId, quizAttempt2.id, users[0]).body
 
         then:
+        quizResult.passed
         def newQuizRuns = skillsService.getQuizRuns(quiz.quizId, 10, 1, 'started', true, '')
         initialQuizRuns.totalCount == 1
         quizRuns.totalCount == 0

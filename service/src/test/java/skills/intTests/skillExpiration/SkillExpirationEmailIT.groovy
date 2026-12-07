@@ -22,6 +22,7 @@ import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.support.TransactionTemplate
 import skills.SpringBootApp
+import skills.controller.exceptions.SkillException
 import skills.intTests.inviteOnly.InviteOnlyBaseSpec
 import skills.intTests.utils.EmailUtils
 import skills.intTests.utils.SkillsFactory
@@ -999,7 +1000,7 @@ class SkillExpirationEmailIT extends InviteOnlyBaseSpec {
         !userAchievedRepo.findAllByUserIdAndSkillId(userIds[3], skills[1].skillId)[0]  // this user achievement was expired
     }
 
-    def "handle failures in isolation and do not fail the entire batch"() {
+    def "send expiration emails for local skills even when an imported skill fails expiration"() {
         Map settingRequest = [
                 settingGroup : EmailSettingsService.settingsGroup,
                 setting : EmailSettingsService.htmlHeader,
@@ -1047,13 +1048,14 @@ class SkillExpirationEmailIT extends InviteOnlyBaseSpec {
         skillsService.addSkill([projectId: proj1.projectId, skillId: skill4.skillId], userId, date)
         skillsService.addSkill([projectId: proj1.projectId, skillId: skill5.skillId], userId, date)
 
-        // bypass endpoint validation for testing purposes, show never get in this state though
+        // Bypass endpoint validation to exercise a failure during the expiration sweep.
         LocalDateTime expirationDate = (new Date() - 1).toLocalDateTime() // yesterday
         skillAttributeService.saveAttrs(proj1.projectId, skill3_imported.skillId, SkillAttributesDef.SkillAttributesType.AchievementExpiration, new ExpirationAttrs(
-                expirationType    : ExpirationAttrs.YEARLY,
-                every             : 1,
-                monthlyDay        : expirationDate.dayOfMonth,
-                nextExpirationDate: expirationDate.toDate(),
+                expirationType           : ExpirationAttrs.YEARLY,
+                every                    : 1,
+                monthlyDay               : expirationDate.dayOfMonth,
+                nextExpirationDate       : expirationDate.toDate(),
+                emailNotificationsEnabled: true,
         ))
         def nonImportedSkills = [skill1, skill2, skill4, skill5]
         nonImportedSkills.each { skill ->
@@ -1071,7 +1073,12 @@ class SkillExpirationEmailIT extends InviteOnlyBaseSpec {
         when:
         expireUserAchievementsTaskExecutor.removeExpiredUserAchievements()
 
-        assert WaitFor.wait { greenMail.getReceivedMessages().size() == 4 }
+        then:
+        SkillException exception = thrown()
+        exception.message == 'Cannot delete skill events on skills imported from the catalog'
+
+        when:
+        emailNotifier.dispatchNotifications()
         List<EmailUtils.EmailRes> emails = EmailUtils.getEmails(greenMail)
 
         then:
@@ -1079,34 +1086,25 @@ class SkillExpirationEmailIT extends InviteOnlyBaseSpec {
         emails.every { it.recipients == [userAttrs.email] }
         emails.every { it.subj == "Your Skill Achievements Have Expired" }
 
-        // Verify all non-imported skills notifications were sent
-        nonImportedSkills.each { skill ->
-            emails.find { it.html.contains(skill.name) }
-        }
-
-        // verify imported skill notifications were not sent
-        !emails.find { it.html.contains(skill3_imported.name) }
-        // Email delivery can complete before the dispatch transaction commits its deletions.
-        assert WaitFor.wait { notificationsRepo.count() == 0 }
+        nonImportedSkills.every { skill -> emails.any { it.html.contains(skill.name) } }
+        !emails.any { it.html.contains(skill3_imported.name) }
+        notificationsRepo.count() == 0
     }
 
     def "do send skill expired emails for invite only project for permitted user"() {
-        def proj = SkillsFactory.createProject()
-        def subj = SkillsFactory.createSubject()
-        def skills = SkillsFactory.createSkills(3, 1, 1, 100)
-
-        skillsService.createProject(proj)
-        skillsService.createSubject(subj)
-        skillsService.createSkills(skills)
+        Map proj = SkillsFactory.createProject()
+        Map skill = SkillsFactory.createSkill(1, 1, 1, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(proj, SkillsFactory.createSubject(), [skill])
         skillsService.changeSetting(proj.projectId, "invite_only", [projectId: proj.projectId, setting: "invite_only", value: "true"])
 
-        String userId = getRandomUsers(1, true, ['skills@skills.org', DEFAULT_ROOT_USER_ID]).first()
-        def newService = createService(userId)
-        Date achievementDate = new Date() - 10 // 10 days ago
+        String userId = getRandomUsers(1).first()
+        SkillsService learner = createService(userId)
+        String learnerEmail = userAttrsRepo.findByUserIdIgnoreCase(skillsService.getUsername(userId)).email
+        Date today = new Date()
 
         // Configure skill expiration
-        LocalDateTime expirationDate = (new Date()-1).toLocalDateTime() // yesterday
-        skillsService.saveSkillExpirationAttributes(proj.projectId, skills[0].skillId.toString(), [
+        LocalDateTime expirationDate = (today - 1).toLocalDateTime()
+        skillsService.saveSkillExpirationAttributes(proj.projectId, skill.skillId, [
                 expirationType: ExpirationAttrs.MONTHLY,
                 every: 1,
                 monthlyDay: expirationDate.dayOfMonth,
@@ -1114,30 +1112,23 @@ class SkillExpirationEmailIT extends InviteOnlyBaseSpec {
                 emailNotificationsEnabled: true
         ])
 
-        skillsService.inviteUsersToProject(proj.projectId, [validityDuration: "PT5M", recipients: ["someemail@email.foo"]])
-        WaitFor.wait {
-            greenMail.getReceivedMessages().length > 0
-        }
-
-        def email = EmailUtils.getEmail(greenMail, 0)
-        def invite = extractInviteFromEmail(email.html)
-        greenMail.reset()
-
-        newService.joinProject(proj.projectId, invite)
-
-        // Create user achievement
-        skillsService.addSkill([projectId: proj.projectId, skillId: skills[0].skillId.toString()], userId, achievementDate)
+        skillsService.inviteUsersToProject(proj.projectId, [validityDuration: 'PT5M', recipients: [learnerEmail]])
+        emailNotifier.dispatchNotifications()
+        assert greenMail.getReceivedMessages().size() == 1
+        String invite = extractInviteFromEmail(EmailUtils.getEmail(greenMail).html)
+        assert learner.joinProject(proj.projectId, invite).success
+        greenMail.purgeEmailFromAllMailboxes()
+        assert skillsService.addSkill(skill, userId, today - 10).body.skillApplied
 
         when:
         expireUserAchievementsTaskExecutor.removeExpiredUserAchievements()
-
-        assert WaitFor.wait { greenMail.getReceivedMessages().size() == 1 }
+        emailNotifier.dispatchNotifications()
         List<EmailUtils.EmailRes> emails = EmailUtils.getEmails(greenMail)
 
         then:
-        emails.size() == 1
+        emails*.recipients == [[learnerEmail]]
         emails[0].subj == "Your Skill Achievements Have Expired"
-        emails[0].html.contains(skills[0].name)
+        emails[0].html.contains(skill.name)
     }
 
     def "#expirationType expiration emails require access to the invite-only project even for admins of another project (concurrent rename: #renameProject)"() {
@@ -1156,37 +1147,41 @@ class SkillExpirationEmailIT extends InviteOnlyBaseSpec {
         skillsService.saveSkillExpirationAttributes(project.projectId, skill.skillId,
                 expirationSettings + [expirationType: expirationType, emailNotificationsEnabled: true])
 
-        List<String> userIds = getRandomUsers(2, true, ['skills@skills.org', DEFAULT_ROOT_USER_ID])
+        List<String> userIds = getRandomUsers(2)
         String revokedUserId = userIds[0]
         String permittedUserId = userIds[1]
-
-        userIds.eachWithIndex { String userId, int index ->
-            skillsService.inviteUsersToProject(project.projectId, [validityDuration: 'PT5M', recipients: ["learner${index}@email.foo".toString()]])
+        List<SkillsService> learners = userIds.collect { String userId -> createService(userId) }
+        List<String> usernames = userIds.collect { String userId -> skillsService.getUsername(userId).toLowerCase(Locale.ROOT) }
+        List<String> learnerEmails = usernames.collect { String username ->
+            userAttrsRepo.findByUserIdIgnoreCase(username).email
         }
-        emailNotifier.dispatchNotifications()
-        assert greenMail.getReceivedMessages().size() == userIds.size()
 
-        userIds.eachWithIndex { String userId, int index ->
-            SkillsService learner = createService(userId)
-            String invite = extractInviteFromEmail(EmailUtils.getEmail(greenMail, index).html)
+        skillsService.inviteUsersToProject(project.projectId, [validityDuration: 'PT5M', recipients: learnerEmails])
+        emailNotifier.dispatchNotifications()
+        List<EmailUtils.EmailRes> invitations = EmailUtils.getEmails(greenMail)
+        assert invitations*.recipients.flatten().sort() == learnerEmails.toSorted()
+
+        learners.eachWithIndex { SkillsService learner, int index ->
+            EmailUtils.EmailRes invitation = invitations.find { it.recipients == [learnerEmails[index]] }
+            String invite = extractInviteFromEmail(invitation.html)
             assert learner.joinProject(project.projectId, invite).success
-            assert skillsService.addSkill(skill, userId, today - achievementAge).body.skillApplied
+            assert skillsService.addSkill(skill, userIds[index], today - achievementAge).body.skillApplied
         }
 
         assert skillsService.addProjectAdmin(otherProject.projectId, revokedUserId).success
         skillsService.revokeInviteOnlyProjectAccess(project.projectId, revokedUserId)
         assert skillsService.canAccessProject(project.projectId, revokedUserId) == false
-        assert userAchievedRepo.findAllByUserIdAndSkillId(revokedUserId, skill.skillId)
-        String permittedEmail = userAttrsRepo.findByUserIdIgnoreCase(permittedUserId).email
+        assert userAchievedRepo.findAllByUserIdAndSkillId(usernames[0], skill.skillId)
+        String permittedEmail = learnerEmails[1]
         Map currentProject = renameProject ? project + [projectId: 'RenamedProject', name: 'Renamed Project'] : project
 
         // Deliver the admin assignment email before clearing the setup messages.
         emailNotifier.dispatchNotifications()
-        greenMail.reset()
+        greenMail.purgeEmailFromAllMailboxes()
 
         when:
         if (renameProject) {
-            expireWhileRenamingProject(project.projectId, currentProject, userIds)
+            expireWhileRenamingProject(project.projectId, currentProject, usernames)
         } else {
             expireUserAchievementsTaskExecutor.removeExpiredUserAchievements()
         }
