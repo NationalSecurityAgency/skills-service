@@ -402,6 +402,13 @@ interface SkillRelDefRepo extends CrudRepository<SkillRelDef, Integer> {
              from SkillRelDef rel where rel.type='Dependence' and rel.parent.id in ?1''')
     List<AccessEdge> findPrerequisiteEdgesForAccess(Collection<Integer> parentIds)
 
+    @Query('''select distinct dependency.child.id as id, dependency.child.projectId as projectId,
+                    dependency.child.skillId as skillId, dependency.child.type as type
+             from SkillRelDef membership, SkillRelDef dependency
+             where membership.child.id=?1 and membership.type='BadgeRequirement' and membership.parent.type='Badge'
+               and dependency.parent=membership.parent and dependency.type='Dependence' ''')
+    List<AccessNode> findContainingBadgePrerequisites(Integer skillRefId)
+
     @Query('''select rel.child.id as fromId, rel.parent.id as id, rel.parent.projectId as projectId,
                     rel.parent.skillId as skillId, rel.parent.type as type
              from SkillRelDef rel where rel.type='BadgeRequirement' and rel.parent.type='Badge'

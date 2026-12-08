@@ -24,10 +24,15 @@ import skills.controller.result.model.SkillsGraphRes
 import skills.services.admin.SkillsDepsService
 import skills.skillLoading.model.SkillDependencyInfo
 import skills.skillLoading.model.SkillDependencyInfo.SkillRelationship
-import skills.skillLoading.model.SkillDependencyInfo.SkillRelationshipItem
 import skills.skillLoading.model.SkillSummary
 import skills.storage.model.SkillDef
+import skills.storage.repos.ProjDefRepo
 import skills.storage.repos.SkillDefRepo
+import skills.storage.repos.SkillRelDefRepo
+import skills.storage.repos.SkillRelDefRepo.AccessEdge
+import skills.storage.repos.SkillRelDefRepo.AccessNode
+import skills.storage.repos.UserAchievedLevelRepo
+import skills.utils.InputSanitizer
 
 @Component
 class SkillLearningPathLoader {
@@ -43,6 +48,15 @@ class SkillLearningPathLoader {
 
     @Autowired
     SharedSkillAccessService sharedSkillAccessService
+
+    @Autowired
+    SkillRelDefRepo skillRelDefRepo
+
+    @Autowired
+    UserAchievedLevelRepo achievedLevelRepo
+
+    @Autowired
+    ProjDefRepo projDefRepo
 
     @Transactional(readOnly = true)
     SkillSummary loadSharedSkillSummary(String projectId, String userId, String crossProjectId, String skillId, String subjectId) {
@@ -65,69 +79,77 @@ class SkillLearningPathLoader {
                 sharedSkill ? crossProjectId : projectId, skillId)
         Set<Integer> successorIds = graph.edges.collect { SkillsGraphRes.Edge edge -> edge.fromId }.toSet()
         result.nextItems = graph.nodes.findAll { SkillDefGraphRes node -> successorIds.contains(node.id) }
-        result.nextAvailableItem = resolveNextAvailableItem(projectId, userId, version,
-                sharedSkill ? crossProjectId : projectId, skillId, result.nextItems)
+        Set<Integer> currentIds = graph.edges.collect { SkillsGraphRes.Edge edge -> edge.toId }.toSet()
+        if (graph.nodes.any { SkillDefGraphRes node -> currentIds.contains(node.id) && node.achieved }) {
+            result.nextAvailableItem = resolveNextAvailableItem(projectId, userId, version,
+                    sharedSkill ? crossProjectId : projectId, skillId, result.nextItems)
+        }
         return result
     }
+
+    private static record Candidate(Integer skillRefId, boolean includeNativeRequirements) {}
+
+    private static record Requirements(List<AccessEdge> nativeRequirements, List<AccessNode> badgeRequirements) {}
 
     private SkillDefGraphRes resolveNextAvailableItem(String projectId, String userId, Integer version,
                                                       String currentProjectId, String currentSkillId,
                                                       List<SkillDefGraphRes> successors) {
-        Map<List<String>, List<SkillRelationship>> dependencyCache = [:]
+        Map<Integer, Requirements> requirementsBySkill = [:]
+        Map<Integer, Boolean> achievementBySkill = [:]
+        Map<String, Boolean> accessibleProjects = [(projectId): true]
+        Set<Candidate> visited = []
         for (SkillDefGraphRes successor : successors.findAll { SkillDefGraphRes node -> !node.achieved }) {
-            List<SkillRelationship> rawDependencies = loadDependencies(successor, userId, dependencyCache)
-            Map<List<String>, Set<List<String>>> visibleRequirements = [:].withDefault { [] as Set }
-            skillsDepsService.filterAccessibleDependencies(projectId, successor.skillId, rawDependencies).each { SkillRelationship relationship ->
-                visibleRequirements[itemKey(relationship.skill.projectId, relationship.skill.skillId)]
-                        .add(itemKey(relationship.dependsOn.projectId, relationship.dependsOn.skillId))
-            }
-
-            // Search unfinished prerequisites in order, without revisiting the current item or looping.
-            Set<List<String>> visited = [itemKey(currentProjectId, currentSkillId)] as Set
-            Deque<SkillDefGraphRes> pending = new ArrayDeque<>()
-            pending.add(successor)
+            SkillDef root = skillDefRepo.findByProjectIdAndSkillIdIgnoreCaseAndType(successor.projectId, successor.skillId, successor.type)
+            if (!root) continue
+            Deque<Candidate> pending = new ArrayDeque<>()
+            pending.add(new Candidate(root.id, true))
             while (!pending.isEmpty()) {
-                SkillDefGraphRes node = pending.removeFirst()
-                List<String> key = itemKey(node.projectId, node.skillId)
-                if (node.achieved || !visited.add(key)) continue
-
-                SkillDef definition = skillDefRepo.findByProjectIdAndSkillIdIgnoreCaseAndType(node.projectId, node.skillId, node.type)
-                if (!definition || definition.enabled == 'false' ||
+                Candidate candidate = pending.removeFirst()
+                if (!visited.add(candidate)) continue
+                SkillDef definition = skillDefRepo.findById(candidate.skillRefId).orElse(null)
+                if (!definition || (definition.projectId == currentProjectId && definition.skillId.equalsIgnoreCase(currentSkillId)) ||
+                        definition.enabled == 'false' ||
                         (version != null && version != -1 && definition.version > version)) continue
 
-                List<SkillRelationship> requirements = loadDependencies(node, userId, dependencyCache).findAll { SkillRelationship relationship ->
-                    itemKey(relationship.skill.projectId, relationship.skill.skillId) == key
+                Requirements requirements = requirementsBySkill.computeIfAbsent(definition.id) { Integer skillRefId ->
+                    new Requirements(skillRelDefRepo.findPrerequisiteEdgesForAccess([skillRefId]).sort { AccessEdge edge -> edge.skillId },
+                            skillRelDefRepo.findContainingBadgePrerequisites(skillRefId).sort { AccessNode edge -> edge.skillId })
                 }
-                List<SkillRelationship> visible = requirements.findAll { SkillRelationship relationship ->
-                    visibleRequirements[key].contains(itemKey(relationship.dependsOn.projectId, relationship.dependsOn.skillId))
+                Set<Integer> requiredIds = (requirements.nativeRequirements + requirements.badgeRequirements)*.id.toSet()
+                Map<Integer, AccessNode> visible = [:]
+                List<AccessNode> visibleInContext = candidate.includeNativeRequirements ?
+                        requirements.nativeRequirements + requirements.badgeRequirements : requirements.badgeRequirements
+                visibleInContext.each { AccessNode requirement ->
+                    if (accessibleProjects.computeIfAbsent(requirement.projectId) { String id -> skillsDepsService.canAccessProject(id) }) {
+                        visible.putIfAbsent(requirement.id, requirement)
+                    }
                 }
-                List<SkillRelationship> unfinished = visible.findAll { SkillRelationship relationship -> !relationship.achieved }
+                List<Integer> unknownAchievements = visible.keySet().findAll { Integer id -> !achievementBySkill.containsKey(id) }.toList()
+                unknownAchievements.collate(500).each { List<Integer> ids ->
+                    Set<Integer> achieved = achievedLevelRepo.findAchievedSkillRefIds(userId, ids)
+                    ids.each { Integer id -> achievementBySkill[id] = achieved.contains(id) }
+                }
+                List<AccessNode> unfinished = visible.values().findAll { AccessNode requirement -> !achievementBySkill[requirement.id] }.toList()
                 // Hidden requirements block a recommendation regardless of their achievement status.
-                if (visible.size() == requirements.size() && !unfinished) return node
+                if (visible.size() == requiredIds.size() && !unfinished) {
+                    return definition.id == root.id ? successor : toGraphItem(definition)
+                }
 
-                unfinished.reverseEach { SkillRelationship relationship ->
-                    pending.addFirst(toGraphItem(relationship.dependsOn))
+                unfinished.reverseEach { AccessNode requirement ->
+                    // A cross-project hop can inherit badge requirements, never the target's native graph.
+                    pending.addFirst(new Candidate(requirement.id, requirement.projectId == definition.projectId))
                 }
             }
         }
         return null
     }
 
-    private List<SkillRelationship> loadDependencies(SkillDefGraphRes node, String userId,
-                                                     Map<List<String>, List<SkillRelationship>> cache) {
-        return cache.computeIfAbsent(itemKey(node.projectId, node.skillId)) {
-            skillsLoader.loadSkillDependencyInfo(node.projectId, userId, node.skillId).dependencies
-        }
-    }
-
-    private static List<String> itemKey(String projectId, String skillId) {
-        return [projectId, skillId.toLowerCase()]
-    }
-
-    private static SkillDefGraphRes toGraphItem(SkillRelationshipItem item) {
-        return new SkillDefGraphRes(projectId: item.projectId, projectName: item.projectName,
-                skillId: item.skillId, name: item.skillName, subjectId: item.subjectId, groupId: item.groupId,
-                type: SkillDef.ContainerType.valueOf(item.type), achieved: false)
+    private SkillDefGraphRes toGraphItem(SkillDef definition) {
+        return new SkillDefGraphRes(projectId: definition.projectId,
+                projectName: InputSanitizer.unsanitizeName(projDefRepo.getProjectName(definition.projectId).projectName),
+                skillId: definition.skillId, name: InputSanitizer.unsanitizeName(definition.name),
+                subjectId: skillRelDefRepo.findSubjectSkillIdByChildId(definition.id), groupId: definition.groupId,
+                type: definition.type, achieved: false)
     }
 
     private List<SkillRelationship> loadVisibleDependencies(String projectId, String userId, String skillId) {

@@ -103,7 +103,7 @@ class PostgresQlNativeRepo {
                 and sd1.id = srd.child_ref_id
                 and srd.type = 'Dependence'
                 and sd.project_id=:projectId and sd.skill_id=:skillId 
-              UNION ALL
+              UNION
               select skill_deps_path.childProjectId as parentProjectId, skill_deps_path.childSkillId as parentSkillId, skill_deps_path.childId as parentId, skill_deps_path.childName as parentName, skill_deps_path.childType as parentType,
                      sd1.project_id as childProjectId,
                      sd1.skill_id as childSkillId,

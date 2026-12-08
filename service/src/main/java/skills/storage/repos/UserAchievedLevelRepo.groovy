@@ -51,6 +51,9 @@ interface UserAchievedLevelRepo extends CrudRepository<UserAchievement, Integer>
     @Query('''select ua.achievedOn from UserAchievement ua where ua.userId= ?1 and ua.projectId=?2 and ua.skillId=?3''')
     Date getAchievedDateByUserIdAndProjectIdAndSkillId(String userId, String projectId, String skillId)
 
+    @Query('''select distinct ua.skillRefId from UserAchievement ua where ua.userId=?1 and ua.skillRefId in ?2''')
+    Set<Integer> findAchievedSkillRefIds(String userId, Collection<Integer> skillRefIds)
+
     @Nullable
     @Query('''select ua from UserAchievement ua where ua.userId = ?1 and ua.projectId = ?2 and ua.skillId in ?3''')
     List<UserAchievement> getAchievedDateByUserIdAndProjectIdAndSkillBatch(String userId, String projectId, List<String> skillId)

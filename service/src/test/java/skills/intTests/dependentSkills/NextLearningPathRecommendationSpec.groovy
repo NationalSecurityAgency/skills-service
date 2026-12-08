@@ -74,15 +74,19 @@ class NextLearningPathRecommendationSpec extends DefaultIntSpec {
     }
 
     def "skip achieved successors and never recommend the current incomplete skill"() {
-        Map fixture = createFixture(3)
+        Map fixture = createFixture(4)
         skillsService.addLearningPathPrerequisite(fixture.project.projectId, fixture.skills[1].skillId, fixture.skills[0].skillId)
         skillsService.addLearningPathPrerequisite(fixture.project.projectId, fixture.skills[2].skillId, fixture.skills[0].skillId)
+        skillsService.addLearningPathPrerequisite(fixture.project.projectId, fixture.skills[1].skillId, fixture.skills[3].skillId)
 
         expect:
-        !path(fixture).nextAvailableItem
+        Map incomplete = path(fixture)
+        incomplete.nextItems*.skillId == [fixture.skills[1].skillId, fixture.skills[2].skillId]
+        !incomplete.nextAvailableItem
 
         when:
         complete(fixture, fixture.skills[0])
+        complete(fixture, fixture.skills[3])
         complete(fixture, fixture.skills[1])
 
         then:
