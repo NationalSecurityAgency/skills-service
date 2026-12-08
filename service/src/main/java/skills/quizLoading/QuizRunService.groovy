@@ -1113,9 +1113,8 @@ class QuizRunService {
 
         UserInfo requester = userInfoService.currentUser
         gradedResult.associatedSkillResults = reportAnyAssociatedSkills(userQuizAttempt, quizDef).findAll { SkillEventResult result ->
-            // Quiz requests aren't scoped to a single project. Only direct sessions can use stored project roles.
             !inviteOnlyProjectService.isInviteOnlyProject(result.projectId) ||
-                    (requester?.username && !requester.proxied && inviteOnlyProjectService.canUserAccess(result.projectId, requester.username))
+                    quizAssociatedSkillsService.canViewInviteOnlyProject(result.projectId, requester)
         }
         gradedResult.started = userQuizAttempt.started
         gradedResult.completed = userQuizAttempt.completed

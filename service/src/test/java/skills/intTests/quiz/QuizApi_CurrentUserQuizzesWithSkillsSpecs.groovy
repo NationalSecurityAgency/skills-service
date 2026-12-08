@@ -469,7 +469,7 @@ class QuizApi_CurrentUserQuizzesWithSkillsSpecs extends InviteOnlyBaseSpec {
     }
 
     @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
-    def "quiz completion respects invite-only project access for a #sessionType session"() {
+    def "quiz completion and history respect invite-only project access for a #sessionType session"() {
         List<SkillsService> users = getRandomUserServices(2)
         SkillsService admin = users[0]
         SkillsService learner = users[1]
@@ -485,18 +485,28 @@ class QuizApi_CurrentUserQuizzesWithSkillsSpecs extends InviteOnlyBaseSpec {
 
         when:
         Map completion
+        Map history
+        Map attemptDetails
         if (proxied) {
             admin.setProxyCredentials(publicSkill.projectId, admin.getClientSecret(publicSkill.projectId))
             String token = admin.wsHelper.getTokenForUser(learner.userName)
             completion = admin.wsHelper.proxyApiPost(token, "/quizzes/${quiz.quizId}/attempt/${attemptId}/complete", null).body
+            history = admin.wsHelper.proxyApiGet(token, '/quizAttempts', 'api',
+                    [quizNameQuery: '', limit: 10, page: 1, orderBy: 'started', ascending: true])
+            attemptDetails = admin.wsHelper.proxyApiGet(token, "/quizAttempts/${attemptId}")
         } else {
             completion = learner.completeQuizAttempt(quiz.quizId, attemptId).body
+            history = learner.getCurrentUserQuizAttempts()
+            attemptDetails = learner.getCurrentUserSingleQuizAttempt(attemptId)
         }
 
         then:
         completion.passed
         completion.associatedSkillResults*.projectId.sort() == expectedProjects
         completion.associatedSkillResults.find { it.projectId == publicSkill.projectId }.skillApplied
+        history.data*.attemptId == [attemptId]
+        history.data[0].associatedSkills*.projectId.sort() == expectedProjects
+        attemptDetails.associatedSkills*.projectId.sort() == expectedProjects
 
         where:
         sessionType | proxied | expectedProjects

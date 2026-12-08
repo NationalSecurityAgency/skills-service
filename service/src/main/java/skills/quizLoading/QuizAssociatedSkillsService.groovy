@@ -18,6 +18,7 @@ package skills.quizLoading
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
+import skills.auth.UserInfo
 import skills.auth.UserInfoService
 import skills.controller.result.model.QuizAttemptRowResult
 import skills.services.admin.InviteOnlyProjectService
@@ -40,15 +41,20 @@ class QuizAssociatedSkillsService {
     @Autowired
     InviteOnlyProjectService inviteOnlyProjectService
 
+    boolean canViewInviteOnlyProject(String projectId, UserInfo requester) {
+        // Quiz requests aren't scoped to a single project. Only direct sessions can use stored project roles.
+        return requester?.username && !requester.proxied && inviteOnlyProjectService.canUserAccess(projectId, requester.username)
+    }
+
     List<QuizAttemptRowResult.AssociatedSkill> getAssociatedSkills(List<String> quizIds) {
-        String userId = userInfoService.currentUserId
+        UserInfo requester = userInfoService.currentUser
         List<QuizToSkillDefRepo.AssociatedSkill> associatedSkills = quizToSkillDefRepo.findAssociatedSkillsWhereQuizIdIn(quizIds)
 
         List<QuizAttemptRowResult.AssociatedSkill> res = null
         if (associatedSkills) {
             List<String> userCommunityProjects = associatedSkills.findAll { it.userCommunityProj }?.collect { it.projectId }?.unique()
             if (userCommunityProjects) {
-                Boolean isUserCommunityMember = userCommunityService.isUserCommunityMember(userId)
+                Boolean isUserCommunityMember = userCommunityService.isUserCommunityMember(requester?.username)
                 if (!isUserCommunityMember) {
                     List<String> projectsUserCannotAccess = userCommunityProjects.findAll { userCommunityService.isUserCommunityOnlyProject(it) }
                     associatedSkills = associatedSkills.findAll { !projectsUserCannotAccess.contains(it.projectId) }
@@ -57,7 +63,7 @@ class QuizAssociatedSkillsService {
 
             List<String> inviteOnlyProjectIds = associatedSkills.findAll { it.inviteOnlyProj }.collect { it.projectId }.unique()
             if (inviteOnlyProjectIds) {
-                List<String> projectsUserCannotAccess = inviteOnlyProjectIds.findAll { !inviteOnlyProjectService.canUserAccess(it, userId) }
+                List<String> projectsUserCannotAccess = inviteOnlyProjectIds.findAll { !canViewInviteOnlyProject(it, requester) }
                 associatedSkills = associatedSkills.findAll { !projectsUserCannotAccess.contains(it.projectId) }
             }
 
