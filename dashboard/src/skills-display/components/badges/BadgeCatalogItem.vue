@@ -121,7 +121,7 @@ const titleTag = computed(() => route.params.badgeId ? 'h2': 'h3')
           </div>
         </template>
       </Card>
-      <div class="flex-1">
+      <div class="min-w-0 flex-1">
         <div class="flex content-end">
           <div class="flex-1 text-2xl font-medium" data-cy="badgeTitle">
             <div v-if="badge.projectName" class="text-muted-color text-base" data-cy="badgeProjectName">
@@ -137,6 +137,7 @@ const titleTag = computed(() => route.params.badgeId ? 'h2': 'h3')
         </div>
 
         <vertical-progress-bar :total-progress="percent" :bar-size="6" class="mt-1" />
+        <slot name="achievement-row" />
 
         <div v-if="showBadgeBonusDetails" style="font-size: 1.2em;">
           <Message v-if="badge.numberOfUsersAchieved > 0"
@@ -178,7 +179,7 @@ const titleTag = computed(() => route.params.badgeId ? 'h2': 'h3')
           </Message>
         </div>
 
-        <p v-if="badge && badge.description">
+        <p v-if="badge && badge.description" data-cy="badgeDescription">
           <markdown-text :text="badge.description" :instance-id="badge.badgeId" />
         </p>
 

@@ -14,150 +14,271 @@
  * limitations under the License.
  */
 
-describe('Next learning path items on skill details', () => {
+describe('Up Next learning path navigation', () => {
+  const completeSkill = (skillNum, projectNum = 1) => cy.reportSkill(projectNum, skillNum, Cypress.expose('proxyUser'), 'now')
+  const enableBadge = (badgeNum, skillNum, description) => {
+    cy.createBadge(1, badgeNum, description ? { description } : {})
+    cy.assignSkillToBadge(1, badgeNum, skillNum)
+    cy.enableBadge(1, badgeNum, description ? { description } : {})
+  }
+  const longDescription = Array.from({ length: 20 }, (_, i) =>
+    `### Practice section ${i + 1}\n\n${'Review the concepts and work through the examples before moving to the next activity. '.repeat(4)}`
+  ).join('\n\n')
+  const expectContrast = ($element, minimum = 4.5) => {
+    const element = $element[0]
+    const win = element.ownerDocument.defaultView
+    const context = element.ownerDocument.createElement('canvas').getContext('2d')
+    const rgba = (color) => {
+      context.clearRect(0, 0, 1, 1)
+      context.fillStyle = color
+      context.fillRect(0, 0, 1, 1)
+      return Array.from(context.getImageData(0, 0, 1, 1).data)
+    }
+    let backgroundElement = element
+    while (backgroundElement && rgba(win.getComputedStyle(backgroundElement).backgroundColor)[3] === 0) {
+      backgroundElement = backgroundElement.parentElement
+    }
+    const luminance = (color) => rgba(color).slice(0, 3).map((value) => {
+      const channel = value / 255
+      return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+    }).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0)
+    const foreground = luminance(win.getComputedStyle(element).color)
+    const background = luminance(win.getComputedStyle(backgroundElement).backgroundColor)
+    expect((Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05), 'Up Next contrast').to.be.at.least(minimum)
+  }
+
   beforeEach(() => {
     Cypress.expose('disabledUILoginProp', true)
     cy.createProject(1)
     cy.createSubject(1, 1)
-    cy.createSkill(1, 1, 1)
-    cy.createSkill(1, 1, 2)
-    cy.createSkill(1, 1, 3)
-    cy.createSkill(1, 1, 4)
+    ;[1, 2, 3, 4].forEach((skill) => cy.createSkill(1, 1, skill, { numPerformToCompletion: 1, selfReportingType: 'HonorSystem' }))
   })
 
-  it('shows immediate branches and updates navigation as the user follows a path', () => {
+  it('appears after claiming the current skill without reloading the page', () => {
+    cy.addLearningPathItem(1, 1, 2)
+    cy.cdVisit('/subjects/subj1/skills/skill1')
+    cy.get('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 1')
+    cy.get('[data-cy="nextLearningPathHint"]').should('not.exist')
+    cy.get('[data-cy="claimPointsBtn"]').should('be.enabled').click()
+    cy.get('[data-cy="achievementDate"]').should('be.visible')
+    cy.get('[data-cy="nextLearningPathHint"]').should('be.visible').and('contain.text', 'Up Next')
+    cy.get('[data-cy="nextLearningPathHintItem_skill2"]').should('have.attr', 'href', '/test-skills-display/proj1/subjects/subj1/skills/skill2').click()
+    cy.get('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 2')
+    cy.get('[data-cy="nextLearningPathHint"]').should('not.exist')
+  })
+
+  it('shows only the first unfinished successor and never lists achieved successors', () => {
     cy.addLearningPathItem(1, 1, 2)
     cy.addLearningPathItem(1, 1, 3)
-    cy.addLearningPathItem(1, 2, 4)
+    completeSkill(1)
+    completeSkill(2)
     cy.cdVisit('/subjects/subj1/skills/skill1')
-    cy.get('[data-cy="nextLearningPathItems"] li a').should('have.length', 2)
-    cy.get('[data-cy="nextLearningPathItem_skill3"]').should('contain.text', 'Very Great Skill 3')
-    cy.get('[data-cy="nextLearningPathItem_skill4"]').should('not.exist')
-    cy.get('[data-cy="nextLearningPathItem_skill2"]').click()
-    cy.get('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 2')
-    cy.get('[data-cy="prerequisitesCard"]').should('be.visible').and('contain.text', 'Very Great Skill 1')
-    cy.get('[data-cy="nextLearningPathItems"] li a').should('have.length', 1)
-    cy.get('[data-cy="nextLearningPathItem_skill4"]').click()
-    cy.get('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 4')
-    cy.get('[data-cy="nextLearningPathItems"]').should('not.exist')
+    cy.get('[data-cy="nextLearningPathHint"] a').should('have.length', 1)
+    cy.get('[data-cy="nextLearningPathHintItem_skill2"]').should('not.exist')
+    cy.get('[data-cy="nextLearningPathHintItem_skill3"]').should('be.visible')
+    cy.get('[data-cy="nextLearningPathChoices"]').should('not.exist')
+    completeSkill(3)
+    cy.reload()
+    cy.get('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 1')
+    cy.get('[data-cy="nextLearningPathHint"]').should('not.exist')
   })
 
-  it('follows local successors without cross-project routing in the embedded skills-client display', () => {
+  it('walks a locked successor back to the next available prerequisite without changing the label', () => {
     cy.addLearningPathItem(1, 1, 2)
-    cy.addLearningPathItem(1, 2, 3)
-    cy.visit('/test-skills-client/proj1?skillsClientDisplayPath=%2Fsubjects%2Fsubj1%2Fskills%2Fskill1')
-    cy.wrapIframe().find('[data-cy="nextLearningPathItem_skill2"]')
-      .should('have.attr', 'href', `${Cypress.config('baseUrl')}/test-skills-client/proj1?skillsClientDisplayPath=%2Fsubjects%2Fsubj1%2Fskills%2Fskill2`).click()
-    cy.wrapIframe().find('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 2')
-    cy.wrapIframe().find('[data-cy="crossProjAlert"]').should('not.exist')
-    cy.wrapIframe().find('[data-cy="prerequisitesCard"]').should('contain.text', 'Very Great Skill 1')
-    cy.wrapIframe().find('[data-cy="nextLearningPathItem_skill3"]')
-      .should('have.attr', 'href', `${Cypress.config('baseUrl')}/test-skills-client/proj1?skillsClientDisplayPath=%2Fsubjects%2Fsubj1%2Fskills%2Fskill3`).click()
-    cy.wrapIframe().find('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 3')
-    cy.wrapIframe().find('[data-cy="crossProjAlert"]').should('not.exist')
-    cy.wrapIframe().find('[data-cy="nextLearningPathItems"]').should('not.exist')
+    cy.addLearningPathItem(1, 3, 2)
+    cy.addLearningPathItem(1, 4, 3)
+    completeSkill(1)
+    cy.cdVisit('/subjects/subj1/skills/skill1')
+    cy.get('[data-cy="nextLearningPathHint"]').should('contain.text', 'Up Next').and('not.contain.text', 'Required before')
+    cy.get('[data-cy="nextLearningPathHintItem_skill2"]').should('not.exist')
+    cy.get('[data-cy="nextLearningPathHintItem_skill4"]').should('be.visible').click()
+    cy.get('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 4')
+    cy.get('[data-cy="claimPointsBtn"]').should('be.enabled').click()
+    cy.get('[data-cy="nextLearningPathHintItem_skill3"]').should('be.visible').click()
+    cy.get('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 3')
+    cy.get('[data-cy="claimPointsBtn"]').should('be.enabled').click()
+    cy.get('[data-cy="nextLearningPathHintItem_skill2"]').should('be.visible').click()
+    cy.get('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 2')
   })
 
-  it('returns from a shared prerequisite to a local successor in the embedded skills-client display', () => {
-    cy.createProject(2)
-    cy.createSubject(2, 1)
-    cy.createSkill(2, 1, 1)
-    cy.addCrossProjectLearningPathItem(2, 1, 1, 2)
-    cy.visit('/test-skills-client/proj1?skillsClientDisplayPath=%2Flearning-path')
-    cy.wrapIframe().find('[data-cy="fromNodeLink_skill1"]')
-      .should('have.attr', 'href', `${Cypress.config('baseUrl')}/test-skills-client/proj1?skillsClientDisplayPath=%2Fsubjects%2Fsubj1%2Fskills%2Fskill1%2FcrossProject%2Fproj2%2Fskill1`).click()
-    cy.wrapIframe().find('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 1')
-    cy.wrapIframe().find('[data-cy="nextLearningPathItem_skill2"]')
+  it('preserves group routes when the recommended destination is a prerequisite in a group', () => {
+    cy.createSkillsGroup(1, 1, 10)
+    cy.addSkillToGroup(1, 1, 10, 5, { numPerformToCompletion: 1, selfReportingType: 'HonorSystem' })
+    cy.addLearningPathItem(1, 1, 2)
+    cy.addLearningPathItem(1, 5, 2)
+    completeSkill(1)
+    cy.cdVisit('/subjects/subj1/skills/skill1')
+    cy.get('[data-cy="nextLearningPathHintItem_skill5"]')
+      .should('have.attr', 'href', '/test-skills-display/proj1/subjects/subj1/groups/group10/skills/skill5').click()
+    cy.get('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 5')
+  })
+
+  it('hides the hint on achieved terminal skills and skills outside a learning path', () => {
+    cy.addLearningPathItem(1, 1, 2)
+    completeSkill(1)
+    completeSkill(2)
+    completeSkill(4)
+    cy.cdVisit('/subjects/subj1/skills/skill2')
+    cy.get('[data-cy="achievementDate"]').should('be.visible')
+    cy.get('[data-cy="nextLearningPathHint"]').should('not.exist')
+    cy.cdVisit('/subjects/subj1/skills/skill4')
+    cy.get('[data-cy="achievementDate"]').should('be.visible')
+    cy.get('[data-cy="nextLearningPathHint"]').should('not.exist')
+  })
+
+  it('supports keyboard activation of the single next-step link', () => {
+    cy.addLearningPathItem(1, 1, 2)
+    completeSkill(1)
+    cy.cdVisit('/subjects/subj1/skills/skill1')
+    cy.get('[data-cy="nextLearningPathHintItem_skill2"]').focus().should('have.focus')
+    cy.realPress('Enter')
+    cy.get('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 2')
+  })
+
+  it('supports local successor navigation in the embedded Skills Client', () => {
+    cy.addLearningPathItem(1, 1, 2)
+    completeSkill(1)
+    cy.visit('/test-skills-client/proj1?skillsClientDisplayPath=%2Fsubjects%2Fsubj1%2Fskills%2Fskill1')
+    cy.wrapIframe().find('[data-cy="nextLearningPathHintItem_skill2"]')
       .should('have.attr', 'href', `${Cypress.config('baseUrl')}/test-skills-client/proj1?skillsClientDisplayPath=%2Fsubjects%2Fsubj1%2Fskills%2Fskill2`).click()
     cy.wrapIframe().find('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 2')
     cy.wrapIframe().find('[data-cy="crossProjAlert"]').should('not.exist')
   })
 
   ;['/test-skills-display/proj1', '/progress-and-rankings/projects/proj1'].forEach((projectPath) => {
-    it(`links the heading to the current project's learning path in ${projectPath}`, () => {
-      cy.addLearningPathItem(1, 1, 2)
-      cy.visit(`${projectPath}/subjects/subj1/skills/skill1`)
-      cy.get('[data-cy="nextLearningPathLink"]')
-        .should('be.visible').and('have.text', 'Learning Path')
-        .and('have.attr', 'href', `${projectPath}/learning-path`).click()
-      cy.location('pathname').should('equal', `${projectPath}/learning-path`)
-      cy.get('[data-cy="learningPathTable"] [data-cy="fromNodeLink_skill1"]').should('be.visible')
-      cy.get('[data-cy="learningPathTable"] [data-cy="toNodeLink_skill2"]').should('be.visible')
-    })
-
-    it(`links the shared prerequisite heading to the viewing project's learning path in ${projectPath}`, () => {
+    it(`returns from an achieved shared prerequisite to a local successor in ${projectPath}`, () => {
       cy.createProject(2)
       cy.createSubject(2, 1)
-      cy.createSkill(2, 1, 1)
+      cy.createSkill(2, 1, 1, { numPerformToCompletion: 1 })
       cy.addCrossProjectLearningPathItem(2, 1, 1, 2)
+      completeSkill(1, 2)
       cy.visit(`${projectPath}/learning-path`)
-      cy.get('[data-cy="learningPathTable"] [data-cy="fromNodeLink_skill1"]').click()
-      cy.get('[data-cy="crossProjAlert"]').should('be.visible')
-      cy.get('[data-cy="nextLearningPathLink"]')
-        .should('have.attr', 'href', `${projectPath}/learning-path`).click()
-      cy.location('pathname').should('equal', `${projectPath}/learning-path`)
-      cy.get('[data-cy="learningPathTable"] [data-cy="toNodeLink_skill2"]').should('be.visible')
+      cy.get('[data-cy="fromNodeLink_skill1"]').click()
+      cy.get('[data-cy="nextLearningPathHintItem_skill2"]').should('have.attr', 'href', `${projectPath}/subjects/subj1/skills/skill2`).click()
+      cy.get('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 2')
       cy.get('[data-cy="crossProjAlert"]').should('not.exist')
+    })
+
+    it(`gates project badge navigation on badge achievement in ${projectPath}`, () => {
+      enableBadge(1, 1)
+      enableBadge(2, 2)
+      cy.addLearningPathItem(1, 1, 2, true, true)
+      cy.visit(`${projectPath}/badges/badge1`)
+      cy.get('[data-cy="badge_badge1"] [data-cy="badgeTitle"]').should('contain.text', 'Badge 1')
+      cy.get('[data-cy="nextLearningPathHint"]').should('not.exist')
+      completeSkill(1)
+      cy.reload()
+      cy.get('[data-cy="badge_badge1"] [data-cy="badgePercentCompleted"]').should('contain.text', '100%')
+      cy.get('[data-cy="achievementAndNextStep"] [data-cy="achievementDate"]').should('be.visible')
+      cy.get('[data-cy="nextLearningPathHintItem_badge2"]').should('have.attr', 'href', `${projectPath}/badges/badge2`).click()
+      cy.get('[data-cy="badge_badge2"] [data-cy="badgeTitle"]').should('contain.text', 'Badge 2')
+      cy.get('[data-cy="nextLearningPathHint"]').should('not.exist')
     })
   })
 
-  it('hides navigation for skills outside the learning path', () => {
-    cy.addLearningPathItem(1, 1, 2)
-    cy.cdVisit('/subjects/subj1/skills/skill3')
-    cy.get('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 3')
-    cy.get('[data-cy="nextLearningPathItems"]').should('not.exist')
+  it('refreshes a project badge recommendation after its last skill is claimed on the badge page', () => {
+    enableBadge(1, 1)
+    cy.addLearningPathItem(1, 1, 4, true, false)
+    cy.cdVisit('/badges/badge1')
+    cy.get('[data-cy="nextLearningPathHint"]').should('not.exist')
+    cy.get('[data-cy="toggleSkillDetails"]').click()
+    cy.get('[data-cy="skillProgress_index-0"] [data-cy="claimPointsBtn"]').should('be.enabled').click()
+    cy.get('[data-cy="badge_badge1"] [data-cy="badgePercentCompleted"]').should('contain.text', '100%')
+    cy.get('[data-cy="nextLearningPathHintItem_skill4"]').should('be.visible').click()
+    cy.get('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 4')
   })
 
-  it('links to a successor badge', () => {
-    cy.createBadge(1, 1)
-    cy.assignSkillToBadge(1, 1, 2)
-    cy.createBadge(1, 1, { enabled: true })
+  it('resolves a locked successor from an achieved project badge to its unfinished prerequisite', () => {
+    enableBadge(1, 1)
+    cy.addLearningPathItem(1, 1, 2, true, false)
+    cy.addLearningPathItem(1, 3, 2)
+    completeSkill(1)
+    cy.cdVisit('/badges/badge1')
+    cy.get('[data-cy="nextLearningPathHintItem_skill2"]').should('not.exist')
+    cy.get('[data-cy="nextLearningPathHintItem_skill3"]').should('be.visible').click()
+    cy.get('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 3')
+  })
+
+  it('navigates to an unfinished badge from an achieved skill', () => {
+    enableBadge(1, 2)
     cy.addLearningPathItem(1, 1, 1, false, true)
+    completeSkill(1)
     cy.cdVisit('/subjects/subj1/skills/skill1')
-    cy.get('[data-cy="nextLearningPathItem_badge1"]').should('contain.text', 'Badge 1').click()
+    cy.get('[data-cy="nextLearningPathHintItem_badge1"]').should('be.visible').click()
     cy.get('[data-cy="badge_badge1"] [data-cy="badgeTitle"]').should('contain.text', 'Badge 1')
   })
 
-  ;['/test-skills-display/proj1', '/progress-and-rankings/projects/proj1'].forEach((projectPath) => {
-    it(`updates badge successors and links back to the learning path in ${projectPath}`, () => {
-      cy.createBadge(1, 1)
-      cy.assignSkillToBadge(1, 1, 2)
-      cy.createBadge(1, 1, { enabled: true })
-      cy.createBadge(1, 2)
-      cy.assignSkillToBadge(1, 2, 3)
-      cy.createBadge(1, 2, { enabled: true })
-      cy.addLearningPathItem(1, 1, 1, false, true)
-      cy.addLearningPathItem(1, 1, 2, true, true)
-      cy.addLearningPathItem(1, 2, 4, true, false)
-      cy.visit(`${projectPath}/subjects/subj1/skills/skill1`)
-      cy.get('[data-cy="nextLearningPathItem_badge1"]').click()
-      cy.get('[data-cy="badge_badge1"] [data-cy="badgeTitle"]').should('contain.text', 'Badge 1')
-      cy.get('[data-cy="prerequisitesCard"]').should('contain.text', 'Very Great Skill 1')
-      cy.get('[data-cy="nextLearningPathItems"] li a').should('have.length', 1)
-      cy.get('[data-cy="nextLearningPathItem_badge2"]').click()
-      cy.get('[data-cy="badge_badge2"] [data-cy="badgeTitle"]').should('contain.text', 'Badge 2')
-      cy.get('[data-cy="prerequisitesCard"]').should('contain.text', 'Badge 1')
-      cy.get('[data-cy="nextLearningPathItems"] li a').should('have.length', 1)
-      cy.get('[data-cy="nextLearningPathItem_badge2"]').should('not.exist')
-      cy.get('[data-cy="nextLearningPathLink"]').should('have.attr', 'href', `${projectPath}/learning-path`).click()
-      cy.get('[data-cy="learningPathTable"] [data-cy="toNodeLink_badge2"]').should('be.visible').click()
-      cy.get('[data-cy="nextLearningPathItem_skill4"]').click()
-      cy.get('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 4')
-      cy.get('[data-cy="nextLearningPathItems"]').should('not.exist')
+  it('does not show Up Next on global badge pages', () => {
+    cy.createGlobalBadge(1)
+    cy.assignSkillToGlobalBadge(1, 1, 1)
+    cy.enableGlobalBadge(1)
+    cy.addLearningPathItem(1, 1, 2)
+    completeSkill(1)
+    cy.cdVisit('/badges/global/globalBadge1')
+    cy.get('[data-cy="badge_globalBadge1"] [data-cy="badgeTitle"]').should('contain.text', 'Global Badge 1')
+    cy.get('[data-cy="nextLearningPathHint"]').should('not.exist')
+  })
+
+  ;['skill', 'badge'].forEach((type) => {
+    ;[{ label: 'desktop', width: 1280, height: 800 }, { label: 'mobile', width: 390, height: 844 }].forEach(({ label, width, height }) => {
+      it(`places the achieved ${type}'s hint above long content and wraps correctly on ${label}`, () => {
+        cy.createSkill(1, 1, 2, { name: 'Very Great Skill 2 - Practice the concepts with a detailed learning activity title', numPerformToCompletion: 1 })
+        if (type === 'skill') {
+          cy.createSkill(1, 1, 1, { description: longDescription, numPerformToCompletion: 1 })
+          cy.addLearningPathItem(1, 1, 2)
+        } else {
+          enableBadge(1, 1, longDescription)
+          cy.addLearningPathItem(1, 1, 2, true, false)
+        }
+        completeSkill(1)
+        cy.viewport(width, height)
+        cy.cdVisit(type === 'skill' ? '/subjects/subj1/skills/skill1' : '/badges/badge1')
+        cy.get('[data-cy="nextLearningPathHint"]').should('be.visible').and(($hint) => {
+          const hint = $hint[0]
+          const doc = hint.ownerDocument
+          const row = hint.closest('[data-cy="achievementAndNextStep"]')
+          const date = row.querySelector('[data-cy="achievementDate"]').getBoundingClientRect()
+          const action = hint.parentElement.getBoundingClientRect()
+          const rowBounds = row.getBoundingClientRect()
+          const description = doc.querySelector(type === 'skill' ? '[data-cy="skillDescription-skill1"]' : '[data-cy="badgeDescription"]')
+          expect(hint.getBoundingClientRect().bottom, 'hint precedes the description').to.be.at.most(description.getBoundingClientRect().top)
+          expect(doc.documentElement.scrollWidth, 'no horizontal overflow').to.be.at.most(doc.defaultView.innerWidth)
+          if (label === 'mobile') {
+            expect(action.top, 'next step wraps below achievement date').to.be.at.least(date.bottom)
+            expect(action.width, 'wrapped action fills the row').to.be.closeTo(rowBounds.width, 1)
+          } else {
+            expect(action.left, 'next step is on the right of the date').to.be.at.least(date.right)
+            expect(Math.abs((date.top + date.height / 2) - (action.top + action.height / 2)), 'same-row vertical alignment').to.be.lessThan(1)
+          }
+        })
+        cy.get('[data-cy="nextLearningPathItems"]').should('not.exist')
+      })
     })
   })
 
-  it('can open indirect prerequisites inherited through shared project badges', () => {
+  ;['light', 'dark'].forEach((mode) => {
+    it(`keeps the hint and route icon readable in ${mode} mode`, () => {
+      cy.addLearningPathItem(1, 1, 2)
+      completeSkill(1)
+      cy.configureDarkMode(mode === 'dark')
+      cy.cdVisit('/subjects/subj1/skills/skill1')
+      if (mode === 'dark') cy.get('html').should('have.class', 'st-dark-theme')
+      cy.get('[data-cy="nextLearningPathHintItem_skill2"]').should('be.visible').and(($link) => expectContrast($link))
+      cy.get('[data-cy="nextLearningPathHint"] .fa-route').should('be.visible').and(($icon) => expectContrast($icon, 3))
+    })
+  })
+
+  it('keeps indirectly shared prerequisite navigation read-only until the source project is opened', () => {
     cy.createProject(2)
     cy.createSubject(2, 1)
-    cy.createSkill(2, 1, 1)
+    cy.createSkill(2, 1, 1, { numPerformToCompletion: 1 })
     cy.createBadge(2, 1)
     cy.assignSkillToBadge(2, 1, 1)
     cy.enableBadge(2, 1)
     cy.createProject(3)
     cy.createSubject(3, 1)
-    cy.createSkill(3, 1, 3)
-    cy.createSkill(3, 1, 4, { selfReportingType: 'HonorSystem' })
+    cy.createSkill(3, 1, 3, { numPerformToCompletion: 1 })
+    cy.createSkill(3, 1, 4, { selfReportingType: 'HonorSystem', numPerformToCompletion: 1 })
     cy.createBadge(3, 1)
     cy.assignSkillToBadge(3, 1, 3)
     cy.enableBadge(3, 1)
@@ -165,49 +286,13 @@ describe('Next learning path items on skill details', () => {
     cy.request('PUT', '/admin/projects/proj3/skills/skill3/shared/projects/proj2')
     cy.request('POST', '/admin/projects/proj2/badge1/prerequisite/proj3/skill3')
     cy.addCrossProjectLearningPathItem(2, 1, 1, 2)
-
     cy.cdVisit('/subjects/subj1/skills/skill2')
-    cy.get('[data-cy="skillLink-proj3-skill3"]').should('be.visible').click()
-    cy.get('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 3')
-    cy.get('[data-cy="crossProjAlert"]').should('be.visible')
-    cy.get('[data-cy="prerequisitesCard"]').should('not.exist')
-
-    cy.go('back')
-    cy.get('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 2')
     cy.get('[data-cy="skillLink-proj3-skill4"]').should('be.visible').click()
-    cy.location('pathname').should('include', '/crossProject/proj3/skill4')
-    cy.get('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 4')
-    cy.get('[data-cy="crossProjAlert"]').should('be.visible').and('contain.text', 'read-only here')
+    cy.get('[data-cy="crossProjAlert"]').should('contain.text', 'read-only here')
     cy.get('[data-cy="claimPointsBtn"]').should('not.exist')
     cy.get('[data-cy="readOnlySkillSourceLink"]').click()
     cy.location('pathname').should('eq', '/progress-and-rankings/projects/proj3/subjects/subj1/skills/skill4')
-    cy.get('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 4')
     cy.get('[data-cy="claimPointsBtn"]').should('be.enabled').click()
     cy.get('[data-cy="selfReportAlert"]').should('contain.text', 'Congrats! You just earned')
-  })
-
-  it('hides successor navigation on a terminal badge', () => {
-    cy.createBadge(1, 1)
-    cy.assignSkillToBadge(1, 1, 2)
-    cy.createBadge(1, 1, { enabled: true })
-    cy.addLearningPathItem(1, 1, 1, false, true)
-    cy.cdVisit('/subjects/subj1/skills/skill1')
-    cy.get('[data-cy="nextLearningPathItem_badge1"]').click()
-    cy.get('[data-cy="badge_badge1"] [data-cy="badgeTitle"]').should('contain.text', 'Badge 1')
-    cy.get('[data-cy="prerequisitesCard"]').should('contain.text', 'Very Great Skill 1')
-    cy.get('[data-cy="nextLearningPathItems"]').should('not.exist')
-  })
-
-  it('links from a shared prerequisite back to the current project', () => {
-    cy.createProject(2)
-    cy.createSubject(2, 1)
-    cy.createSkill(2, 1, 1)
-    cy.addCrossProjectLearningPathItem(2, 1, 1, 2)
-    cy.cdVisit('/learning-path')
-    cy.get('[data-cy="fromNodeLink_skill1"]').click()
-    cy.get('[data-cy="crossProjAlert"]').should('be.visible')
-    cy.get('[data-cy="nextLearningPathItem_skill2"]').click()
-    cy.get('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 2')
-    cy.get('[data-cy="crossProjAlert"]').should('not.exist')
   })
 })

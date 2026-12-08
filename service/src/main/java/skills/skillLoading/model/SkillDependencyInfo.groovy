@@ -21,6 +21,7 @@ class SkillDependencyInfo {
 
     List<SkillRelationship> dependencies
     List<SkillDefGraphRes> nextItems = []
+    SkillDefGraphRes nextAvailableItem
 
     static class SkillRelationshipItem {
         String projectId

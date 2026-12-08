@@ -24,38 +24,48 @@ import { useSkillsDisplayInfo } from '@/skills-display/UseSkillsDisplayInfo.js'
 import GlobalBadgeProjectLevels from '@/skills-display/components/badges/GlobalBadgeProjectLevels.vue'
 const Prerequisites = defineAsyncComponent(() => import('@/skills-display/components/skill/prerequisites/Prerequisites.vue'))
 import IconManagerService from '@/components/utils/iconPicker/IconManagerService.js'
-import NextLearningPathItems from '@/skills-display/components/skill/NextLearningPathItems.vue'
+import AchievementAndNextStep from '@/skills-display/components/progress/AchievementAndNextStep.vue'
 import { useSkillsDisplayService } from '@/skills-display/services/UseSkillsDisplayService.js'
 
 const route = useRoute()
 const summaryAndSkillsState = useSkillsDisplaySubjectState()
 const skillsDisplayInfo = useSkillsDisplayInfo()
 const skillsDisplayService = useSkillsDisplayService()
-const learningPath = ref({ dependencies: [], nextItems: [] })
+const learningPath = ref({ dependencies: [], nextItems: [], nextAvailableItem: null })
 let learningPathRequest = 0
 
-watch(() => [route.params.projectId, route.params.badgeId, skillsDisplayInfo.isGlobalBadgePage.value], async () => {
+const loadLearningPath = async () => {
   const request = ++learningPathRequest
-  learningPath.value = { dependencies: [], nextItems: [] }
+  learningPath.value = { dependencies: [], nextItems: [], nextAvailableItem: null }
   if (skillsDisplayInfo.isGlobalBadgePage.value) return
   const result = await skillsDisplayService.getSkillLearningPath(route.params.badgeId)
   if (request === learningPathRequest && Array.isArray(result?.dependencies) && Array.isArray(result?.nextItems)) {
     learningPath.value = result
   }
-}, { immediate: true })
+}
+
+watch(() => [route.params.projectId, route.params.badgeId, skillsDisplayInfo.isGlobalBadgePage.value], loadLearningPath, { immediate: true })
 
 const badge = computed(() => summaryAndSkillsState.subjectSummary)
 const isLoading = computed(() => summaryAndSkillsState.loadingBadgeSummary)
+watch(() => badge.value?.badgeAchieved, (achieved, previouslyAchieved) => {
+  if (achieved && previouslyAchieved === false) loadLearningPath()
+})
+
+watch(() => badge.value?.numSkillsAchieved, (achieved, previous) => {
+  if (!skillsDisplayInfo.isGlobalBadgePage.value && achieved > previous && !badge.value.badgeAchieved &&
+      achieved === badge.value.numTotalSkills) loadBadgeInfo(true)
+})
 
 onMounted(() => {
   loadBadgeInfo()
 })
-watch( () => route.params.badgeId, () => {
+watch(() => [route.params.projectId, route.params.badgeId, skillsDisplayInfo.isGlobalBadgePage.value], () => {
   loadBadgeInfo()
 });
-const loadBadgeInfo = () => {
+const loadBadgeInfo = (background = false) => {
   const isGlobalBadge = skillsDisplayInfo.isGlobalBadgePage.value
-  summaryAndSkillsState.loadBadgeSummary(route.params.badgeId, isGlobalBadge)
+  summaryAndSkillsState.loadBadgeSummary(route.params.badgeId, isGlobalBadge, true, { background })
     .then((badgeSummary) => {
       if (isGlobalBadge && badgeSummary?.iconClass) {
         IconManagerService.refreshCustomIconCss(null, route.params.badgeId)
@@ -79,7 +89,11 @@ const badgeTitle = computed(() => skillsDisplayInfo.isGlobalBadgePage.value ? 'G
 
       <Card class="mt-4">
         <template #content>
-          <badge-catalog-item :badge="badge"></badge-catalog-item>
+          <badge-catalog-item :badge="badge">
+            <template v-if="!skillsDisplayInfo.isGlobalBadgePage.value && badge.badgeAchieved" #achievement-row>
+              <AchievementAndNextStep :date="badge.dateAchieved" :next-available-item="learningPath.nextAvailableItem" />
+            </template>
+          </badge-catalog-item>
           <Message v-if="locked" icon="fas fa-lock" severity="warn" :closable="false">
             Badge has <Tag>{{ badge.dependencyInfo.numDirectDependents }}</Tag> direct prerequisite(s).
             <span>Please see its prerequisites below.</span>
@@ -98,7 +112,6 @@ const badgeTitle = computed(() => skillsDisplayInfo.isGlobalBadgePage.value ? 'G
         class="mt-4"
         :badge-is-locked="locked"/>
 
-      <NextLearningPathItems :next-items="learningPath.nextItems" />
       <prerequisites :dependencies="skillsDisplayInfo.isGlobalBadgePage.value ? undefined : learningPath.dependencies" />
       <global-badge-project-levels :badge="badge"/>
 

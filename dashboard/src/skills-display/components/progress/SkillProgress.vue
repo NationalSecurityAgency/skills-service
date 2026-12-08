@@ -237,6 +237,7 @@ const sourceSkillUrl = computed(() => {
       <!--                      :bar-size="skill.groupId ? 12 : 22"-->
       <!--                      :class="{ 'skills-navigable-item' : allowDrillDown }" />-->
     </div>
+    <slot name="achievement-row" />
     <skill-badges-and-tags :skill="skill" />
     <div v-if="showDescription || (skill.type === 'SkillsGroup' && attributes.groupDescriptionsOn)"
          :data-cy="`skillDescription-${skill.skillId}`">
@@ -263,7 +264,7 @@ const sourceSkillUrl = computed(() => {
         </p>
 
         <achievement-date
-          v-if="skill && skill.achievedOn"
+          v-if="skill && skill.achievedOn && !$slots['achievement-row']"
           :date="skill.achievedOn" class="mt-2" />
 
         <partial-points-alert v-if="!enableDrillDown" :skill="skill" :is-locked="isSkillLocked" />

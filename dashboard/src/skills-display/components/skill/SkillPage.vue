@@ -27,7 +27,7 @@ const Prerequisites = defineAsyncComponent(() => import('@/skills-display/compon
 import SkillAchievementMsg from "@/skills-display/components/progress/celebration/SkillAchievementMsg.vue";
 import MarkdownText from "@/common-components/utilities/markdown/MarkdownText.vue";
 import SkillNavigation from "@/skills-display/components/utilities/SkillNavigation.vue";
-import NextLearningPathItems from '@/skills-display/components/skill/NextLearningPathItems.vue'
+import AchievementAndNextStep from '@/skills-display/components/progress/AchievementAndNextStep.vue'
 
 const attributes = useSkillsDisplayAttributesState()
 const skillsDisplayService = useSkillsDisplayService()
@@ -40,16 +40,21 @@ const loadingSkill = ref(true)
 const displayGroupDescription = ref(false);
 const groupDescription = ref(null);
 const loadingDescription = ref(true);
-const learningPath = ref({ dependencies: [], nextItems: [] })
+const learningPath = ref({ dependencies: [], nextItems: [], nextAvailableItem: null })
 let learningPathRequest = 0
 
-watch(() => [route.params.projectId, route.params.skillId, route.params.dependentSkillId, route.params.crossProjectId], async () => {
+const loadLearningPath = async () => {
   const request = ++learningPathRequest
-  learningPath.value = { dependencies: [], nextItems: [] }
+  learningPath.value = { dependencies: [], nextItems: [], nextAvailableItem: null }
   const skillId = route.params.dependentSkillId || route.params.skillId
   const result = await skillsDisplayService.getSkillLearningPath(skillId, route.params.crossProjectId)
   if (request === learningPathRequest) learningPath.value = result
-}, { immediate: true })
+}
+
+watch(() => [route.params.projectId, route.params.skillId, route.params.dependentSkillId, route.params.crossProjectId], loadLearningPath, { immediate: true })
+watch(() => skill.value?.meta?.complete, (complete, previouslyComplete) => {
+  if (complete && previouslyComplete === false) loadLearningPath()
+})
 
 onBeforeRouteLeave((to) => {
   scrollIntoViewState.jumpToLastViewed = to.name === skillsDisplayInfo.getContextSpecificRouteName('SubjectDetailsPage')
@@ -62,14 +67,15 @@ onMounted( () => {
   loadSkillSummary()
 })
 
-watch( () => route.params.skillId, () => {
+watch(() => [route.params.projectId, route.params.skillId, route.params.dependentSkillId, route.params.crossProjectId], () => {
   loadSkillSummary()
 });
 const groupDescriptionExist = computed(() => skill.value.groupSkillId && skill.value.groupHasDescription === true)
 const loadSkillSummary = () => {
   const skillId = skillsDisplayInfo.isDependency() ? route.params.dependentSkillId : route.params.skillId
   skillState.loadSkillSummary(skillId, route.params.crossProjectId, route.params.subjectId)
-    .then(() => {
+    .then((summary) => {
+      if (!summary) return
       loadingSkill.value = false
       if (skillId && skill.value.projectId && !skillsDisplayInfo.isCrossProject() && !skillsDisplayInfo.isGlobalBadgeSkillDetails()) {
         skillsDisplayService.updateSkillHistory(skill.value.projectId, skillId)
@@ -158,7 +164,11 @@ const groupLink = computed(() => {
           </div>
           <skill-achievement-msg :skill="skill" />
           <div class="card-body text-center text-sm-left">
-            <skill-progress :skill="skill" />
+            <skill-progress :skill="skill">
+              <template v-if="skill.meta?.complete" #achievement-row>
+                <AchievementAndNextStep :date="skill.achievedOn" :next-available-item="learningPath.nextAvailableItem" />
+              </template>
+            </skill-progress>
           </div>
 
 
@@ -174,7 +184,6 @@ const groupLink = computed(() => {
 
       </Card>
 
-      <NextLearningPathItems :next-items="learningPath.nextItems" />
       <prerequisites :dependencies="learningPath.dependencies" />
     </div>
     <skills-spinner v-if="isLoading" :is-loading="isLoading" class="mt-8" />
