@@ -21,6 +21,8 @@ import org.springframework.stereotype.Service
 import skills.controller.request.model.MultiSkillUpdateRequest
 import skills.controller.request.model.SkillRequest
 import skills.tasks.TaskSchedulerService
+import skills.utils.Props
+import skills.utils.RetryUtil
 
 @Service
 @Slf4j
@@ -33,8 +35,11 @@ class SaveSkillService {
     TaskSchedulerService taskSchedulerService
 
     void saveSkillAndSchedulePropagationToImportedSkills(String originalSkillId, SkillRequest skillRequest, boolean performCustomValidation=true, String groupId=null) {
-        SkillsAdminService.SaveSkillTmpRes saveSkillTmpRes =
-                skillsAdminService.saveSkill(originalSkillId, skillRequest, performCustomValidation, groupId)
+        SkillsAdminService.SaveSkillTmpRes saveSkillTmpRes = RetryUtil.retryPostgresDeadlockOnce("skill save [${originalSkillId}] in project [${skillRequest.projectId}]") {
+            // The transactional save can change request fields before failing.
+            SkillRequest attemptRequest = Props.copy(skillRequest, new SkillRequest()) as SkillRequest
+            skillsAdminService.saveSkill(originalSkillId, attemptRequest, performCustomValidation, groupId)
+        }
         if (saveSkillTmpRes.isImportedByOtherProjects) {
             // IMPORTANT: must schedule once transaction that saves skill committed; logic in the async propagation relies on the completion of the original skill modification
             taskSchedulerService.scheduleCatalogSkillUpdate(saveSkillTmpRes.projectId, saveSkillTmpRes.skillId, saveSkillTmpRes.skillRefId)
@@ -48,7 +53,10 @@ class SaveSkillService {
         boolean isImportedByOtherProjects
     }
     void batchUpdateSkills(String projectId, MultiSkillUpdateRequest updateRequest) {
-        List<SkillInBatchUpdateRes> updateRes = skillsAdminService.batchUpdateSkills(projectId, updateRequest)
+        List<SkillInBatchUpdateRes> updateRes = RetryUtil.retryPostgresDeadlockOnce("batch skill update in project [${projectId}]") {
+            MultiSkillUpdateRequest attemptRequest = Props.copy(updateRequest, new MultiSkillUpdateRequest()) as MultiSkillUpdateRequest
+            skillsAdminService.batchUpdateSkills(projectId, attemptRequest)
+        }
         // IMPORTANT: must schedule once transaction that saves skill committed; logic in the async propagation relies on the completion of the original skill modification
         updateRes.each {
             if (it.isImportedByOtherProjects) {

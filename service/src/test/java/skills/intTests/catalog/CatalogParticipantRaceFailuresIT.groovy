@@ -1059,6 +1059,173 @@ class CatalogParticipantRaceFailuresIT extends CatalogIntSpec {
         visitor.getSkillsSummaryForCurrentUser(fixture.projectId).points == 100
     }
 
+    def "#editType Approval-to-Honor conversion and a pending learner's first visit both commit"() {
+        Map fixture = fixture()
+        String projectId = fixture.projectId
+        Map approvalSkill = fixture.local + [selfReportingType: 'Approval', numPerformToCompletion: 1]
+        Map otherApprovalSkill = fixture.otherLocal + [selfReportingType: 'Approval', numPerformToCompletion: 1]
+        skillsService.createSkill(approvalSkill)
+        if (editType == 'batch') {
+            skillsService.createSkill(otherApprovalSkill)
+        }
+        List<SkillsService> learners = users.take(2).collect { String userId -> createService(userId) }
+        assert learners[0].addSkill(approvalSkill).body.explanation == 'Skill was submitted for approval'
+        assert learners[1].addSkill(editType == 'batch' ? otherApprovalSkill : approvalSkill).body.explanation == 'Skill was submitted for approval'
+
+        Gate firstLearnerQualified = gate()
+        AtomicBoolean pauseFirstQualification = new AtomicBoolean(true)
+        AtomicReference<String> firstUser = new AtomicReference<>()
+        AtomicInteger conversionPid = new AtomicInteger()
+        intercept('CatalogParticipantBackfillService.qualify', [projectId]) { BoundaryInvocation invocation ->
+            BackfillStatus status = invocation.callRealMethod()
+            if (pauseFirstQualification.compareAndSet(true, false)) {
+                firstUser.set(invocation.getArgument(1) as String)
+                conversionPid.set(jdbcTemplate.queryForObject('select pg_backend_pid()', Integer))
+                firstLearnerQualified.pause()
+            }
+            status
+        }
+
+        when: 'the conversion holds the catalog finalization lock and still needs to report credit for the visitor'
+        Future<Map> conversion = submit { requestOutcome {
+            if (editType == 'batch') {
+                return skillsService.batchUpdateSkills(projectId, [selfReportingType: 'HonorSystem',
+                        skills: [approvalSkill.skillId, otherApprovalSkill.skillId]])
+            }
+            skillsService.createSkill(approvalSkill + [selfReportingType: 'HonorSystem'])
+        } }
+        firstLearnerQualified.awaitArrival()
+        SkillsService visitor = learners.find { SkillsService learner -> learner.userName != firstUser.get() }
+        Future<Map> visit = submit { requestOutcome { visitor.initializeProjectProgress(projectId) } }
+        new PollingConditions(timeout: 15).eventually { assert hasLockWaitBlockedBy(conversionPid.get()) }
+        firstLearnerQualified.open()
+        Map conversionOutcome = conversion.get(25, TimeUnit.SECONDS)
+        Map visitOutcome = visit.get(25, TimeUnit.SECONDS)
+
+        then:
+        conversionOutcome.success
+        visitOutcome.success
+        visitOutcome.response.ready
+        visitOutcome.response.backfillStatus == 'COMPLETED'
+        learners.every { SkillsService learner ->
+            learner.getSkillsSummaryForCurrentUser(projectId).points == 100 &&
+                    skillsService.getPerformedSkills(learner.userName, projectId).totalCount == 1
+        }
+        skillsService.getApprovals(projectId, 20, 1, 'requestedOn', false, '', '').data.isEmpty()
+
+        where:
+        editType << ['single-skill', 'batch']
+    }
+
+    def "#editType Honor System save retries the whole conversion after a deadlock on the second award"() {
+        Map fixture = fixture()
+        String projectId = fixture.projectId
+        Map approvalSkill = fixture.local + [selfReportingType: 'Approval', numPerformToCompletion: 1]
+        skillsService.createSkill(approvalSkill)
+        List<SkillsService> learners = users.take(2).collect { String userId -> createService(userId) }
+        learners.each { SkillsService learner ->
+            assert learner.addSkill(approvalSkill).body.explanation == 'Skill was submitted for approval'
+        }
+        // A PostgreSQL sequence is not rolled back, so only the second insert fails.
+        jdbcTemplate.execute('create sequence race_conversion_award_attempts')
+        trigger('race_conversion_deadlock', 'user_performed_skill', """
+            if NEW.project_id = '${projectId}' and NEW.skill_id = '${approvalSkill.skillId}' then
+                if nextval('race_conversion_award_attempts') = 2 then
+                    raise exception 'injected conversion deadlock' using errcode = '40P01';
+                end if;
+            end if;
+            return NEW;
+        """)
+
+        when:
+        if (editType == 'batch') {
+            skillsService.batchUpdateSkills(projectId, [selfReportingType: 'HonorSystem', skills: [approvalSkill.skillId]])
+        } else {
+            skillsService.createSkill(approvalSkill + [selfReportingType: 'HonorSystem'])
+        }
+
+        then:
+        skillsService.getSkill(approvalSkill).selfReportingType == 'HonorSystem'
+        skillsService.getApprovals(projectId, 20, 1, 'requestedOn', false, '', '').data.isEmpty()
+        learners.every { SkillsService learner ->
+            learner.getSkillsSummaryForCurrentUser(projectId).points == 100 &&
+                    skillsService.getPerformedSkills(learner.userName, projectId).totalCount == 1
+        }
+        jdbcTemplate.queryForObject('select last_value from race_conversion_award_attempts', Long) == 4L
+
+        cleanup:
+        removeTrigger('race_conversion_deadlock', 'user_performed_skill')
+        triggers.remove('race_conversion_deadlock')
+        jdbcTemplate.execute('drop sequence if exists race_conversion_award_attempts')
+
+        where:
+        editType << ['single-skill', 'batch']
+    }
+
+    def "#editType skill edit without a self-reporting type retries after a deadlock"() {
+        Map project = createProject(1)
+        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(project, createSubject(1, 1), [skill])
+        jdbcTemplate.execute('create sequence race_skill_edit_attempts')
+        trigger('race_skill_edit_deadlock', 'user_actions_history', """
+            if NEW.project_id = '${project.projectId}' and NEW.item_id = '${skill.skillId}' then
+                if nextval('race_skill_edit_attempts') = 1 then
+                    raise exception 'injected skill edit deadlock' using errcode = '40P01';
+                end if;
+            end if;
+            return NEW;
+        """)
+
+        when:
+        if (editType == 'batch') {
+            skillsService.batchUpdateSkills(project.projectId, [pointIncrement: 200, skills: [skill.skillId]])
+        } else {
+            skillsService.createSkill(skill + [pointIncrement: 200])
+        }
+
+        then:
+        skillsService.getSkill(skill).pointIncrement == 200
+        jdbcTemplate.queryForObject('select last_value from race_skill_edit_attempts', Long) == 2L
+
+        cleanup:
+        removeTrigger('race_skill_edit_deadlock', 'user_actions_history')
+        triggers.remove('race_skill_edit_deadlock')
+        jdbcTemplate.execute('drop sequence if exists race_skill_edit_attempts')
+
+        where:
+        editType << ['single-skill', 'batch']
+    }
+
+    def "first project visit retries qualification after a deadlock creating participation"() {
+        Map fixture = fixture()
+        String projectId = fixture.projectId
+        SkillsService learner = createService(users[0])
+        jdbcTemplate.execute('create sequence race_visit_participation_attempts')
+        trigger('race_visit_deadlock', 'project_participation', """
+            if NEW.project_id = '${projectId}' and NEW.user_id = '${learner.userName}' then
+                if nextval('race_visit_participation_attempts') = 1 then
+                    raise exception 'injected qualification deadlock' using errcode = '40P01';
+                end if;
+            end if;
+            return NEW;
+        """)
+
+        when:
+        Map initialized = learner.initializeProjectProgress(projectId)
+
+        then:
+        initialized.ready
+        initialized.backfillStatus == 'COMPLETED'
+        learner.initializeProjectProgress(projectId) == initialized
+        participationRepo.readStatus(projectId, learner.userName) == BackfillStatus.COMPLETED
+        jdbcTemplate.queryForObject('select last_value from race_visit_participation_attempts', Long) == 2L
+
+        cleanup:
+        removeTrigger('race_visit_deadlock', 'project_participation')
+        triggers.remove('race_visit_deadlock')
+        jdbcTemplate.execute('drop sequence if exists race_visit_participation_attempts')
+    }
+
     def "bulk reporting and #competitor must both commit without retaining inverted user locks"() {
         Map fixture = fixture(true, 1)
         List<String> reportedUsers = users.take(2)
