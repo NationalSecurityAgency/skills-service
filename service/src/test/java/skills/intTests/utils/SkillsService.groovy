@@ -2295,9 +2295,10 @@ class SkillsService {
         return wsHelper.adminGet(url)
     }
 
-    def getQuizInfo(String quizId, String userId = null) {
+    def getQuizInfo(String quizId, String userId = null, Map skillContext = [:]) {
         String url = "/quizzes/${quizId}"
-        return wsHelper.apiGet(url, userId ? [userId: userId] : null)
+        Map params = userId ? skillContext + [userId: userId] : skillContext
+        return wsHelper.apiGet(url, params ?: null)
     }
 
     def getCurrentUserQuizAttempts(String quizNameQuery = '', int limit=10,

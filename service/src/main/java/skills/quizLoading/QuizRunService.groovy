@@ -32,6 +32,7 @@ import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionTemplate
 import skills.PublicProps
+import skills.auth.UserInfo
 import skills.auth.UserInfoService
 import skills.controller.PublicPropsBasedValidator
 import skills.controller.exceptions.ErrorCode
@@ -46,6 +47,7 @@ import skills.quizLoading.model.*
 import skills.services.CustomValidationResult
 import skills.services.CustomValidator
 import skills.services.LockingService
+import skills.services.admin.InviteOnlyProjectService
 import skills.services.admin.UserCommunityService
 import skills.services.attributes.*
 import skills.services.events.SkillEventResult
@@ -149,6 +151,9 @@ class QuizRunService {
     UserCommunityService userCommunityService
 
     @Autowired
+    InviteOnlyProjectService inviteOnlyProjectService
+
+    @Autowired
     SkillEventsSupportRepo skillEventsSupportRepo
 
     @Autowired
@@ -170,8 +175,32 @@ class QuizRunService {
     static final ObjectMapper mapper = new ObjectMapper()
     static final String AI_GRADER_USERID = 'ai-grader'
 
-    private boolean skillExpiringSoon(String skillId, String projectId) {
-        return skillAttributeService.getExpirationAttrs(projectId, skillId).hasValidDailyExpiration()
+    private boolean allowsRetakesForSkill(Integer quizRefId, String userId, String skillId, String projectId) {
+        if (!skillId || !projectId) {
+            return false
+        }
+
+        SkillDef skill = skillDefRepo.findByProjectIdAndSkillIdAndType(projectId, skillId, SkillDef.ContainerType.Skill)
+        if (skill?.selfReportingType != SkillDef.SelfReportingType.Quiz) {
+            return false
+        }
+
+        // Imported and reused skills inherit the quiz association from their source.
+        Integer linkedSkillRefId = skill.copiedFrom ?: skill.id
+        if (!quizToSkillDefRepo.getQuizRefIdsBySkillRefId(linkedSkillRefId).contains(quizRefId) ||
+                !meetsProjectCommunityRequirement(userId, skill.projectId)) {
+            return false
+        }
+
+        if (inviteOnlyProjectService.isInviteOnlyProject(skill.projectId)) {
+            UserInfo currentUser = userInfoService.currentUser
+            boolean isRootLearner = currentUser?.username?.equalsIgnoreCase(userId) && userInfoService.isCurrentUserASuperDuperUser()
+            if (currentUser?.proxied || (!isRootLearner && !inviteOnlyProjectService.canUserAccess(skill.projectId, userId, true))) {
+                return false
+            }
+        }
+
+        return skillAttributeService.isMotivationalSkill(skill.projectId, skill.skillId)
     }
 
     @Transactional
@@ -208,9 +237,7 @@ class QuizRunService {
             numIncorrectQuestions = quizAttemptQuestionRepo.countWrongQuestionIdsForAttempt(latestQuizAttempt.attemptId)
         }
 
-        if(!multipleTakes && skillId && projectId) {
-            multipleTakes = skillExpiringSoon(skillId, projectId)
-        }
+        multipleTakes = multipleTakes || allowsRetakesForSkill(quizDefWithDesc.id, userId, skillId, projectId)
 
         boolean canStartQuiz = true
         String errorMessage = null
@@ -507,18 +534,13 @@ class QuizRunService {
         UserQuizAttemptRepo.UserQuizAttemptStats userAttemptsStats = quizAttemptRepo.getUserAttemptsStats(userId, quizDef.id,
                 UserQuizAttempt.QuizAttemptStatus.INPROGRESS, UserQuizAttempt.QuizAttemptStatus.PASSED)
         Integer numCurrentAttempts = userAttemptsStats?.getUserNumPreviousQuizAttempts() ?: 0
-        boolean allowMultipleTakes = allowMultipleTakes(quizDef.id)
-        boolean aboutToExpire = false
-
-        if (skillId && projectId) {
-            aboutToExpire = skillExpiringSoon(skillId, projectId)
-        }
-        if (quizDef.type == QuizDefParent.QuizType.Survey  && !allowMultipleTakes && !aboutToExpire) {
+        boolean allowsRetakes = allowMultipleTakes(quizDef.id) || allowsRetakesForSkill(quizDef.id, userId, skillId, projectId)
+        if (quizDef.type == QuizDefParent.QuizType.Survey && !allowsRetakes) {
             if (numCurrentAttempts > 0) {
                 throw new SkillQuizException("User [${userId}] has already taken this survey", quizId, ErrorCode.BadParam)
             }
         } else {
-            if (userAttemptsStats?.getUserQuizPassed() && !allowMultipleTakes && !aboutToExpire) {
+            if (userAttemptsStats?.getUserQuizPassed() && !allowsRetakes) {
                 throw new SkillQuizException("User [${userId}] already took and passed this quiz.", quizId, ErrorCode.UserQuizAttemptsExhausted)
             }
 
@@ -1195,14 +1217,14 @@ class QuizRunService {
 
     private SkillEventResult reportSkill(String projectId, String skillId, String userId, Date incomingSkillDate) {
         SkillEventResult skillEventResult = null
-        if (userCanReportSkill(userId, projectId)) {
+        if (meetsProjectCommunityRequirement(userId, projectId)) {
             skillEventResult = skillEventsService.reportSkill(projectId, skillId, userId, false, incomingSkillDate,
                     new SkillEventsService.SkillApprovalParams(disableChecks: true, isFromPassingQuiz: true))
         }
         return skillEventResult
     }
 
-    private Boolean userCanReportSkill(String userId, String projectId) {
+    private boolean meetsProjectCommunityRequirement(String userId, String projectId) {
         return !userCommunityService.isUserCommunityOnlyProject(projectId) || userCommunityService.isUserCommunityMember(userId)
     }
 

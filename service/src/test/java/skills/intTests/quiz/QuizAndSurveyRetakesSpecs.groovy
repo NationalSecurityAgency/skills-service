@@ -156,6 +156,57 @@ class QuizAndSurveyRetakesSpecs extends DefaultIntSpec {
         interval << [null, 0, -1]
     }
 
+    def "#assessmentType stays single-take with a daily-expiring skill that is #skillAccess"() {
+        given:
+        boolean survey = assessmentType == 'Survey'
+        Map quiz = survey ? QuizDefFactory.createQuizSurvey(1) : QuizDefFactory.createQuiz(1)
+        skillsService.createQuizDef(quiz)
+        List<Map> questions = survey ? [QuizDefFactory.createSingleChoiceSurveyQuestion(1, 1, 2)] :
+                QuizDefFactory.createChoiceQuestions(1, 1, 2)
+        skillsService.createQuizQuestionDefs(questions)
+
+        Map linkedQuiz = quiz
+        if (!inviteOnly) {
+            linkedQuiz = QuizDefFactory.createQuiz(2)
+            skillsService.createQuizDef(linkedQuiz)
+            skillsService.createQuizQuestionDefs(QuizDefFactory.createChoiceQuestions(2, 1, 2))
+        }
+        Map project = createProject()
+        Map subject = createSubject()
+        Map skill = createSkills(1, 1, 1, 100).first()
+        skill.selfReportingType = SkillDef.SelfReportingType.Quiz
+        skill.quizId = linkedQuiz.quizId
+        skillsService.createProjectAndSubjectAndSkills(project, subject, [skill])
+        skillsService.saveSkillExpirationAttributes(project.projectId, skill.skillId, [expirationType: ExpirationAttrs.DAILY, every: 7])
+
+        SkillsService learner = createService(getRandomUsers(1).first())
+        Map attempt = learner.startQuizAttempt(quiz.quizId).body
+        learner.reportQuizAnswer(quiz.quizId, attempt.id, attempt.questions[0].answerOptions[0].id)
+        assert learner.completeQuizAttempt(quiz.quizId, attempt.id).body.passed
+        if (inviteOnly) {
+            skillsService.changeSetting(project.projectId, 'invite_only', [projectId: project.projectId, setting: 'invite_only', value: 'true'])
+        }
+        Map skillContext = [projectId: project.projectId, skillId: skill.skillId]
+
+        expect:
+        learner.getQuizInfo(quiz.quizId, null, skillContext).multipleTakes == false
+
+        when:
+        learner.startQuizAttempt(quiz.quizId, null, skillContext)
+
+        then:
+        SkillsClientException e = thrown(SkillsClientException)
+        e.httpStatus == HttpStatus.BAD_REQUEST
+        e.message.contains(survey ? 'has already taken this survey' : 'already took and passed this quiz')
+
+        where:
+        assessmentType | skillAccess                  | inviteOnly
+        'Quiz'         | 'linked to a different quiz' | false
+        'Survey'       | 'linked to a different quiz' | false
+        'Quiz'         | 'in an invite-only project'  | true
+        'Survey'       | 'in an invite-only project'  | true
+    }
+
     def "ability to retake completed surveys when MultipleTakes=true"() {
         def survey = QuizDefFactory.createQuizSurvey(1, "Fancy Description")
         skillsService.createQuizDef(survey)
