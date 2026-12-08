@@ -56,16 +56,14 @@ class BatchReportSkillEventProcessor {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     @Profile
-    SkillEventResult processSkillForUserInItsOwnTransaction(String projectId, String skillId, String userId, Date incomingDate, String userSuggestOption,
-                                                            Map<String, List<UserInfo>> userInfoCache,
+    SkillEventResult processSkillForUserInItsOwnTransaction(String projectId, String skillId, String userId, Date incomingDate,
                                                             Map<String, String> userIdForDisplayCache) {
-        String userIdToProcess = getUserName(userId, userSuggestOption, userInfoCache);
         SkillEventsService.SkillApprovalParams skillApprovalParams = SkillEventsService.getDefaultSkillApprovalParams();
         skillApprovalParams.setForAnotherUser(true);
         skillApprovalParams.setDoNotRequireApproval(true)
-        SkillEventResult res = skillsManagementFacade.reportSkill(projectId, skillId, userIdToProcess, true, incomingDate, skillApprovalParams);
+        SkillEventResult res = skillsManagementFacade.reportSkill(projectId, skillId, userId, true, incomingDate, skillApprovalParams);
 
-        handleUserIdForDisplay(userIdForDisplayCache, userIdToProcess, res)
+        handleUserIdForDisplay(userIdForDisplayCache, userId, res)
 
         return res
     }
@@ -83,18 +81,16 @@ class BatchReportSkillEventProcessor {
         }
     }
 
+    // The fallback can create user records that must be committed before reporting skills.
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     @Profile
-    private String getUserName(String userIdToProcess, String userSuggestOption, Map<String, List<UserInfo>> userInfoCache) {
+    String resolveUserId(String userIdToProcess, String userSuggestOption) {
         boolean isPki = authMode == AuthMode.PKI
         String idType = isPki ? UserInfoService.DN_IDTYPE : UserInfoService.ID_IDTYPE
         log.debug("UserId To Process=[{}], Mode=[{}], dnCheckStr=[{}]", userIdToProcess, authMode, dnCheckStr)
         if (isPki && !userIdToProcess.toLowerCase().contains(dnCheckStr.toLowerCase())) {
-            List<UserInfo> userInfos = userInfoCache.get(userIdToProcess)
-            if (!userInfos) {
-                userInfos = pkiUserLookup.suggestUsers(userIdToProcess, userSuggestOption);
-                log.debug("Returned suggest {} for provided userId [{}]", userInfos, userIdToProcess)
-                userInfoCache.put(userIdToProcess, userInfos)
-            }
+            List<UserInfo> userInfos = pkiUserLookup.suggestUsers(userIdToProcess, userSuggestOption)
+            log.debug("Returned suggest {} for provided userId [{}]", userInfos, userIdToProcess)
 
             // need to validate that only 1 returned
             if (CollectionUtils.isEmpty(userInfos)) {
