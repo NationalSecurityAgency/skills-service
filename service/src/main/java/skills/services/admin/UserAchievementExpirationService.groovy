@@ -49,6 +49,7 @@ import skills.storage.repos.*
 import skills.storage.repos.ExpiredUserAchievementRepo.DailyExpirationRow
 
 import java.sql.SQLException
+import java.time.Clock
 import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.ZoneId
@@ -65,6 +66,8 @@ class UserAchievementExpirationService {
     static final String EXPIRATION_WARNING_NOTIFICATION_SENT = "EXPIRATION_WARNING_NOTIFICATION_SENT"
     private static final int DISCOVERY_BATCH_SIZE = 100
     private static final String LOCK_NOT_AVAILABLE_SQL_STATE = '55P03'
+
+    Clock clock = Clock.systemDefaultZone()
 
     private static class ExpirationCheck {
         SkillAttributesDef settings
@@ -152,7 +155,7 @@ class UserAchievementExpirationService {
 
     @Profile
     void checkAndExpireIfNecessary(SkillAttributesDef skillAttributesDef) {
-        ExpirationCheck check = buildExpirationCheck(skillAttributesDef, LocalDateTime.now())
+        ExpirationCheck check = buildExpirationCheck(skillAttributesDef, LocalDateTime.now(clock))
         if (check == null) {
             return
         }
@@ -169,7 +172,7 @@ class UserAchievementExpirationService {
     int checkAndExpireSkills(List<SkillAttributesDef> settings) {
         int skippedSkills = 0
         List<Closure> deferred = []
-        LocalDateTime now = LocalDateTime.now()
+        LocalDateTime now = LocalDateTime.now(clock)
         for (List<SkillAttributesDef> batch : settings.collate(DISCOVERY_BATCH_SIZE)) {
             List<ExpirationCheck> daily = []
             for (SkillAttributesDef skill : batch) {
@@ -361,8 +364,8 @@ class UserAchievementExpirationService {
     private void expireCalendarCycle(SkillAttributesDef skillAttributesDef, ExpirationAttrs expectedAttrs, List<Closure> deferred = null) {
         Integer attributesId = skillAttributesDef.id
         Integer skillRefId = skillAttributesDef.skillRefId
-        // Resolve the deadline before saving a cutoff or committing any learner revocations.
-        Date nextExpirationDate = calculateNextCalendarExpirationDate(expectedAttrs, LocalDateTime.now())
+        // Validate the recurrence before saving a cutoff or committing any learner revocations.
+        calculateNextCalendarExpirationDate(expectedAttrs, LocalDateTime.now(clock))
         TransactionTemplate transaction = newTransaction()
         ExpirationAttrs cycle
         try {
@@ -394,7 +397,7 @@ class UserAchievementExpirationService {
             }
         }
         if (!failedLearners) {
-            finishCalendarCycle(transaction, skillRefId, attributesId, cycle, nextExpirationDate, deferred)
+            finishCalendarCycle(transaction, skillRefId, attributesId, cycle, deferred)
             return
         }
 
@@ -402,7 +405,7 @@ class UserAchievementExpirationService {
             // Failed transactions leave the learner's credit available for rediscovery.
             // Keep the persisted cutoff and due date until every retry succeeds.
             retryDeferred(failedLearners)
-            finishCalendarCycle(transaction, skillRefId, attributesId, cycle, nextExpirationDate, null)
+            finishCalendarCycle(transaction, skillRefId, attributesId, cycle, null)
         }
         if (deferred == null) {
             retryAndFinish.call()
@@ -425,7 +428,7 @@ class UserAchievementExpirationService {
             // Persist the first run's cutoff before expiring anyone. Retries use the
             // same cutoff even if they run later or the service restarts.
             if (attrs.calendarCycleCutoff == null) {
-                attrs.calendarCycleCutoff = new Date()
+                attrs.calendarCycleCutoff = Date.from(clock.instant())
                 current.attributes = skillAttributeService.mapper.writeValueAsString(attrs)
             }
             return attrs
@@ -433,7 +436,7 @@ class UserAchievementExpirationService {
     }
 
     private void finishCalendarCycle(TransactionTemplate transaction, Integer skillRefId, Integer attributesId, ExpirationAttrs cycle,
-                                     Date nextExpirationDate, List<Closure> deferred) {
+                                      List<Closure> deferred) {
         executeExpirationTransaction(transaction, 'finish calendar expiration cycle', skillRefId, null, deferred) {
             lockingService.lockForSkillExpirationOrDeletion(skillRefId)
             SkillAttributesDef current = skillAttributesDefRepo.findAndLockById(attributesId)
@@ -442,7 +445,8 @@ class UserAchievementExpirationService {
             }
             ExpirationAttrs attrs = skillAttributeService.convertAttrs(current, ExpirationAttrs)
             if (attrs == cycle) {
-                attrs.nextExpirationDate = nextExpirationDate
+                // Learner processing or a deferred retry may have crossed a recurrence boundary.
+                attrs.nextExpirationDate = calculateNextCalendarExpirationDate(attrs, LocalDateTime.now(clock))
                 attrs.calendarCycleCutoff = null
                 current.attributes = skillAttributeService.mapper.writeValueAsString(attrs)
                 log.info("Expired achievements for skill: ${skillRefId}, next expiration date: ${attrs.nextExpirationDate}")
