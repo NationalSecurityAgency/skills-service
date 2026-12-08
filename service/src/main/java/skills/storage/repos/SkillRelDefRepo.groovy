@@ -380,11 +380,33 @@ interface SkillRelDefRepo extends CrudRepository<SkillRelDef, Integer> {
               ''')
     Boolean checkIfSkillInAnotherProjectPartOfLearningPath(String projectId, String otherProjectId, String otherProjectSkillId )
 
-    @Query('''select distinct srd.parent.skillId from SkillRelDef srd
-        where srd.parent.projectId=?1
-          and srd.child.projectId<>?1
-          and srd.type='Dependence' ''')
-    List<String> findCrossProjectDependencyParentSkillIds(String projectId)
+    static interface AccessNode {
+        Integer getId()
+        String getProjectId()
+        String getSkillId()
+        SkillDef.ContainerType getType()
+    }
+
+    static interface AccessEdge extends AccessNode {
+        Integer getFromId()
+    }
+
+    @Query('''select distinct rel.child.id as id, rel.child.projectId as projectId,
+                    rel.child.skillId as skillId, rel.child.type as type
+             from SkillRelDef rel where rel.type='Dependence'
+               and rel.parent.projectId=?1 and rel.child.projectId<>?1''')
+    List<AccessNode> findCrossProjectPrerequisitesForAccess(String projectId)
+
+    @Query('''select rel.parent.id as fromId, rel.child.id as id, rel.child.projectId as projectId,
+                    rel.child.skillId as skillId, rel.child.type as type
+             from SkillRelDef rel where rel.type='Dependence' and rel.parent.id in ?1''')
+    List<AccessEdge> findPrerequisiteEdgesForAccess(Collection<Integer> parentIds)
+
+    @Query('''select rel.child.id as fromId, rel.parent.id as id, rel.parent.projectId as projectId,
+                    rel.parent.skillId as skillId, rel.parent.type as type
+             from SkillRelDef rel where rel.type='BadgeRequirement' and rel.parent.type='Badge'
+               and rel.child.id in ?1''')
+    List<AccessEdge> findContainingBadgesForAccess(Collection<Integer> childIds)
 
     @Query(value = '''
                 SELECT EXISTS (

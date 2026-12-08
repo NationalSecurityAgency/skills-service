@@ -594,7 +594,7 @@ class SkillsLoader {
             orderInfo = getSkillOrderStats(projectId, subjectId, skillId)
         }
 
-        // The read-only inherited path is authorized by SkillLearningPathLoader against a caller-visible graph.
+        // SharedSkillAccessService authorizes read-only access before this loader is called.
         if (crossProjectId && !inheritedPrerequisite) {
             dependencyValidator.validateDependencyEligibility(projectId, skillDef)
         }
@@ -604,7 +604,7 @@ class SkillsLoader {
         Integer todayPoints = userPointsRepo.calculatePointsForSingleSkillForADay(userId, skillDef.id, new Date().clearTime()) ?: 0
         Date achievedOn = achievedLevelRepository.getAchievedDateByUserIdAndProjectIdAndSkillId(userId, crossProjectId ?: projectId, skillId)
 
-        ExpirationAttrs expirationAttrs = skillAttributeService.getExpirationAttrs(skillProjectId, skillId)
+        ExpirationAttrs expirationAttrs = inheritedPrerequisite ? null : skillAttributeService.getExpirationAttrs(skillProjectId, skillId)
         Date expirationDate
         Date mostRecentlyPerformedOn
         Date lastExpirationDate
@@ -659,7 +659,7 @@ class SkillsLoader {
             })
         }
 
-        QuizToSkillDefRepo.QuizNameAndId quizNameAndId = skillDef.selfReportingType == SkillDef.SelfReportingType.Quiz ?
+        QuizToSkillDefRepo.QuizNameAndId quizNameAndId = !inheritedPrerequisite && skillDef.selfReportingType == SkillDef.SelfReportingType.Quiz ?
             quizToSkillDefRepo.getQuizIdBySkillIdRef(skillDef.copiedFrom ?: skillDef.id) : null
 
         SettingsResult helpUrlRootSetting = settingsService.getProjectSetting(crossProjectId ?: projectId, PROP_HELP_URL_ROOT)
@@ -668,7 +668,8 @@ class SkillsLoader {
         String unsanitizedName = InputSanitizer.unsanitizeName(skillDef.name)
         boolean isReusedSkill = SkillReuseIdUtil.isTagged(unsanitizedName)
 
-        List<ApprovalEvent> approvalHistory = approvalHistoryLoader.loadApprovalHistory(skillDef, userId, quizNameAndId)
+        // Inherited content access is not permission to load source-project learner records.
+        List<ApprovalEvent> approvalHistory = inheritedPrerequisite ? [] : approvalHistoryLoader.loadApprovalHistory(skillDef, userId, quizNameAndId)
         return new SkillSummary(
                 projectId: skillDef.projectId,
                 projectName: InputSanitizer.unsanitizeName(projDef.name),
@@ -695,7 +696,7 @@ class SkillsLoader {
                 crossProject: crossProjectId != null,
                 readOnly: inheritedPrerequisite,
                 achievedOn: achievedOn,
-                selfReporting: loadSelfReporting(userId, skillDef, quizNameAndId, achievedOn),
+                selfReporting: inheritedPrerequisite ? new SelfReportingInfo(enabled: false) : loadSelfReporting(userId, skillDef, quizNameAndId, achievedOn),
                 type: skillDef.type,
                 copiedFromProjectId: isReusedSkill ? null : skillDef.copiedFromProjectId,
                 copiedFromProjectName: isReusedSkill ? null : InputSanitizer.unsanitizeName(copiedFromProjectName),

@@ -249,8 +249,13 @@ class SkillsDepsService {
     }
 
     @Transactional(readOnly = true)
+    boolean canAccessProject(String projectId) {
+        return filterAccessibleProjectIds([projectId] as Set<String>).contains(projectId)
+    }
+
+    @Transactional(readOnly = true)
     void validateProjectAccess(String projectId) {
-        if (!filterAccessibleProjectIds([projectId] as Set<String>).contains(projectId)) {
+        if (!canAccessProject(projectId)) {
             throw new AccessDeniedException('Access is denied')
         }
     }

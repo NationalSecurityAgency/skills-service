@@ -57,6 +57,7 @@ import skills.services.events.SkillEventResult;
 import skills.services.events.SkillEventsService;
 import skills.skillLoading.RankingLoader;
 import skills.skillLoading.SkillLearningPathLoader;
+import skills.skillLoading.SharedSkillAccessService;
 import skills.skillLoading.SkillsLoader;
 import skills.skillLoading.SkillsService;
 import skills.skillLoading.model.*;
@@ -91,6 +92,9 @@ class UserSkillsController {
 
     @Autowired
     private SkillLearningPathLoader skillLearningPathLoader;
+
+    @Autowired
+    private SharedSkillAccessService sharedSkillAccessService;
 
     @Autowired
     private SkillsService skillsService;
@@ -667,6 +671,22 @@ class UserSkillsController {
     @Profile
     public String getVideoTranscript(@PathVariable("projectId") String projectId, @PathVariable("skillId") String skillId) {
         return videoCaptionsService.getVideoTranscript(projectId, skillId);
+    }
+
+    @GetMapping(value = "/projects/{projectId}/projects/{crossProjectId}/skills/{skillId}/videoTranscript", produces = MediaType.TEXT_PLAIN_VALUE)
+    public String getSharedVideoTranscript(@PathVariable("projectId") String projectId,
+                                          @PathVariable("crossProjectId") String crossProjectId,
+                                          @PathVariable("skillId") String skillId) {
+        sharedSkillAccessService.validateReadAccess(projectId, crossProjectId, skillId);
+        return videoCaptionsService.getVideoTranscript(crossProjectId, skillId);
+    }
+
+    @GetMapping(value = "/projects/{projectId}/projects/{crossProjectId}/skills/{skillId}/videoCaptions", produces = MediaType.TEXT_PLAIN_VALUE)
+    public String getSharedVideoCaptions(@PathVariable("projectId") String projectId,
+                                        @PathVariable("crossProjectId") String crossProjectId,
+                                        @PathVariable("skillId") String skillId) {
+        sharedSkillAccessService.validateReadAccess(projectId, crossProjectId, skillId);
+        return videoCaptionsService.getVideoCaptions(crossProjectId, skillId);
     }
 
     @RequestMapping(value = "/download/{uuid}", method = RequestMethod.GET, produces = MediaType.APPLICATION_OCTET_STREAM_VALUE)

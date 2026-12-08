@@ -79,7 +79,7 @@ const isAlreadyAchieved = computed(() => {
 const isConfiguredVideoSize = computed(() => props.skill?.videoSummary?.width && props.skill?.videoSummary?.height)
 const videoConf = computed(() => {
   const captionsUrl = props.skill.videoSummary.hasCaptions
-      ? `/api/projects/${props.skill.projectId}/skills/${props.skill.skillId}/videoCaptions`
+      ? skillsDisplayService.getVideoCaptionsUrl(props.skill.skillId, props.skill.crossProject ? props.skill.projectId : null)
       : null;
   return {
     videoId: props.skill.skillId,
@@ -193,13 +193,12 @@ const retryReportSkill = () => {
 const loadTranscript = () => {
   transcript.value.loading = true;
   if (!transcript.value.show) {
-    skillsDisplayService.getVideoTranscript(props.skill.skillId)
+    skillsDisplayService.getVideoTranscript(props.skill.skillId, props.skill.crossProject ? props.skill.projectId : null)
         .then((res) => {
           transcript.value.transcript = res;
-          transcript.value.loading = false;
           transcript.value.show = true;
           nextTick(() => announcer.polite('Transcript displayed'));
-        });
+        }).finally(() => { transcript.value.loading = false; });
   } else {
     transcript.value.show = false;
     transcript.value.loading = false;

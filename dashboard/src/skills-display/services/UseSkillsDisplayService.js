@@ -302,8 +302,15 @@ export const useSkillsDisplayService = () => {
     }).then((result) => result.data);
   }
 
-  const getVideoTranscript = (skillId) => {
-    return axios.get(`${attributes.serviceUrl}${servicePath}/${encodeURIComponent(attributes.projectId)}/skills/${skillId}/videoTranscript`)
+  const getSkillMediaUrl = (skillId, media, crossProjectId) => {
+    const sourcePath = crossProjectId ? `/projects/${encodeURIComponent(crossProjectId)}` : ''
+    return `${attributes.serviceUrl}${servicePath}/${encodeURIComponent(attributes.projectId)}${sourcePath}/skills/${encodeURIComponent(skillId)}/${media}`
+  }
+
+  const getVideoCaptionsUrl = (skillId, crossProjectId) => getSkillMediaUrl(skillId, 'videoCaptions', crossProjectId)
+
+  const getVideoTranscript = (skillId, crossProjectId) => {
+    return axios.get(getSkillMediaUrl(skillId, 'videoTranscript', crossProjectId))
       .then((result) => result.data);
   }
 
@@ -326,6 +333,7 @@ export const useSkillsDisplayService = () => {
   }
 
   return {
+    getVideoCaptionsUrl,
     initializeUserProgress,
     loadUserProjectSummary,
     loadSubjectSummary,

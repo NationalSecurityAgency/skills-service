@@ -19,10 +19,8 @@ import org.apache.commons.lang3.StringUtils
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
-import skills.controller.exceptions.SkillsValidator
 import skills.controller.result.model.SkillDefGraphRes
 import skills.controller.result.model.SkillsGraphRes
-import skills.services.GlobalBadgesService
 import skills.services.admin.SkillsDepsService
 import skills.skillLoading.model.SkillDependencyInfo
 import skills.skillLoading.model.SkillDependencyInfo.SkillRelationship
@@ -30,7 +28,6 @@ import skills.skillLoading.model.SkillDependencyInfo.SkillRelationshipItem
 import skills.skillLoading.model.SkillSummary
 import skills.storage.model.SkillDef
 import skills.storage.repos.SkillDefRepo
-import skills.storage.repos.SkillRelDefRepo
 
 @Component
 class SkillLearningPathLoader {
@@ -42,22 +39,15 @@ class SkillLearningPathLoader {
     SkillsDepsService skillsDepsService
 
     @Autowired
-    GlobalBadgesService globalBadgesService
-
-    @Autowired
-    SkillRelDefRepo skillRelDefRepo
-
-    @Autowired
     SkillDefRepo skillDefRepo
+
+    @Autowired
+    SharedSkillAccessService sharedSkillAccessService
 
     @Transactional(readOnly = true)
     SkillSummary loadSharedSkillSummary(String projectId, String userId, String crossProjectId, String skillId, String subjectId) {
-        skillsDepsService.validateProjectAccess(projectId)
-        skillsDepsService.validateProjectAccess(crossProjectId)
-        boolean canReportInViewingProject = skillsDepsService.checkIfSkillInAnotherProjectPartOfLearningPath(projectId, crossProjectId, skillId) ||
-                globalBadgesService.checkIfSkillBelongsToBadgeThatThisProjectIsPartOf(projectId, crossProjectId, skillId)
-        boolean inheritedPrerequisite = !canReportInViewingProject && isVisibleIndirectPrerequisite(projectId, userId, crossProjectId, skillId)
-        // Preserve normal explicit-sharing checks; only a verified inherited prerequisite uses the read-only exception.
+        boolean inheritedPrerequisite = sharedSkillAccessService.validateReadAccess(projectId, crossProjectId, skillId)
+        // The summary loader keeps its normal eligibility check for full-access reads.
         return skillsLoader.loadSkillSummary(projectId, userId, crossProjectId, skillId, subjectId, inheritedPrerequisite)
     }
 
@@ -66,12 +56,7 @@ class SkillLearningPathLoader {
         boolean sharedSkill = StringUtils.isNotBlank(crossProjectId) && projectId != crossProjectId
         if (sharedSkill) {
             // Check access before membership so status codes do not disclose hidden source relationships.
-            skillsDepsService.validateProjectAccess(crossProjectId)
-            boolean associated = skillsDepsService.checkIfSkillInAnotherProjectPartOfLearningPath(projectId, crossProjectId, skillId) ||
-                    globalBadgesService.checkIfSkillBelongsToBadgeThatThisProjectIsPartOf(projectId, crossProjectId, skillId) ||
-                    isVisibleIndirectPrerequisite(projectId, userId, crossProjectId, skillId)
-            SkillsValidator.isTrue(associated,
-                    'The shared skill must be associated with this project through a Learning Path or Global Badge', projectId, skillId)
+            sharedSkillAccessService.validateReadAccess(projectId, crossProjectId, skillId)
         }
 
         // Shared pages must not return the source project's prerequisite graph.
@@ -143,15 +128,6 @@ class SkillLearningPathLoader {
         return new SkillDefGraphRes(projectId: item.projectId, projectName: item.projectName,
                 skillId: item.skillId, name: item.skillName, subjectId: item.subjectId, groupId: item.groupId,
                 type: SkillDef.ContainerType.valueOf(item.type), achieved: false)
-    }
-
-    private boolean isVisibleIndirectPrerequisite(String projectId, String userId, String sourceProjectId, String skillId) {
-        // Reuse badge expansion from the prerequisite loader instead of authorizing arbitrary source skills.
-        return skillRelDefRepo.findCrossProjectDependencyParentSkillIds(projectId).any { String rootSkillId ->
-            loadVisibleDependencies(projectId, userId, rootSkillId).any { SkillRelationship relationship ->
-                relationship.dependsOn.projectId == sourceProjectId && relationship.dependsOn.skillId.equalsIgnoreCase(skillId)
-            }
-        }
     }
 
     private List<SkillRelationship> loadVisibleDependencies(String projectId, String userId, String skillId) {
