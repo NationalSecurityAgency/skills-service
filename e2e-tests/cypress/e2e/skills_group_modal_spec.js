@@ -173,7 +173,7 @@ describe('Skills Group Modal Tests', () => {
         cy.get('[data-cy="newGroupButton"]').click();
 
         cy.get('[data-cy="name"]').type('Awesome Group 1');
-        cy.get('[data-cy="markdownEditorInput"]').type('ldkj aljdl aj\n\njabberwocky');
+        cy.typeInMarkdownEditor('[data-cy="markdownEditorInput"]', 'ldkj aljdl aj\n\njabberwocky');
 
         cy.get('[data-cy="descriptionError"]').contains('Group Description - paragraphs may not contain jabberwocky');
         cy.get('[data-cy=saveDialogBtn]').should('be.disabled');
