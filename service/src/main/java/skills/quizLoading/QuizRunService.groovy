@@ -1111,10 +1111,11 @@ class QuizRunService {
             quizNotificationService.sendGradingRequestNotifications(quizDef, userId)
         }
 
-        String requesterId = userInfoService.currentUserId
+        UserInfo requester = userInfoService.currentUser
         gradedResult.associatedSkillResults = reportAnyAssociatedSkills(userQuizAttempt, quizDef).findAll { SkillEventResult result ->
+            // Quiz requests aren't scoped to a single project. Only direct sessions can use stored project roles.
             !inviteOnlyProjectService.isInviteOnlyProject(result.projectId) ||
-                    (requesterId && inviteOnlyProjectService.canUserAccess(result.projectId, requesterId))
+                    (requester?.username && !requester.proxied && inviteOnlyProjectService.canUserAccess(result.projectId, requester.username))
         }
         gradedResult.started = userQuizAttempt.started
         gradedResult.completed = userQuizAttempt.completed
