@@ -75,14 +75,11 @@ class SkillLearningPathLoader {
                                                       List<SkillDefGraphRes> successors) {
         Map<List<String>, List<SkillRelationship>> dependencyCache = [:]
         for (SkillDefGraphRes successor : successors.findAll { SkillDefGraphRes node -> !node.achieved }) {
-            List<String> successorKey = itemKey(successor.projectId, successor.skillId)
             List<SkillRelationship> rawDependencies = loadDependencies(successor, userId, dependencyCache)
-            List<SkillRelationship> visibleDependencies = skillsDepsService.filterAccessibleDependencies(
-                    projectId, successor.skillId, rawDependencies)
-            Set<List<String>> allowedItems = [successorKey] as Set
-            visibleDependencies.each { SkillRelationship relationship ->
-                allowedItems.add(itemKey(relationship.skill.projectId, relationship.skill.skillId))
-                allowedItems.add(itemKey(relationship.dependsOn.projectId, relationship.dependsOn.skillId))
+            Map<List<String>, Set<List<String>>> visibleRequirements = [:].withDefault { [] as Set }
+            skillsDepsService.filterAccessibleDependencies(projectId, successor.skillId, rawDependencies).each { SkillRelationship relationship ->
+                visibleRequirements[itemKey(relationship.skill.projectId, relationship.skill.skillId)]
+                        .add(itemKey(relationship.dependsOn.projectId, relationship.dependsOn.skillId))
             }
 
             // Search unfinished prerequisites in order, without revisiting the current item or looping.
@@ -92,20 +89,23 @@ class SkillLearningPathLoader {
             while (!pending.isEmpty()) {
                 SkillDefGraphRes node = pending.removeFirst()
                 List<String> key = itemKey(node.projectId, node.skillId)
-                if (node.achieved || !allowedItems.contains(key) || !visited.add(key)) continue
+                if (node.achieved || !visited.add(key)) continue
 
                 SkillDef definition = skillDefRepo.findByProjectIdAndSkillIdIgnoreCaseAndType(node.projectId, node.skillId, node.type)
                 if (!definition || definition.enabled == 'false' ||
                         (version != null && version != -1 && definition.version > version)) continue
 
-                // Use the unfiltered requirements to determine locks. Hidden requirements must not look satisfied.
-                List<SkillRelationship> unfinished = loadDependencies(node, userId, dependencyCache).findAll { SkillRelationship relationship ->
-                    itemKey(relationship.skill.projectId, relationship.skill.skillId) == key && !relationship.achieved
+                List<SkillRelationship> requirements = loadDependencies(node, userId, dependencyCache).findAll { SkillRelationship relationship ->
+                    itemKey(relationship.skill.projectId, relationship.skill.skillId) == key
                 }
-                if (!unfinished) return node
+                List<SkillRelationship> visible = requirements.findAll { SkillRelationship relationship ->
+                    visibleRequirements[key].contains(itemKey(relationship.dependsOn.projectId, relationship.dependsOn.skillId))
+                }
+                List<SkillRelationship> unfinished = visible.findAll { SkillRelationship relationship -> !relationship.achieved }
+                // Hidden requirements block a recommendation regardless of their achievement status.
+                if (visible.size() == requirements.size() && !unfinished) return node
 
                 unfinished.reverseEach { SkillRelationship relationship ->
-                    // Only caller-visible prerequisites of this successor may become a navigation destination.
                     pending.addFirst(toGraphItem(relationship.dependsOn))
                 }
             }

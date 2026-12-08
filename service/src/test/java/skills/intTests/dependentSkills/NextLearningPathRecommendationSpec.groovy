@@ -89,7 +89,7 @@ class NextLearningPathRecommendationSpec extends DefaultIntSpec {
         path(fixture).nextAvailableItem.skillId == fixture.skills[2].skillId
     }
 
-    def "an inaccessible unfinished prerequisite does not make the successor look unlocked"() {
+    def "an inaccessible prerequisite blocks recommendations regardless of achievement"() {
         Map fixture = createFixture(2)
         Map sourceProject = SkillsFactory.createProject(2)
         List<Map> sourceSkills = SkillsFactory.createSkillsStartingAt(2, 9, 2, 1, 100)
@@ -123,8 +123,7 @@ class NextLearningPathRecommendationSpec extends DefaultIntSpec {
         skillsService.deleteUserRole(userId, sourceProject.projectId, RoleName.ROLE_PRIVATE_PROJECT_USER.toString())
 
         then:
-        // Achieved requirements remain satisfied even when their project is no longer visible.
-        path(fixture).nextAvailableItem.skillId == fixture.skills[1].skillId
+        !path(fixture).nextAvailableItem
     }
 
     def "recommend an unfinished prerequisite of a locked badge before the badge"() {
@@ -184,6 +183,12 @@ class NextLearningPathRecommendationSpec extends DefaultIntSpec {
         expect:
         !path(fixture).nextAvailableItem
         !path(fixture).toString().contains(sourceSkills[1].skillId)
+
+        when:
+        complete(fixture, sourceSkills[1])
+
+        then:
+        !path(fixture).nextAvailableItem
     }
 
     def "recommendations respect the version limit and all-versions sentinel"() {
