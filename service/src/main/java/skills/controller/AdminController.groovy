@@ -73,6 +73,8 @@ import skills.utils.InputSanitizer
 import skills.utils.TablePageUtil
 
 import java.nio.charset.StandardCharsets
+import java.time.DateTimeException
+import java.time.LocalDateTime
 
 import static org.springframework.data.domain.Sort.Direction.ASC
 import static org.springframework.data.domain.Sort.Direction.DESC
@@ -770,6 +772,11 @@ class AdminController {
         }
         if (calendarExpiration) {
             SkillsValidator.isNotNull(skillExpirationAttrsRequest.nextExpirationDate, 'Next expiration date (nextExpirationDate)', projectId, skillId)
+            try {
+                UserAchievementExpirationService.calculateNextCalendarExpirationDate(skillExpirationAttrsRequest, LocalDateTime.now())
+            } catch (DateTimeException | IllegalArgumentException ignored) {
+                SkillsValidator.isTrue(false, 'Expiration interval (every) advances the next expiration date outside the supported range.', projectId, skillId)
+            }
         }
         skillAttributeService.saveExpirationAttrs(projectId, skillId, skillExpirationAttrsRequest)
         return new RequestResult(success: true)

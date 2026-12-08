@@ -15,7 +15,6 @@
  */
 package skills.services
 
-import org.springframework.test.util.ReflectionTestUtils
 import skills.services.admin.UserAchievementExpirationService
 import skills.services.attributes.ExpirationAttrs
 import spock.lang.Specification
@@ -53,13 +52,12 @@ class UserAchievementExpirationServiceUnitSpecs extends Specification {
 
     def "calendar expiration finds the first future boundary when #scenario"() {
         given:
-        UserAchievementExpirationService service = new UserAchievementExpirationService()
         ExpirationAttrs attrs = new ExpirationAttrs(expirationType: type, every: every, monthlyDay: monthlyDay,
                 nextExpirationDate: LocalDateTime.parse(due).toDate())
 
         expect:
-        ReflectionTestUtils.invokeMethod(service, 'getNextExpirationDate', attrs, LocalDateTime.parse(completedAt)) ==
-                LocalDateTime.parse(expected)
+        UserAchievementExpirationService.calculateNextCalendarExpirationDate(attrs, LocalDateTime.parse(completedAt)) ==
+                LocalDateTime.parse(expected).toDate()
 
         where:
         scenario                                   | type                    | every | monthlyDay                         | due                | completedAt        | expected

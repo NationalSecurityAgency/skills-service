@@ -361,6 +361,8 @@ class UserAchievementExpirationService {
     private void expireCalendarCycle(SkillAttributesDef skillAttributesDef, ExpirationAttrs expectedAttrs, List<Closure> deferred = null) {
         Integer attributesId = skillAttributesDef.id
         Integer skillRefId = skillAttributesDef.skillRefId
+        // Resolve the deadline before saving a cutoff or committing any learner revocations.
+        Date nextExpirationDate = calculateNextCalendarExpirationDate(expectedAttrs, LocalDateTime.now())
         TransactionTemplate transaction = newTransaction()
         ExpirationAttrs cycle
         try {
@@ -392,7 +394,7 @@ class UserAchievementExpirationService {
             }
         }
         if (!failedLearners) {
-            finishCalendarCycle(transaction, skillRefId, attributesId, cycle, deferred)
+            finishCalendarCycle(transaction, skillRefId, attributesId, cycle, nextExpirationDate, deferred)
             return
         }
 
@@ -400,7 +402,7 @@ class UserAchievementExpirationService {
             // Failed transactions leave the learner's credit available for rediscovery.
             // Keep the persisted cutoff and due date until every retry succeeds.
             retryDeferred(failedLearners)
-            finishCalendarCycle(transaction, skillRefId, attributesId, cycle, null)
+            finishCalendarCycle(transaction, skillRefId, attributesId, cycle, nextExpirationDate, null)
         }
         if (deferred == null) {
             retryAndFinish.call()
@@ -431,7 +433,7 @@ class UserAchievementExpirationService {
     }
 
     private void finishCalendarCycle(TransactionTemplate transaction, Integer skillRefId, Integer attributesId, ExpirationAttrs cycle,
-                                     List<Closure> deferred) {
+                                     Date nextExpirationDate, List<Closure> deferred) {
         executeExpirationTransaction(transaction, 'finish calendar expiration cycle', skillRefId, null, deferred) {
             lockingService.lockForSkillExpirationOrDeletion(skillRefId)
             SkillAttributesDef current = skillAttributesDefRepo.findAndLockById(attributesId)
@@ -440,7 +442,7 @@ class UserAchievementExpirationService {
             }
             ExpirationAttrs attrs = skillAttributeService.convertAttrs(current, ExpirationAttrs)
             if (attrs == cycle) {
-                attrs.nextExpirationDate = getNextExpirationDate(attrs, LocalDateTime.now()).toDate()
+                attrs.nextExpirationDate = nextExpirationDate
                 attrs.calendarCycleCutoff = null
                 current.attributes = skillAttributeService.mapper.writeValueAsString(attrs)
                 log.info("Expired achievements for skill: ${skillRefId}, next expiration date: ${attrs.nextExpirationDate}")
@@ -634,20 +636,22 @@ class UserAchievementExpirationService {
         return true
     }
 
-    private LocalDateTime getNextExpirationDate(ExpirationAttrs expirationAttrs, LocalDateTime completedAt) {
+    static Date calculateNextCalendarExpirationDate(ExpirationAttrs expirationAttrs, LocalDateTime asOf) {
         LocalDateTime dueDate = expirationAttrs.nextExpirationDate.toLocalDateTime()
         boolean monthly = expirationAttrs.expirationType == ExpirationAttrs.MONTHLY
         long intervalMonths = monthly ? expirationAttrs.every : expirationAttrs.every * 12L
         String monthlyDay = monthly ? expirationAttrs.monthlyDay : null
 
         YearMonth dueMonth = YearMonth.from(dueDate)
-        long elapsedMonths = dueMonth.until(YearMonth.from(completedAt), ChronoUnit.MONTHS)
+        long elapsedMonths = dueMonth.until(YearMonth.from(asOf), ChronoUnit.MONTHS)
         long intervals = Math.max(1L, Math.floorDiv(elapsedMonths, intervalMonths))
         long monthsToAdvance = intervals * intervalMonths
         LocalDateTime candidate = calendarBoundary(dueDate, monthsToAdvance, monthlyDay)
         // Keep the original interval anchor when checking the following boundary.
-        return candidate.isAfter(completedAt) ? candidate :
-                calendarBoundary(dueDate, monthsToAdvance + intervalMonths, monthlyDay)
+        if (!candidate.isAfter(asOf)) {
+            candidate = calendarBoundary(dueDate, monthsToAdvance + intervalMonths, monthlyDay)
+        }
+        return Date.from(candidate.atZone(ZoneId.systemDefault()).toInstant())
     }
 
     private static LocalDateTime calendarBoundary(LocalDateTime dueDate, long monthsToAdvance, String monthlyDay) {

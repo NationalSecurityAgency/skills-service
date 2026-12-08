@@ -31,6 +31,7 @@ import skills.storage.model.UserAchievement
 import skills.storage.model.UserPerformedSkill
 import skills.storage.model.UserPoints
 import skills.storage.repos.ExpiredUserAchievementRepo
+import skills.storage.repos.SkillAttributesDefRepo
 import skills.tasks.config.TaskConfig
 import skills.tasks.executors.ExpireUserAchievementsTaskExecutor
 
@@ -39,6 +40,7 @@ import java.time.LocalDateTime
 import java.time.YearMonth
 
 import static skills.intTests.utils.SkillsFactory.*
+import static skills.storage.model.SkillAttributesDef.SkillAttributesType.AchievementExpiration
 import static skills.tasks.executors.ExpireUserAchievementsTaskExecutor.SCHEDULED_SETTING_GROUP
 import static skills.tasks.executors.ExpireUserAchievementsTaskExecutor.SKILL_EXPIRATION_LAST_RUN_DATE
 
@@ -50,6 +52,9 @@ class RecurringSkillExpirationSpecs extends DefaultIntSpec {
 
     @Autowired
     SkillAttributeService skillAttributeService
+
+    @Autowired
+    SkillAttributesDefRepo skillAttributesDefRepo
 
     @Autowired
     ExpiredUserAchievementRepo expiredUserAchievementRepo
@@ -163,6 +168,45 @@ class RecurringSkillExpirationSpecs extends DefaultIntSpec {
 
         where:
         interval << [null, 0, -1]
+    }
+
+    def "the sweep preserves credit for a stored yearly interval of #interval that cannot advance its deadline"() {
+        given:
+        Map project = createProject()
+        Map subject = createSubject()
+        Map invalidSkill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        Map validSkill = createSkill(1, 1, 2, 0, 1, 0, 100)
+        SkillsService learner = createService(getRandomUsers(1).first())
+        skillsService.createProjectAndSubjectAndSkills(project, subject, [invalidSkill, validSkill])
+        Date performedOn = new Date() - 10
+        assert skillsService.addSkill(invalidSkill, learner.userName, performedOn).body.skillApplied
+        assert skillsService.addSkill(validSkill, learner.userName, performedOn).body.skillApplied
+        Date dueDate = new Date() - 1
+
+        skillAttributeService.saveAttrs(project.projectId, invalidSkill.skillId, AchievementExpiration,
+                new ExpirationAttrs(expirationType: ExpirationAttrs.YEARLY, every: interval, nextExpirationDate: dueDate))
+        skillsService.saveSkillExpirationAttributes(project.projectId, validSkill.skillId,
+                [expirationType: ExpirationAttrs.YEARLY, every: 1, nextExpirationDate: dueDate])
+
+        when:
+        createRootSkillService().expireSkills()
+
+        then:
+        Map summary = learner.getSubjectSummaryForCurrentUser(project.projectId, subject.subjectId)
+        Map retainedSkill = summary.skills.find { it.skillId == invalidSkill.skillId }
+        retainedSkill.points == 100
+        Instant.parse(retainedSkill.achievedOn) == performedOn.toInstant()
+        summary.skills.find { it.skillId == validSkill.skillId }.points == 0
+        skillsService.getExpiredSkills(project.projectId, '', '').data*.skillId == [validSkill.skillId]
+        Instant.parse(skillsService.getSkillExpirationAttributes(project.projectId, invalidSkill.skillId).nextExpirationDate) == dueDate.toInstant()
+
+        and: 'the invalid policy never started a calendar cycle'
+        SkillAttributesDef storedPolicy = skillAttributesDefRepo.findByProjectIdAndSkillIdAndType(
+                project.projectId, invalidSkill.skillId, AchievementExpiration.toString())
+        skillAttributeService.convertAttrs(storedPolicy, ExpirationAttrs).calendarCycleCutoff == null
+
+        where:
+        interval << [300_000_000, Integer.MAX_VALUE]
     }
 
     def "stored daily interval #interval only affects learner summaries and credit renewal when valid"() {
