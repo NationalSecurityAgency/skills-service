@@ -1111,7 +1111,11 @@ class QuizRunService {
             quizNotificationService.sendGradingRequestNotifications(quizDef, userId)
         }
 
-        gradedResult.associatedSkillResults = reportAnyAssociatedSkills(userQuizAttempt, quizDef)
+        String requesterId = userInfoService.currentUserId
+        gradedResult.associatedSkillResults = reportAnyAssociatedSkills(userQuizAttempt, quizDef).findAll { SkillEventResult result ->
+            !inviteOnlyProjectService.isInviteOnlyProject(result.projectId) ||
+                    (requesterId && inviteOnlyProjectService.canUserAccess(result.projectId, requesterId))
+        }
         gradedResult.started = userQuizAttempt.started
         gradedResult.completed = userQuizAttempt.completed
         return gradedResult

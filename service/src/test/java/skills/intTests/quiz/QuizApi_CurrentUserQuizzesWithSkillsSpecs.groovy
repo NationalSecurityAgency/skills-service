@@ -275,7 +275,7 @@ class QuizApi_CurrentUserQuizzesWithSkillsSpecs extends InviteOnlyBaseSpec {
 
     }
 
-    def "get quiz attempts - invite-only project skills are not returned for unauthorized users"() {
+    def "quiz completion and history hide invite-only project skills from unauthorized users"() {
         SkillsService rootSkillsService = createRootSkillService()
 
         List<SkillsService> allUsers = getRandomUserServices(4)
@@ -337,10 +337,20 @@ class QuizApi_CurrentUserQuizzesWithSkillsSpecs extends InviteOnlyBaseSpec {
         runQuizOrSurvey(invitedToAllProjects, 2)
 
         runQuizOrSurvey(invitedToOneProject, 1)
-        runQuizOrSurvey(invitedToOneProject, 2)
+        Integer invitedAttemptId = runQuizOrSurvey(invitedToOneProject, 2, 0, false)
 
         runQuizOrSurvey(otherUser, 1)
-        runQuizOrSurvey(otherUser, 2)
+        Integer uninvitedAttemptId = runQuizOrSurvey(otherUser, 2, 0, false)
+
+        when:
+        Map invitedCompletion = invitedToOneProject.completeQuizAttempt(quiz1.quizId, invitedAttemptId).body
+        Map uninvitedCompletion = otherUser.completeQuizAttempt(quiz1.quizId, uninvitedAttemptId).body
+
+        then:
+        invitedCompletion.passed
+        invitedCompletion.associatedSkillResults*.projectId.toSet() == [proj1Skills[0].projectId, proj2Skills[0].projectId, proj4Skills[0].projectId].toSet()
+        uninvitedCompletion.passed
+        uninvitedCompletion.associatedSkillResults*.projectId.toSet() == [proj2Skills[0].projectId, proj4Skills[0].projectId].toSet()
 
         when:
         def invitedToAllRes = invitedToAllProjects.getCurrentUserQuizAttempts()
