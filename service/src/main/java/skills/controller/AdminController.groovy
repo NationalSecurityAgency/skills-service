@@ -777,6 +777,12 @@ class AdminController {
             } catch (DateTimeException | IllegalArgumentException ignored) {
                 SkillsValidator.isTrue(false, 'Expiration interval (every) advances the next expiration date outside the supported range.', projectId, skillId)
             }
+        } else if (expirationType == ExpirationAttrs.DAILY) {
+            try {
+                UserAchievementExpirationService.calculateDailyExpirationCutoff(skillExpirationAttrsRequest.every, LocalDateTime.now())
+            } catch (IllegalArgumentException ex) {
+                SkillsValidator.isTrue(false, ex.message, projectId, skillId)
+            }
         }
         skillAttributeService.saveExpirationAttrs(projectId, skillId, skillExpirationAttrsRequest)
         return new RequestResult(success: true)

@@ -223,7 +223,7 @@ class UserAchievementExpirationService {
         if (calendarExpiration) {
             return expirationAttrs.nextExpirationDate.toLocalDateTime().isBefore(now) ? check : null
         } else if (dailyExpiration) {
-            LocalDateTime achievedOnOlderThan = now.minusDays(expirationAttrs.every)
+            LocalDateTime achievedOnOlderThan = calculateDailyExpirationCutoff(expirationAttrs.every, now)
             check.expireBefore = achievedOnOlderThan.toDate()
             if (expirationAttrs.emailNotificationsEnabled) {
                 check.warnBefore = achievedOnOlderThan.plusDays(calculateNotificationDays(expirationAttrs.every)).toDate()
@@ -638,6 +638,16 @@ class UserAchievementExpirationService {
             }
         }
         return true
+    }
+
+    static LocalDateTime calculateDailyExpirationCutoff(int interval, LocalDateTime asOf) {
+        LocalDateTime cutoff = asOf.minusDays(interval)
+        // Discovery casts ISO local timestamps in PostgreSQL. Keep the year unsigned and
+        // four digits, and check before converting to Date, which can lose the era.
+        if (cutoff.year < 1 || cutoff.year > 9999) {
+            throw new IllegalArgumentException('Expiration interval (every) places the daily cutoff outside the supported timestamp range.')
+        }
+        return cutoff
     }
 
     static Date calculateNextCalendarExpirationDate(ExpirationAttrs expirationAttrs, LocalDateTime asOf) {

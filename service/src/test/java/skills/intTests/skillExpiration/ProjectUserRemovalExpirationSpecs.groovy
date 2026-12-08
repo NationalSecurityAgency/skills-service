@@ -507,6 +507,33 @@ class ProjectUserRemovalExpirationSpecs extends DefaultIntSpec {
         expirationType << [ExpirationAttrs.DAILY, ExpirationAttrs.MONTHLY]
     }
 
+    def "daily expiration skips a stored out-of-range interval and expires skills in another project"() {
+        Map invalidSkill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        Map validSkill = createSkill(2, 1, 1, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [invalidSkill])
+        skillsService.createProjectAndSubjectAndSkills(createProject(2), createSubject(2, 1), [validSkill])
+        String userId = getRandomUsers(1)[0]
+        Date performedOn = new Date() - 10
+        assert skillsService.addSkill(invalidSkill, userId, performedOn).body.skillApplied
+        assert skillsService.addSkill(validSkill, userId, performedOn).body.skillApplied
+
+        // Bypass the save endpoint to simulate a policy stored before validation was added.
+        skillAttributeService.saveAttrs(invalidSkill.projectId, invalidSkill.skillId, SkillAttributesDef.SkillAttributesType.AchievementExpiration,
+                new ExpirationAttrs(expirationType: ExpirationAttrs.DAILY, every: Integer.MAX_VALUE))
+        skillsService.saveSkillExpirationAttributes(validSkill.projectId, validSkill.skillId,
+                [expirationType: ExpirationAttrs.DAILY, every: 7])
+
+        when:
+        int skippedSkills = expirationService.checkAndExpireSkills(expirationService.getSkillAttributesForExpirationCheck())
+
+        then:
+        skippedSkills == 1
+        skillsService.getPerformedSkills(userId, invalidSkill.projectId).data*.skillId == [invalidSkill.skillId]
+        skillsService.getExpiredSkills(invalidSkill.projectId, '', '').data.empty
+        skillsService.getPerformedSkills(userId, validSkill.projectId).totalCount == 0
+        skillsService.getExpiredSkills(validSkill.projectId, '', '').data*.userId == [userId]
+    }
+
     def "#expirationType expiration processes later projects when calendar #phase is blocked"() {
         String projectId = 'TestProject1'
         String otherProjectId = 'TestProject2'

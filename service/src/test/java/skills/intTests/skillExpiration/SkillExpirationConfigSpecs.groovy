@@ -203,6 +203,34 @@ class SkillExpirationConfigSpecs extends DefaultIntSpec {
         interval << [300_000_000, Integer.MAX_VALUE]
     }
 
+    def "reject daily interval #interval when the cutoff is outside the supported timestamp range"() {
+        Map project = createProject(1)
+        Map subject = createSubject(1, 1)
+        Map skill = createSkill(1, 1, 1)
+        skillsService.createProjectAndSubjectAndSkills(project, subject, [skill])
+        skillsService.saveSkillExpirationAttributes(project.projectId, skill.skillId,
+                [expirationType: ExpirationAttrs.DAILY, every: 7])
+
+        when:
+        skillsService.saveSkillExpirationAttributes(project.projectId, skill.skillId,
+                [expirationType: ExpirationAttrs.DAILY, every: interval])
+
+        then:
+        SkillsClientException exception = thrown()
+        exception.httpStatus == HttpStatus.BAD_REQUEST
+        Map error = exception.res.body
+        error.errorCode == 'BadParam'
+        error.explanation == 'Expiration interval (every) places the daily cutoff outside the supported timestamp range.'
+        error.projectId == project.projectId
+        error.skillId == skill.skillId
+        Map savedSettings = skillsService.getSkillExpirationAttributes(project.projectId, skill.skillId)
+        savedSettings.expirationType == ExpirationAttrs.DAILY
+        savedSettings.every == 7
+
+        where:
+        interval << [2_000_000, Integer.MAX_VALUE]
+    }
+
     def "save never expiration without an interval or date"() {
         Map project = createProject(1)
         Map subject = createSubject(1, 1)
