@@ -26,6 +26,7 @@ import skills.services.attributes.ExpirationAttrs
 import skills.services.attributes.SkillAttributeService
 import skills.storage.model.SkillAttributesDef
 import skills.storage.model.SkillDef
+import skills.storage.model.auth.RoleName
 
 import static skills.intTests.utils.SkillsFactory.*
 
@@ -184,7 +185,10 @@ class QuizAndSurveyRetakesSpecs extends DefaultIntSpec {
         learner.reportQuizAnswer(quiz.quizId, attempt.id, attempt.questions[0].answerOptions[0].id)
         assert learner.completeQuizAttempt(quiz.quizId, attempt.id).body.passed
         if (inviteOnly) {
-            skillsService.changeSetting(project.projectId, 'invite_only', [projectId: project.projectId, setting: 'invite_only', value: 'true'])
+            skillsService.configuredProjectAsInviteOnly(project.projectId)
+        }
+        if (approver) {
+            skillsService.addUserRole(learner.userName, project.projectId, RoleName.ROLE_PROJECT_APPROVER.name())
         }
         Map skillContext = [projectId: project.projectId, skillId: skill.skillId]
 
@@ -200,11 +204,13 @@ class QuizAndSurveyRetakesSpecs extends DefaultIntSpec {
         e.message.contains(survey ? 'has already taken this survey' : 'already took and passed this quiz')
 
         where:
-        assessmentType | skillAccess                  | inviteOnly
-        'Quiz'         | 'linked to a different quiz' | false
-        'Survey'       | 'linked to a different quiz' | false
-        'Quiz'         | 'in an invite-only project'  | true
-        'Survey'       | 'in an invite-only project'  | true
+        assessmentType | skillAccess                                          | inviteOnly | approver
+        'Quiz'         | 'linked to a different quiz'                         | false      | false
+        'Survey'       | 'linked to a different quiz'                         | false      | false
+        'Quiz'         | 'in an invite-only project'                          | true       | false
+        'Survey'       | 'in an invite-only project'                          | true       | false
+        'Quiz'         | 'in an invite-only project with approver access only' | true       | true
+        'Survey'       | 'in an invite-only project with approver access only' | true       | true
     }
 
     def "ability to retake completed surveys when MultipleTakes=true"() {

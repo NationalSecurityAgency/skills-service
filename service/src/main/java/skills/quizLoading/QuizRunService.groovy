@@ -195,7 +195,7 @@ class QuizRunService {
         if (inviteOnlyProjectService.isInviteOnlyProject(skill.projectId)) {
             UserInfo currentUser = userInfoService.currentUser
             boolean isRootLearner = currentUser?.username?.equalsIgnoreCase(userId) && userInfoService.isCurrentUserASuperDuperUser()
-            if (currentUser?.proxied || (!isRootLearner && !inviteOnlyProjectService.canUserAccess(skill.projectId, userId, true))) {
+            if (currentUser?.proxied || (!isRootLearner && !inviteOnlyProjectService.canUserAccess(skill.projectId, userId))) {
                 return false
             }
         }
