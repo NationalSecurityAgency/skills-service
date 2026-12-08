@@ -20,6 +20,7 @@ import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import skills.auth.UserInfo
 import skills.controller.exceptions.ErrorCode
 import skills.controller.exceptions.SkillException
 import skills.controller.request.model.BatchSkillEventRequest
@@ -59,28 +60,18 @@ class BatchReportService {
         BatchSkillEventResult batchResults = new BatchSkillEventResult()
         ArrayList<SkillEventResult> results = new ArrayList<>()
 
-        Map<String, UserResolution> userResolutions = [:]
+        Map<String, List<UserInfo>> userInfoCache = Collections.synchronizedMap(new HashMap<>())
         Map<String, String> userIdForDisplayCache = Collections.synchronizedMap(new HashMap<>())
-        for (String userIdToProcessTmp : batchSkillEventRequest.getUserIds()) {
+        userIdLoop: for(String userIdToProcessTmp : batchSkillEventRequest.getUserIds()) {
             String userIdToProcess = InputSanitizer.sanitizeNoSafeList(userIdToProcessTmp)
-            UserResolution resolution = userResolutions.computeIfAbsent(userIdToProcessTmp) {
+            for (String skillId : skillIds) {
+                SkillEventResult result = null
                 try {
                     if (!userIdToProcess || !userIdToProcessTmp?.equalsIgnoreCase(userIdToProcess)) {
                         throw new SkillException("Provided user id [${userIdToProcessTmp}] is not in a supported format")
                     }
-                    return new UserResolution(skillEventProcessor.resolveUserId(userIdToProcess, batchSkillEventRequest.userSuggestOption), null)
-                } catch (SkillException e) {
-                    return new UserResolution(null, e)
-                }
-            }
-            for (String skillId : skillIds) {
-                SkillEventResult result = null
-                try {
-                    if (resolution.failure()) {
-                        throw resolution.failure()
-                    }
-                    result = skillEventProcessor.processSkillForUserInItsOwnTransaction(projectId, skillId, resolution.userId(), incomingDate,
-                            userIdForDisplayCache)
+                    result = skillEventProcessor.processSkillForUserInItsOwnTransaction(projectId, skillId, userIdToProcess, incomingDate,
+                            batchSkillEventRequest.getUserSuggestOption(), userInfoCache, userIdForDisplayCache)
                 } catch(SkillException ske) {
                     log.error("Error applying skill [{}], user [{}], error [{}]", skillId, userIdToProcess, ske.getMessage())
 
@@ -112,8 +103,6 @@ class BatchReportService {
 
         return batchResults
     }
-
-    private record UserResolution(String userId, SkillException failure) {}
 
     private static SkillEventResult createNewEventResult(String failureMessage, String projectId, String skillId, String userId) {
         SkillEventResult res = new SkillEventResult()
