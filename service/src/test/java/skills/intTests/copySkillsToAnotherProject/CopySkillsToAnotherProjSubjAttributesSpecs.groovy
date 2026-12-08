@@ -16,15 +16,26 @@
 package skills.intTests.copySkillsToAnotherProject
 
 
+import org.springframework.beans.factory.annotation.Autowired
 import skills.intTests.copyProject.CopyIntSpec
 import skills.services.attributes.ExpirationAttrs
+import skills.services.attributes.SkillAttributeService
+import skills.storage.model.SkillAttributesDef
 import skills.storage.model.SkillDef
+import skills.storage.repos.SkillAttributesDefRepo
 
 import java.time.LocalDateTime
 
 import static skills.intTests.utils.SkillsFactory.*
+import static skills.storage.model.SkillAttributesDef.SkillAttributesType.AchievementExpiration
 
 class CopySkillsToAnotherProjSubjAttributesSpecs extends CopyIntSpec {
+
+    @Autowired
+    SkillAttributeService skillAttributeService
+
+    @Autowired
+    SkillAttributesDefRepo skillAttributesDefRepo
 
     def "skill attributes are properly copied - skills were under a subject"() {
         def p1 = createProject(1)
@@ -374,6 +385,42 @@ class CopySkillsToAnotherProjSubjAttributesSpecs extends CopyIntSpec {
         p2Skill2ExpirationAttrs.every == p1Skill2ExpirationAttrs.every
         p2Skill2ExpirationAttrs.monthlyDay == p1Skill2ExpirationAttrs.monthlyDay
         p2Skill2ExpirationAttrs.nextExpirationDate == p1Skill2ExpirationAttrs.nextExpirationDate
+    }
+
+    def "copying a skill with an in-progress #expirationType expiration cycle clears the cutoff"() {
+        Map sourceProject = createProject(1)
+        Map skill = createSkill(1, 1, 1)
+        skillsService.createProjectAndSubjectAndSkills(sourceProject, createSubject(1, 1), [skill])
+        Map targetProject = createProject(2)
+        Map targetSubject = createSubject(2, 1)
+        skillsService.createProjectAndSubjectAndSkills(targetProject, targetSubject, [])
+
+        Date dueDate = new Date() - 2
+        Date sourceCutoff = new Date() - 1
+        skillAttributeService.saveAttrs(sourceProject.projectId, skill.skillId, AchievementExpiration,
+                new ExpirationAttrs(expirationType: expirationType, every: 2, monthlyDay: ExpirationAttrs.FIRST_DAY_OF_MONTH,
+                        nextExpirationDate: dueDate, emailNotificationsEnabled: true, calendarCycleCutoff: sourceCutoff))
+
+        when:
+        skillsService.copySkillDefsIntoAnotherProjectSubject(sourceProject.projectId, [skill.skillId], targetProject.projectId, targetSubject.subjectId)
+
+        then:
+        Map settings = skillsService.getSkillExpirationAttributes(targetProject.projectId, skill.skillId)
+        settings.expirationType == expirationType
+        settings.every == 2
+        settings.monthlyDay == ExpirationAttrs.FIRST_DAY_OF_MONTH
+        settings.emailNotificationsEnabled == true
+
+        and: 'the internal cutoff is cleared only on the copy'
+        SkillAttributesDef copied = skillAttributesDefRepo.findByProjectIdAndSkillIdAndType(targetProject.projectId, skill.skillId, AchievementExpiration.name())
+        ExpirationAttrs copiedAttrs = skillAttributeService.convertAttrs(copied, ExpirationAttrs)
+        copiedAttrs.calendarCycleCutoff == null
+        copiedAttrs.nextExpirationDate == dueDate
+        SkillAttributesDef source = skillAttributesDefRepo.findByProjectIdAndSkillIdAndType(sourceProject.projectId, skill.skillId, AchievementExpiration.name())
+        skillAttributeService.convertAttrs(source, ExpirationAttrs).calendarCycleCutoff == sourceCutoff
+
+        where:
+        expirationType << [ExpirationAttrs.MONTHLY, ExpirationAttrs.YEARLY]
     }
 
     def "skill video attributes are copied"() {
