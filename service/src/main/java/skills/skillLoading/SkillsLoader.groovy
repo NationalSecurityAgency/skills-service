@@ -602,7 +602,7 @@ class SkillsLoader {
         Integer todayPoints = userPointsRepo.calculatePointsForSingleSkillForADay(userId, skillDef.id, new Date().clearTime()) ?: 0
         Date achievedOn = achievedLevelRepository.getAchievedDateByUserIdAndProjectIdAndSkillId(userId, crossProjectId ?: projectId, skillId)
 
-        ExpirationAttrs expirationAttrs = skillAttributeService.getExpirationAttrs(projectId, skillId)
+        ExpirationAttrs expirationAttrs = skillAttributeService.getExpirationAttrs(skillProjectId, skillId)
         Date expirationDate
         Date mostRecentlyPerformedOn
         Date lastExpirationDate
@@ -614,7 +614,7 @@ class SkillsLoader {
                 expirationDate = expirationAttrs.nextExpirationDate
             }
             if(!achievedOn) {
-                def expiredSkill = expiredUserAchievementRepo.findMostRecentExpirationForSkill(projectId, userId, skillId)
+                def expiredSkill = expiredUserAchievementRepo.findMostRecentExpirationForSkill(skillProjectId, userId, skillId)
                 if (expiredSkill) {
                     lastExpirationDate = expiredSkill.expiredOn
                 }

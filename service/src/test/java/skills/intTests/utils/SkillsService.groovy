@@ -1079,12 +1079,14 @@ class SkillsService {
     }
 
     def getCrossProjectSkillSummary(String userId, String projId, String otherProjectId, String skillId, int version = -1) {
-        userId = getUserId(userId)
-        String url = "/projects/${projId}/projects/${otherProjectId}/skills/${skillId}/summary?userId=${userId}"
-        if (version >= 0) {
-            url += "&version=${version}"
+        Map params = [:]
+        if (userId) {
+            params.userId = getUserId(userId)
         }
-        wsHelper.apiGet(url)
+        if (version >= 0) {
+            params.version = version
+        }
+        wsHelper.apiGet("/projects/${projId}/projects/${otherProjectId}/skills/${skillId}/summary", params)
     }
 
     def getCrossProjectSkillSummaryWithSubject(String userId, String projId, String otherProjectId, String subject, String skillId, int version = -1) {
