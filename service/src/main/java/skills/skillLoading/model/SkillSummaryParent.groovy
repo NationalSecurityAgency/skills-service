@@ -25,9 +25,9 @@ class SkillSummaryParent {
     String skillId
     String skill
 
-    int points
+    Integer points = 0
     int totalPoints
-    int todaysPoints
+    Integer todaysPoints = 0
 
     boolean crossProject
 

@@ -212,7 +212,10 @@ const sourceSkillUrl = computed(() => {
       :index="index"
       :child-skill-highlight-string="childSkillHighlightString"
       :type="type" />
-    <div class="mt-1">
+    <Message v-if="skill.points == null" :closable="false" data-cy="skillProgressUnavailable">
+      Learner progress is unavailable in this view.
+    </Message>
+    <div v-else class="mt-1">
       <router-link
         v-if="toRoute"
         :to="toRoute"
@@ -267,8 +270,8 @@ const sourceSkillUrl = computed(() => {
           v-if="skill && skill.achievedOn && !$slots['achievement-row']"
           :date="skill.achievedOn" class="mt-2" />
 
-        <partial-points-alert v-if="!enableDrillDown" :skill="skill" :is-locked="isSkillLocked" />
-        <skills-summary-cards v-if="!isSkillLocked" :skill="skill" class="mt-4" />
+        <partial-points-alert v-if="!enableDrillDown && skill.points != null" :skill="skill" :is-locked="isSkillLocked" />
+        <skills-summary-cards v-if="!isSkillLocked && skill.points != null" :skill="skill" class="mt-4" />
         <catalog-import-status :skill="skill" />
         <skill-video v-if="skill"
                      :skill="skill"

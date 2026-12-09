@@ -103,7 +103,7 @@ export const useSkillsDisplayService = () => {
       groupId
     }
     copy.meta = {
-      complete: skill.points >= skill.totalPoints,
+      complete: skill.points != null && skill.points >= skill.totalPoints,
       withoutProgress: skill.points === 0,
       inProgress: skill.points > 0 && skill.points < skill.totalPoints,
       pendingApproval: skill.selfReporting && skill.selfReporting.requestedOn && !skill.selfReporting.rejectedOn,

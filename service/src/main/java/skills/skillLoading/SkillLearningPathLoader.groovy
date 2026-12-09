@@ -61,8 +61,9 @@ class SkillLearningPathLoader {
     @Transactional(readOnly = true)
     SkillSummary loadSharedSkillSummary(String projectId, String userId, String crossProjectId, String skillId, String subjectId) {
         boolean inheritedPrerequisite = sharedSkillAccessService.validateReadAccess(projectId, crossProjectId, skillId)
+        boolean includeProgress = skillsDepsService.canReadProjectProgress(crossProjectId, userId)
         // The summary loader keeps its normal eligibility check for full-access reads.
-        return skillsLoader.loadSkillSummary(projectId, userId, crossProjectId, skillId, subjectId, inheritedPrerequisite)
+        return skillsLoader.loadSkillSummary(projectId, userId, crossProjectId, skillId, subjectId, inheritedPrerequisite, includeProgress)
     }
 
     @Transactional(readOnly = true)
@@ -96,9 +97,9 @@ class SkillLearningPathLoader {
                                                       List<SkillDefGraphRes> successors) {
         Map<Integer, Requirements> requirementsBySkill = [:]
         Map<Integer, Boolean> achievementBySkill = [:]
-        Map<String, Boolean> accessibleProjects = [(projectId): true]
+        Map<String, Boolean> readableProgressProjects = [(projectId): true]
         Set<Candidate> visited = []
-        for (SkillDefGraphRes successor : successors.findAll { SkillDefGraphRes node -> !node.achieved }) {
+        for (SkillDefGraphRes successor : successors.findAll { SkillDefGraphRes node -> node.achieved == false }) {
             SkillDef root = skillDefRepo.findByProjectIdAndSkillIdIgnoreCaseAndType(successor.projectId, successor.skillId, successor.type)
             if (!root) continue
             Deque<Candidate> pending = new ArrayDeque<>()
@@ -120,7 +121,9 @@ class SkillLearningPathLoader {
                 List<AccessNode> visibleInContext = candidate.includeNativeRequirements ?
                         requirements.nativeRequirements + requirements.badgeRequirements : requirements.badgeRequirements
                 visibleInContext.each { AccessNode requirement ->
-                    if (accessibleProjects.computeIfAbsent(requirement.projectId) { String id -> skillsDepsService.canAccessProject(id) }) {
+                    if (readableProgressProjects.computeIfAbsent(requirement.projectId) { String id ->
+                        skillsDepsService.canAccessProject(id) && skillsDepsService.canReadProjectProgress(id, userId)
+                    }) {
                         visible.putIfAbsent(requirement.id, requirement)
                     }
                 }
@@ -154,6 +157,6 @@ class SkillLearningPathLoader {
 
     private List<SkillRelationship> loadVisibleDependencies(String projectId, String userId, String skillId) {
         SkillDependencyInfo info = skillsLoader.loadSkillDependencyInfo(projectId, userId, skillId)
-        return skillsDepsService.filterAccessibleDependencies(projectId, skillId, info.dependencies)
+        return skillsDepsService.filterAccessibleDependencies(projectId, skillId, info.dependencies, userId)
     }
 }

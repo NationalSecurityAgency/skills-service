@@ -224,7 +224,7 @@ const iconClass = computed(() => {
         </Tag>
       </div>
     </div>
-    <div class="text-right justify-end flex flex-col"
+    <div v-if="skill.points != null" class="text-right justify-end flex flex-col"
           :class="{ 'text-green-700 dark:text-green-400 sd-theme-primary-color' : isSkillComplete }"
          data-cy="skillProgress-ptsOverProgressBard">
 

@@ -566,7 +566,7 @@ class SkillsLoader {
 
     @Transactional(readOnly = true)
     SkillSummary loadSkillSummary(String projectId, String userId, String crossProjectId, String skillId, String subjectId,
-                                 boolean inheritedPrerequisite = false) {
+                                  boolean inheritedPrerequisite = false, boolean includeProgress = true) {
         ProjDef projDef = getProjDef(userId, crossProjectId ?: projectId)
         String skillProjectId = crossProjectId ?: projectId
         SkillDefWithExtra skillDef = subjectId && !crossProjectId ?
@@ -599,12 +599,17 @@ class SkillsLoader {
             dependencyValidator.validateDependencyEligibility(projectId, skillDef)
         }
 
-        UserPoints up = userPointsRepo.findByProjectIdAndUserIdAndSkillId(crossProjectId ?: projectId, userId, skillId)
-        Integer points = up ? up.points : 0
-        Integer todayPoints = userPointsRepo.calculatePointsForSingleSkillForADay(userId, skillDef.id, new Date().clearTime()) ?: 0
-        Date achievedOn = achievedLevelRepository.getAchievedDateByUserIdAndProjectIdAndSkillId(userId, crossProjectId ?: projectId, skillId)
+        boolean readOnly = inheritedPrerequisite || !includeProgress
+        Integer points
+        Integer todayPoints
+        Date achievedOn
+        if (includeProgress) {
+            points = userPointsRepo.findByProjectIdAndUserIdAndSkillId(skillProjectId, userId, skillId)?.points ?: 0
+            todayPoints = userPointsRepo.calculatePointsForSingleSkillForADay(userId, skillDef.id, new Date().clearTime()) ?: 0
+            achievedOn = achievedLevelRepository.getAchievedDateByUserIdAndProjectIdAndSkillId(userId, skillProjectId, skillId)
+        }
 
-        ExpirationAttrs expirationAttrs = inheritedPrerequisite ? null : skillAttributeService.getExpirationAttrs(skillProjectId, skillId)
+        ExpirationAttrs expirationAttrs = readOnly ? null : skillAttributeService.getExpirationAttrs(skillProjectId, skillId)
         Date expirationDate
         Date mostRecentlyPerformedOn
         Date lastExpirationDate
@@ -636,7 +641,7 @@ class SkillsLoader {
             }
         }
 
-        if (skillDef.copiedFrom != null && skillDef.selfReportingType) {
+        if (includeProgress && skillDef.copiedFrom != null && skillDef.selfReportingType) {
             // because of the catalog's async nature when self-approval honor skill is submitted todaysPoints and points are not consistent on the imported side
             // this is because todaysPoints are calculated from UserPerformedSkill but points come from UserPoints; UserPerformedSkill
             // is shared in the catalog exported/imported skills but UserPoints are duplicated and asynchronously synced
@@ -649,7 +654,7 @@ class SkillsLoader {
 
         SkillDependencySummary skillDependencySummary
         def badgeDependencySummary = []
-        if (!crossProjectId) {
+        if (!crossProjectId && includeProgress) {
             skillDependencySummary = dependencySummaryLoader.loadDependencySummary(userId, projectId, skillId)
             badges.each(it -> {
                 SkillDependencySummary badgeSummary = dependencySummaryLoader.loadDependencySummary(userId, projectId, it.badgeId)
@@ -659,7 +664,7 @@ class SkillsLoader {
             })
         }
 
-        QuizToSkillDefRepo.QuizNameAndId quizNameAndId = !inheritedPrerequisite && skillDef.selfReportingType == SkillDef.SelfReportingType.Quiz ?
+        QuizToSkillDefRepo.QuizNameAndId quizNameAndId = !readOnly && skillDef.selfReportingType == SkillDef.SelfReportingType.Quiz ?
             quizToSkillDefRepo.getQuizIdBySkillIdRef(skillDef.copiedFrom ?: skillDef.id) : null
 
         SettingsResult helpUrlRootSetting = settingsService.getProjectSetting(crossProjectId ?: projectId, PROP_HELP_URL_ROOT)
@@ -669,7 +674,7 @@ class SkillsLoader {
         boolean isReusedSkill = SkillReuseIdUtil.isTagged(unsanitizedName)
 
         // Inherited content access is not permission to load source-project learner records.
-        List<ApprovalEvent> approvalHistory = inheritedPrerequisite ? [] : approvalHistoryLoader.loadApprovalHistory(skillDef, userId, quizNameAndId)
+        List<ApprovalEvent> approvalHistory = readOnly ? [] : approvalHistoryLoader.loadApprovalHistory(skillDef, userId, quizNameAndId)
         return new SkillSummary(
                 projectId: skillDef.projectId,
                 projectName: InputSanitizer.unsanitizeName(projDef.name),
@@ -694,9 +699,9 @@ class SkillsLoader {
                 dependencyInfo: skillDependencySummary,
                 badgeDependencyInfo: badgeDependencySummary,
                 crossProject: crossProjectId != null,
-                readOnly: inheritedPrerequisite,
+                readOnly: readOnly,
                 achievedOn: achievedOn,
-                selfReporting: inheritedPrerequisite ? new SelfReportingInfo(enabled: false) : loadSelfReporting(userId, skillDef, quizNameAndId, achievedOn),
+                selfReporting: readOnly ? new SelfReportingInfo(enabled: false) : loadSelfReporting(userId, skillDef, quizNameAndId, achievedOn),
                 type: skillDef.type,
                 copiedFromProjectId: isReusedSkill ? null : skillDef.copiedFromProjectId,
                 copiedFromProjectName: isReusedSkill ? null : InputSanitizer.unsanitizeName(copiedFromProjectName),

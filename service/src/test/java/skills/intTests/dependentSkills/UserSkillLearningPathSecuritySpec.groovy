@@ -422,6 +422,65 @@ class UserSkillLearningPathSecuritySpec extends DefaultIntSpec {
         indirectSummary.statusCode == HttpStatus.BAD_REQUEST
     }
 
+    def "inherited progress requires a source-project preview role for another learner"() {
+        Map fixture = createNestedBadgeFixture()
+        List<String> users = getRandomUsers(2)
+        SkillsService viewer = createService(users[0])
+        SkillsService learner = createService(users[1])
+        String viewingProjectId = fixture.projects[0].projectId
+        String sourceProjectId = fixture.projects[2].projectId
+        Map sourceSkill = fixture.skills[2][0]
+        skillsService.addSkill(fixture.skills[2][1], learner.userName, new Date())
+        skillsService.addSkill(sourceSkill, learner.userName, new Date())
+        protectProject(sourceProjectId, 'invite-only')
+        grantSourceRole(viewer, viewingProjectId, viewingRole)
+        grantSourceRole(viewer, sourceProjectId, RoleName.ROLE_PRIVATE_PROJECT_USER)
+        grantSourceRole(learner, sourceProjectId, RoleName.ROLE_PRIVATE_PROJECT_USER)
+        String subjectPath = withSubject ? "subjects/${sourceSkill.subjectId}/" : ''
+        String summaryPath = "/projects/${viewingProjectId}/projects/${sourceProjectId}/${subjectPath}skills/${sourceSkill.skillId}/summary"
+        String learningPath = "/projects/${viewingProjectId}/skills/${fixture.skills[0][1].skillId}/learningPath"
+        Map query = [userId: learner.getUsername(learner.userName), idType: 'ID']
+
+        when:
+        Map content = viewer.wsHelper.apiGet(summaryPath, query)
+        Map own = learner.wsHelper.apiGet(summaryPath)
+        Map path = viewer.wsHelper.apiGet(learningPath, query)
+
+        then:
+        content.skill == sourceSkill.name
+        content.readOnly
+        content.points == null
+        content.todaysPoints == null
+        content.achievedOn == null
+        own.points == 100
+        own.todaysPoints == 100
+        own.achievedOn
+        Map sourceRequirement = path.dependencies.find { Map relationship ->
+            relationship.dependsOn.projectId == sourceProjectId && relationship.dependsOn.skillId == sourceSkill.skillId
+        }
+        sourceRequirement
+        sourceRequirement.achieved == null
+
+        when:
+        grantSourceRole(viewer, sourceProjectId, sourceRole)
+        Map summary = viewer.wsHelper.apiGet(summaryPath, query)
+        Map authorizedPath = viewer.wsHelper.apiGet(learningPath, query)
+
+        then:
+        summary.readOnly
+        summary.points == 100
+        summary.todaysPoints == 100
+        summary.achievedOn
+        authorizedPath.dependencies.find { Map relationship ->
+            relationship.dependsOn.projectId == sourceProjectId && relationship.dependsOn.skillId == sourceSkill.skillId
+        }.achieved == true
+
+        where:
+        viewingRole                    | sourceRole                     | withSubject
+        RoleName.ROLE_PROJECT_ADMIN    | RoleName.ROLE_PROJECT_APPROVER  | false
+        RoleName.ROLE_PROJECT_APPROVER | RoleName.ROLE_PROJECT_ADMIN     | true
+    }
+
     private static ResponseEntity<String> loadIndirectSummary(SkillsService learner, Map fixture, int skillIndex, boolean withSubject) {
         String subjectPath = withSubject ? "subjects/${fixture.skills[2][skillIndex].subjectId}/" : ''
         return learner.wsHelper.rawGet(

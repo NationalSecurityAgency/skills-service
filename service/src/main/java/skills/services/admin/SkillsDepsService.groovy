@@ -46,6 +46,7 @@ import skills.storage.repos.SkillDefRepo
 import skills.storage.repos.SkillEventsSupportRepo
 import skills.storage.repos.SkillRelDefRepo
 import skills.storage.repos.SkillShareDefRepo
+import skills.storage.repos.UserRoleRepo
 import skills.utils.InputSanitizer
 import skills.utils.Props
 
@@ -104,6 +105,9 @@ class SkillsDepsService {
 
     @Autowired
     UserInfoService userInfoService
+
+    @Autowired
+    UserRoleRepo userRoleRepo
 
     @Transactional(readOnly = true)
     boolean checkIfSkillInAnotherProjectPartOfLearningPath(String projId, String otherProj, String otherProjSkillId) {
@@ -208,11 +212,12 @@ class SkillsDepsService {
         List<Object[]> visibleRows = rows.findAll { row ->
             accessibleProjectIds.contains(row[5]) && accessibleProjectIds.contains(row[15])
         }
-        return convertToSkillsGraphRes(mapGraphEdges(visibleRows, userId, version))
+        Set<String> progressProjects = accessibleProjectIds.findAll { String id -> canReadProjectProgress(id, userId) }
+        return convertToSkillsGraphRes(mapGraphEdges(visibleRows, userId, version, progressProjects))
     }
 
     @Transactional(readOnly = true)
-    List<SkillRelationship> filterAccessibleDependencies(String projectId, String skillId, List<SkillRelationship> dependencies) {
+    List<SkillRelationship> filterAccessibleDependencies(String projectId, String skillId, List<SkillRelationship> dependencies, String userId) {
         Set<String> referencedProjectIds = dependencies.collectMany { SkillRelationship relationship ->
             [relationship.skill.projectId, relationship.dependsOn.projectId]
         }.toSet()
@@ -235,12 +240,15 @@ class SkillsDepsService {
             }
         }
         // Filtering a private intermediate node must also remove its now-disconnected descendants.
+        Map<String, Boolean> readableProgress = [:]
         return visibleRelationships.findAll { SkillRelationship relationship ->
             reachable.contains(dependencyKey(relationship.skill))
         }.collect { SkillRelationship relationship ->
             // Badge expansion can load relationships in other projects; flags must use the viewing project.
+            String sourceProjectId = relationship.dependsOn.projectId
+            boolean includeProgress = readableProgress.computeIfAbsent(sourceProjectId) { String id -> canReadProjectProgress(id, userId) }
             new SkillRelationship(skill: relationship.skill, dependsOn: relationship.dependsOn,
-                    achieved: relationship.achieved, crossProject: relationship.dependsOn.projectId != projectId)
+                    achieved: includeProgress ? relationship.achieved : null, crossProject: sourceProjectId != projectId)
         }
     }
 
@@ -251,6 +259,18 @@ class SkillsDepsService {
     @Transactional(readOnly = true)
     boolean canAccessProject(String projectId) {
         return filterAccessibleProjectIds([projectId] as Set<String>).contains(projectId)
+    }
+
+    @Transactional(readOnly = true)
+    boolean canReadProjectProgress(String projectId, String userId) {
+        UserInfo caller = userInfoService.getCurrentUser()
+        if (!caller?.username || !userId) return false
+        if (caller.username.equalsIgnoreCase(userId)) return true
+        if (caller.proxied) return false
+
+        // Request authorities are scoped to the viewing project. Check the role in the project that owns the progress.
+        return hasRootRole(caller.authorities) || userRoleRepo.existsByProjectIdAndUserIdAndRoleNameIn(projectId, caller.username.toLowerCase(),
+                [RoleName.ROLE_PROJECT_ADMIN, RoleName.ROLE_PROJECT_APPROVER])
     }
 
     @Transactional(readOnly = true)
@@ -270,9 +290,7 @@ class SkillsDepsService {
     private Set<String> filterAccessibleProjectIds(Set<String> projectIds) {
         UserInfo currentUser = userInfoService.getCurrentUser()
         String currentUserId = currentUser.username?.toLowerCase()
-        boolean isRoot = SecurityContextHolder.context.authentication?.authorities?.any { authority ->
-            authority instanceof UserSkillsGrantedAuthority && authority.role?.roleName == RoleName.ROLE_SUPER_DUPER_USER
-        }
+        boolean isRoot = hasRootRole(SecurityContextHolder.context.authentication?.authorities)
         boolean isCommunityMember = userCommunityService.isUserCommunityMember(currentUserId)
         return projectIds.findAll { String referencedProjectId ->
             (!userCommunityService.isUserCommunityOnlyProject(referencedProjectId) || isCommunityMember) &&
@@ -282,6 +300,11 @@ class SkillsDepsService {
         }.toSet()
     }
 
+    private static boolean hasRootRole(Collection<?> authorities) {
+        return authorities?.any { authority ->
+            authority instanceof UserSkillsGrantedAuthority && authority.role?.roleName == RoleName.ROLE_SUPER_DUPER_USER
+        } ?: false
+    }
 
     private static Comparator<SkillDefGraphRes> skillDefComparator = new Comparator<SkillDefGraphRes>() {
         @Override
@@ -360,14 +383,14 @@ class SkillsDepsService {
         return mapGraphEdges(edges, userId, version)
     }
 
-    private List<GraphSkillDefEdge> mapGraphEdges(List<Object[]> edges, String userId, Integer version) {
+    private List<GraphSkillDefEdge> mapGraphEdges(List<Object[]> edges, String userId, Integer version, Set<String> progressProjects = null) {
         if (!edges) {
             return []
         }
 
         List<TinyUserAchievement> achievedSkillsAndBadges = []
-        if (userId) {
-            Set<String> projectIds = edges.collectMany { [it[5], it[15]] }.toSet()
+        Set<String> projectIds = progressProjects == null ? edges.collectMany { [it[5], it[15]] }.toSet() : progressProjects
+        if (userId && projectIds) {
             achievedSkillsAndBadges = skillEventsSupportRepo.findTinyUserAchievementsForSkillsAndBadgesByUserIdAndProjectIds(userId, projectIds)
         }
         Set<Integer> achievedSkillRefIds = achievedSkillsAndBadges.collect { it.skillRefId }.toSet()
@@ -388,12 +411,13 @@ class SkillsDepsService {
                     totalPoints: row[8],
                     type: row[9],
                     containedSkills: null,
-                    achieved: achievedSkillRefIds.contains(row[0])
+                    achieved: projectIds.contains(row[5]) ? achievedSkillRefIds.contains(row[0]) : null
             )
 
             if(row[9] == SkillDef.ContainerType.Badge) {
                 from.containedSkills = badgeSkillsById.computeIfAbsent(row[0] as Integer) {
-                    getSkillsForLearningPathItem(row[5] as String, row[6] as String, row[2] as String, achievedSkillRefIds, version)
+                    getSkillsForLearningPathItem(row[5] as String, row[6] as String, row[2] as String,
+                            projectIds.contains(row[5]) ? achievedSkillRefIds : null, version)
                 }
             }
 
@@ -409,12 +433,13 @@ class SkillsDepsService {
                     totalPoints: row[18],
                     type: row[19],
                     containedSkills: null,
-                    achieved: achievedSkillRefIds.contains(row[10])
+                    achieved: projectIds.contains(row[15]) ? achievedSkillRefIds.contains(row[10]) : null
             )
 
             if(row[19] == SkillDef.ContainerType.Badge) {
                 to.containedSkills = badgeSkillsById.computeIfAbsent(row[10] as Integer) {
-                    getSkillsForLearningPathItem(row[15] as String, row[16] as String, row[12] as String, achievedSkillRefIds, version)
+                    getSkillsForLearningPathItem(row[15] as String, row[16] as String, row[12] as String,
+                            projectIds.contains(row[15]) ? achievedSkillRefIds : null, version)
                 }
             }
 
@@ -439,7 +464,8 @@ class SkillsDepsService {
                 pointIncrement: res.pointIncrement,
                 totalPoints: res.totalPoints,
                 type: res.type,
-                achieved: achievedSkillRefIds.contains(skillDefRepo.findByProjectIdAndSkillIdIgnoreCaseAndType(projectId, res.skillId, SkillDef.ContainerType.Skill)?.id)
+                achieved: achievedSkillRefIds == null ? null :
+                        achievedSkillRefIds.contains(skillDefRepo.findByProjectIdAndSkillIdIgnoreCaseAndType(projectId, res.skillId, SkillDef.ContainerType.Skill)?.id)
         ) }
         return skills
     }

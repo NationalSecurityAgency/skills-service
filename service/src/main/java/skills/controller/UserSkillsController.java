@@ -477,7 +477,7 @@ class UserSkillsController {
                                                        @RequestParam(name = "idType", required = false) String idType) {
         String userId = userInfoService.getUserName(userIdParam, true, idType);
         SkillDependencyInfo result = skillsLoader.loadSkillDependencyInfo(projectId, userId, skillId);
-        result.setDependencies(skillsDepsService.filterAccessibleDependencies(projectId, skillId, result.getDependencies()));
+        result.setDependencies(skillsDepsService.filterAccessibleDependencies(projectId, skillId, result.getDependencies(), userId));
         return result;
     }
 
