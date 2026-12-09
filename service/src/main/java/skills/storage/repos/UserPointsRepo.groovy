@@ -900,12 +900,18 @@ interface UserPointsRepo extends CrudRepository<UserPoints, Integer> {
       sdParent.projectId is null and sdParent.skillId=?2 and srd.type in ?3 and sdChild.version<=?4''')
     List<Object []> findGlobalChildrenAndTheirUserPoints(String userId, String skillId, List<SkillRelDef.RelationshipType> types, Integer version)
 
-    @Query('''select sdChild.id, achievement.id
+    @Query('''select sdChild.projectId as projectId, achievement.id as achievementId
     from SkillDef sdParent, SkillRelDef srd, SkillDef sdChild
     left join UserAchievement achievement on sdChild.projectId = achievement.projectId and sdChild.skillId = achievement.skillId and achievement.userId=?1
       where srd.parent=sdParent and  srd.child=sdChild and
       sdParent.projectId=?2 and sdParent.skillId=?3 and srd.type=?4 and sdChild.version<=?5''')
-    List<Object []> findChildrenAndTheirAchievements(String userId, String projectId, String skillId, SkillRelDef.RelationshipType type, Integer version)
+    List<PrerequisiteAchievement> findChildrenAndTheirAchievements(String userId, String projectId, String skillId, SkillRelDef.RelationshipType type, Integer version)
+
+    static interface PrerequisiteAchievement {
+        String getProjectId()
+        @Nullable
+        Integer getAchievementId()
+    }
 
     @Query('''select sdParent.id as parentId, sdChild.id as childId, achievement.id as achievementId
     from SkillDef sdParent, SkillRelDef srd, SkillDef sdChild

@@ -481,6 +481,38 @@ class UserSkillLearningPathSecuritySpec extends DefaultIntSpec {
         RoleName.ROLE_PROJECT_APPROVER | RoleName.ROLE_PROJECT_ADMIN     | true
     }
 
+    def "a native summary withholds aggregate completion when a prerequisite belongs to a protected source project"() {
+        Map fixture = createLearningPathFixture()
+        List<String> users = getRandomUsers(2)
+        SkillsService viewer = createService(users[0])
+        SkillsService learner = createService(users[1])
+        String projectId = fixture.project.projectId
+        String sourceProjectId = fixture.sourceProject.projectId
+        skillsService.addSkill(fixture.skills[0], learner.userName, new Date())
+        skillsService.addSkill(fixture.sourceSkills[0], learner.userName, new Date())
+        protectProject(sourceProjectId, 'invite-only')
+        grantSourceRole(viewer, projectId, RoleName.ROLE_PROJECT_ADMIN)
+        grantSourceRole(viewer, sourceProjectId, RoleName.ROLE_PRIVATE_PROJECT_USER)
+        grantSourceRole(learner, sourceProjectId, RoleName.ROLE_PRIVATE_PROJECT_USER)
+        String summaryPath = "/projects/${projectId}/skills/${fixture.skills[1].skillId}/summary"
+        Map query = [userId: learner.getUsername(learner.userName), idType: 'ID']
+
+        when:
+        Map preview = viewer.wsHelper.apiGet(summaryPath, query)
+        Map own = learner.wsHelper.apiGet(summaryPath)
+
+        then:
+        preview.dependencyInfo.numDirectDependents == 2
+        preview.dependencyInfo.achieved == null
+        own.dependencyInfo.achieved == true
+
+        when:
+        grantSourceRole(viewer, sourceProjectId, RoleName.ROLE_PROJECT_APPROVER)
+
+        then:
+        viewer.wsHelper.apiGet(summaryPath, query).dependencyInfo.achieved == true
+    }
+
     private static ResponseEntity<String> loadIndirectSummary(SkillsService learner, Map fixture, int skillIndex, boolean withSubject) {
         String subjectPath = withSubject ? "subjects/${fixture.skills[2][skillIndex].subjectId}/" : ''
         return learner.wsHelper.rawGet(

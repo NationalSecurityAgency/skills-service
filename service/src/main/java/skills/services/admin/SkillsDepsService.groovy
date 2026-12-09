@@ -46,7 +46,6 @@ import skills.storage.repos.SkillDefRepo
 import skills.storage.repos.SkillEventsSupportRepo
 import skills.storage.repos.SkillRelDefRepo
 import skills.storage.repos.SkillShareDefRepo
-import skills.storage.repos.UserRoleRepo
 import skills.utils.InputSanitizer
 import skills.utils.Props
 
@@ -105,9 +104,6 @@ class SkillsDepsService {
 
     @Autowired
     UserInfoService userInfoService
-
-    @Autowired
-    UserRoleRepo userRoleRepo
 
     @Transactional(readOnly = true)
     boolean checkIfSkillInAnotherProjectPartOfLearningPath(String projId, String otherProj, String otherProjSkillId) {
@@ -263,14 +259,7 @@ class SkillsDepsService {
 
     @Transactional(readOnly = true)
     boolean canReadProjectProgress(String projectId, String userId) {
-        UserInfo caller = userInfoService.getCurrentUser()
-        if (!caller?.username || !userId) return false
-        if (caller.username.equalsIgnoreCase(userId)) return true
-        if (caller.proxied) return false
-
-        // Request authorities are scoped to the viewing project. Check the role in the project that owns the progress.
-        return hasRootRole(caller.authorities) || userRoleRepo.existsByProjectIdAndUserIdAndRoleNameIn(projectId, caller.username.toLowerCase(),
-                [RoleName.ROLE_PROJECT_ADMIN, RoleName.ROLE_PROJECT_APPROVER])
+        return userInfoService.canReadProjectProgress(projectId, userId)
     }
 
     @Transactional(readOnly = true)
