@@ -351,7 +351,7 @@ class SkillsDepsService {
         SkillDefRes res = new SkillDefRes()
         Props.copy(skillDef, res)
         res.name = InputSanitizer.unsanitizeName(res.name)
-        if(skillDef.type != SkillDef.ContainerType.Badge) {
+        if (skillDef.type == SkillDef.ContainerType.Skill) {
             res.numPerformToCompletion = skillDef.totalPoints / res.pointIncrement
         }
         return res

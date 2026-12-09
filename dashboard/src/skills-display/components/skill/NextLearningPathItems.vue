@@ -16,11 +16,13 @@ limitations under the License.
 <script setup>
 import { computed } from 'vue'
 import { useDependencyNavigation } from '@/common-components/dependency/UseDependencyNavigation.js'
+import { useSkillsDisplayAttributesState } from '@/skills-display/stores/UseSkillsDisplayAttributesState.js'
 
 const props = defineProps({
   nextAvailableItem: { type: Object, default: null },
 })
 const navigation = useDependencyNavigation()
+const attributes = useSkillsDisplayAttributesState()
 const nextItem = computed(() => props.nextAvailableItem?.achieved ? null : props.nextAvailableItem)
 const nextRoute = computed(() => nextItem.value ? navigation.getRoute(nextItem.value, true) : null)
 </script>
@@ -32,7 +34,7 @@ const nextRoute = computed(() => nextItem.value ? navigation.getRoute(nextItem.v
        data-cy="nextLearningPathHint">
     <router-link :to="nextRoute"
                  class="flex w-full min-w-0 items-center gap-2 rounded-lg py-1 sd-theme-primary-color no-underline! focus-visible:outline-2 focus-visible:outline-offset-2"
-                 :aria-label="`Next in learning path, ${nextItem.type === 'Badge' ? 'badge' : 'skill'}: ${nextItem.name}`"
+                 :aria-label="`Next in learning path, ${attributes.displayNameBySkillType(nextItem.type).toLowerCase()}: ${nextItem.name}`"
                  :data-cy="`nextLearningPathHintItem_${nextItem.skillId}`">
       <Avatar icon="fas fa-route"
               size="large"

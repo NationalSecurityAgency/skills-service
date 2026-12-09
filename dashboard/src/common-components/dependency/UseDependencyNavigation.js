@@ -28,7 +28,7 @@ export const useDependencyNavigation = () => {
   const attributes = useSkillsDisplayAttributesState()
 
   const getAdminRoute = (item) => {
-    if (SkillType.isSkill(item.type)) {
+    if (SkillType.isSkill(item.type) || SkillType.isSkillsGroup(item.type)) {
       return skillRouteUtil.toRouteProps(item.projectId, item.subjectId, item.skillId, item.type, item.groupId)
     }
     return {
@@ -40,6 +40,13 @@ export const useDependencyNavigation = () => {
   const getSkillsDisplayRoute = (item) => {
     const currentProjectId = route.params.projectId || attributes.projectId
     const isCrossProject = item.isCrossProject ?? item.projectId !== currentProjectId
+    if (SkillType.isSkillsGroup(item.type)) {
+      if (isCrossProject || !item.subjectId) return null
+      return {
+        name: skillsDisplayInfo.getContextSpecificRouteName('skillsGroupDetails'),
+        params: { projectId: currentProjectId, subjectId: item.subjectId, groupId: item.skillId },
+      }
+    }
     if (isCrossProject && SkillType.isSkill(item.type)) {
       return {
         name: skillsDisplayInfo.getContextSpecificRouteName('crossProjectSkillDetails'),

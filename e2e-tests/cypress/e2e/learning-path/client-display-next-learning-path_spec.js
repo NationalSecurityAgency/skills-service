@@ -210,6 +210,19 @@ describe('Up Next learning path navigation', () => {
     cy.get('[data-cy="badge_badge1"] [data-cy="badgeTitle"]').should('contain.text', 'Badge 1')
   })
 
+  it('opens a recommended skills group on its group details page', () => {
+    cy.createSkillsGroup(1, 1, 1)
+    cy.addSkillToGroup(1, 1, 1, 5, { numPerformToCompletion: 1 })
+    cy.createSkillsGroup(1, 1, 1, { enabled: true })
+    cy.request('POST', '/admin/projects/proj1/group1/prerequisite/proj1/skill1')
+    completeSkill(1)
+
+    cy.cdVisit('/subjects/subj1/skills/skill1')
+    cy.get('[data-cy="nextLearningPathHintItem_group1"]')
+      .should('have.attr', 'href', '/test-skills-display/proj1/subjects/subj1/groups/group1').click()
+    cy.get('[data-cy="skillsGroupName"]').should('contain.text', 'Awesome Group 1')
+  })
+
   it('opens an inherited badge in its owning project and hides the link in the embedded client', () => {
     enableBadge(2, 4)
     cy.createProject(2)
