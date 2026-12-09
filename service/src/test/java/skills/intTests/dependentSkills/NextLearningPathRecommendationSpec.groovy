@@ -152,6 +152,37 @@ class NextLearningPathRecommendationSpec extends DefaultIntSpec {
         path(fixture).nextAvailableItem.type == 'Badge'
     }
 
+    def "skip a #window badge and recommend another available successor"() {
+        Map fixture = createFixture(3)
+        String projectId = fixture.project.projectId
+        Date now = new Date()
+        Map badge = SkillsFactory.createBadge() + [startDate: now + startOffset, endDate: now + endOffset]
+        skillsService.createBadge(badge)
+        skillsService.assignSkillToBadge([projectId: projectId, badgeId: badge.badgeId, skillId: fixture.skills[2].skillId])
+        badge.enabled = true
+        skillsService.createBadge(badge)
+        skillsService.addLearningPathPrerequisite(projectId, badge.badgeId, fixture.skills[0].skillId)
+        complete(fixture, fixture.skills[0])
+
+        expect:
+        Map onlyInactiveBadge = path(fixture)
+        onlyInactiveBadge.nextItems*.skillId == [badge.badgeId]
+        onlyInactiveBadge.nextAvailableItem == null
+
+        when:
+        skillsService.addLearningPathPrerequisite(projectId, fixture.skills[1].skillId, fixture.skills[0].skillId)
+        Map withFallback = path(fixture)
+
+        then:
+        withFallback.nextItems*.skillId.toSet() == [badge.badgeId, fixture.skills[1].skillId].toSet()
+        withFallback.nextAvailableItem.skillId == fixture.skills[1].skillId
+
+        where:
+        window     | startOffset | endOffset
+        'expired'  | -14         | -7
+        'upcoming' | 7           | 14
+    }
+
     def "honor prerequisites inherited from a successor's containing badge"() {
         Map fixture = createFixture(3)
         Map badge = SkillsFactory.createBadge()

@@ -21,6 +21,7 @@ import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import skills.controller.result.model.SkillDefGraphRes
 import skills.controller.result.model.SkillsGraphRes
+import skills.services.BadgeUtils
 import skills.services.admin.SkillsDepsService
 import skills.skillLoading.model.SkillDependencyInfo
 import skills.skillLoading.model.SkillDependencyInfo.SkillRelationship
@@ -110,6 +111,7 @@ class SkillLearningPathLoader {
                 SkillDef definition = skillDefRepo.findById(candidate.skillRefId).orElse(null)
                 if (!definition || (definition.projectId == currentProjectId && definition.skillId.equalsIgnoreCase(currentSkillId)) ||
                         definition.enabled == 'false' ||
+                        (definition.type == SkillDef.ContainerType.Badge && !BadgeUtils.withinActiveTimeframe(definition)) ||
                         (version != null && version != -1 && definition.version > version)) continue
 
                 Requirements requirements = requirementsBySkill.computeIfAbsent(definition.id) { Integer skillRefId ->
