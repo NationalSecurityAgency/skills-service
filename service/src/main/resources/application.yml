@@ -157,6 +157,9 @@ skills:
       headerName: X-SkillTree-Acting-User
       # Exact, case-insensitive authenticated requester identities. Root requesters must also be allowlisted.
       # Use application user IDs in FORM/SAML2 mode and full client certificate subject DNs in PKI mode.
+      # The PKI allowlist compares the authenticated client certificate's canonical subject DN against these entries.
+      # Certificates from different trusted issuers with the same canonical subject DN match the same entry,
+      # so each allowlisted DN must identify the same requester across all trusted client certificate issuers.
       # Use YAML list items or indexed properties (allowed-requesters[0], etc.) in every auth mode.
       # Non-empty scalar values are rejected at startup so that commas within an identity are preserved.
       allowedRequesters: []
