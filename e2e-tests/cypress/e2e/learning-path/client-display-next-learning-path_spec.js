@@ -335,7 +335,7 @@ describe('Up Next learning path navigation', () => {
     cy.get('[data-cy="nextLearningPathHint"]').should('not.exist')
   })
 
-  it('shows the source transcript for an inherited video when skill IDs overlap', () => {
+  it('shows the source transcript and loads inherited captions in a bearer-token embed', () => {
     cy.createProject(2)
     cy.createSubject(2, 1)
     cy.createSkill(2, 1, 1, { numPerformToCompletion: 1 })
@@ -345,7 +345,12 @@ describe('Up Next learning path navigation', () => {
     cy.createProject(3)
     cy.createSubject(3, 1)
     cy.createSkill(3, 1, 3, { numPerformToCompletion: 1 })
-    cy.saveVideoAttrs(3, 3, { file: 'create-quiz.mp4', transcript: 'Source project training transcript' })
+    const captionText = 'Source project caption'
+    cy.saveVideoAttrs(3, 3, {
+      file: 'create-quiz.mp4',
+      transcript: 'Source project training transcript',
+      captions: `WEBVTT\n\n00:00:00.100 --> 00:00:02.000\n${captionText}`,
+    })
     cy.createSkill(3, 1, 3, { numPerformToCompletion: 1, selfReportingType: 'Video' })
     cy.saveVideoAttrs(1, 3, { file: 'create-quiz.mp4', transcript: 'Unrelated viewing project transcript' })
     cy.request('PUT', '/admin/projects/proj3/skills/skill3/shared/projects/proj2')
@@ -358,6 +363,27 @@ describe('Up Next learning path navigation', () => {
     cy.get('[data-cy="videoTranscript"]').should('contain.text', 'Source project training transcript')
       .and('not.contain.text', 'Unrelated viewing project transcript')
     cy.get('[data-cy="claimPtsByReadingTranscriptBtn"]').should('not.exist')
+
+    cy.intercept('GET', '/api/projects/proj1/projects/proj3/skills/skill3/videoCaptions', (request) => {
+      // Keep the dashboard session for token issuance, but make captions depend on the iframe token.
+      delete request.headers.cookie
+    }).as('embeddedCaptions')
+    const sharedSkillPath = '/subjects/subj1/skills/skill2/crossProject/proj3/skill3'
+    cy.visit(`/test-skills-client/proj1?skillsClientDisplayPath=${encodeURIComponent(sharedSkillPath)}`)
+    cy.wait('@embeddedCaptions').should(({ request, response }) => {
+      expect(request.headers.authorization).to.match(/^Bearer .+/)
+      expect(request.headers).not.to.have.property('cookie')
+      expect(response.statusCode).to.equal(200)
+      expect(response.body).to.include(captionText)
+    })
+    const video = '[data-cy="skillVideo-skill3"]'
+    cy.wrapIframe().find(`${video} .vjs-subs-caps-button > button`).should('be.visible').click()
+    cy.wrapIframe().find(`${video} .vjs-subs-caps-button .vjs-menu-item`).contains('English').click()
+    cy.wrapIframe().find(`${video} .video-js`).should(($player) => {
+      const captions = Array.from($player[0].player.textTracks()).find((track) => track.kind === 'captions')
+      expect(captions.mode).to.equal('showing')
+      expect(Array.from(captions.cues ?? [], (cue) => cue.text)).to.include(captionText)
+    })
   })
 
   it('keeps indirectly shared prerequisite navigation read-only until the source project is opened', () => {

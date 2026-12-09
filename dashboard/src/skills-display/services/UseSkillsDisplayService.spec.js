@@ -41,9 +41,16 @@ describe('skills display media source routing', () => {
     expect(axios.get).toHaveBeenCalledWith('/skilltree/api/projects/viewingProject/projects/source%2Fproject/skills/skill%2F21/videoTranscript')
   })
 
-  it('routes shared captions through the same viewing and source projects', () => {
+  it('fetches shared captions as text through the authenticated client', async () => {
     const service = useSkillsDisplayService()
-    expect(service.getVideoCaptionsUrl('skill/21', 'source/project'))
-      .toBe('/skilltree/api/projects/viewingProject/projects/source%2Fproject/skills/skill%2F21/videoCaptions')
+    const { signal } = new AbortController()
+    const captions = 'WEBVTT\n\n00:00.000 --> 00:01.000\nSource captions'
+    axios.get.mockResolvedValueOnce({ data: captions })
+
+    expect(await service.getVideoCaptions('skill/21', 'source/project', signal)).toBe(captions)
+    expect(axios.get).toHaveBeenCalledWith(
+      '/skilltree/api/projects/viewingProject/projects/source%2Fproject/skills/skill%2F21/videoCaptions',
+      expect.objectContaining({ signal, responseType: 'text', handleError: false }),
+    )
   })
 })

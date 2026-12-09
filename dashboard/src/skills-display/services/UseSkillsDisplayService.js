@@ -307,7 +307,14 @@ export const useSkillsDisplayService = () => {
     return `${attributes.serviceUrl}${servicePath}/${encodeURIComponent(attributes.projectId)}${sourcePath}/skills/${encodeURIComponent(skillId)}/${media}`
   }
 
-  const getVideoCaptionsUrl = (skillId, crossProjectId) => getSkillMediaUrl(skillId, 'videoCaptions', crossProjectId)
+  const getVideoCaptions = (skillId, crossProjectId, signal) => {
+    return axios.get(getSkillMediaUrl(skillId, 'videoCaptions', crossProjectId), {
+      signal,
+      responseType: 'text',
+      timeout: 10000,
+      handleError: false,
+    }).then((result) => result.data)
+  }
 
   const getVideoTranscript = (skillId, crossProjectId) => {
     return axios.get(getSkillMediaUrl(skillId, 'videoTranscript', crossProjectId))
@@ -333,7 +340,7 @@ export const useSkillsDisplayService = () => {
   }
 
   return {
-    getVideoCaptionsUrl,
+    getVideoCaptions,
     initializeUserProgress,
     loadUserProjectSummary,
     loadSubjectSummary,
