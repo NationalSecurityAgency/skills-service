@@ -453,6 +453,58 @@ describe('Manage My Projects Tests', () => {
 
     });
 
+    it('switching saved projects never shows stale points or the add button', function () {
+        for (let i = 1; i <= 2; i += 1) {
+            cy.createProject(i);
+            cy.createSubject(i, 1);
+            cy.createSkill(i, 1, 1, { pointIncrement: 100 * i, numPerformToCompletion: 1 });
+            cy.enableProdMode(i);
+            cy.addToMyProjects(i);
+        }
+
+        let releaseMembershipResponse;
+        const membershipResponseGate = new Cypress.Promise((resolve) => {
+            releaseMembershipResponse = resolve;
+        });
+        cy.intercept('GET', '/api/myprojects/proj2/isMyProject', (req) => {
+            req.continue(() => membershipResponseGate);
+        }).as('projectMembership');
+
+        const totalPoints = '[data-cy="skillsDisplayHome"] [data-cy="totalPoints"]';
+        const addButton = '[data-cy="skillsDisplayHome"] [data-cy="addButton-proj2"]';
+        const flashed = { previousProjectPoints: false, addToMyProjectsButton: false };
+        let observer;
+
+        cy.visit('/progress-and-rankings');
+        cy.get('[data-cy="project-link-proj1"]').click();
+        cy.get(totalPoints).should('be.visible').and('have.text', '100');
+        cy.get('[data-cy="breadcrumb-Progress And Rankings"]').click();
+        cy.get('[data-cy="project-link-proj2"]').should('be.visible');
+        cy.get('[data-cy="skillsDisplayHome"]').should('not.exist');
+
+        // Cypress assertions can retry past the brief render of the previous project's points.
+        cy.window().then((win) => {
+            observer = new win.MutationObserver(() => {
+                flashed.previousProjectPoints ||= win.document.querySelector(totalPoints)?.textContent.trim() === '100';
+                flashed.addToMyProjectsButton ||= win.document.querySelector(addButton) !== null;
+            });
+            observer.observe(win.document.body, { childList: true, subtree: true, characterData: true });
+        });
+
+        cy.get('[data-cy="project-link-proj2"]').click();
+        cy.get(totalPoints).should('be.visible').and('have.text', '200');
+        cy.then(() => {
+            releaseMembershipResponse();
+        });
+        cy.wait('@projectMembership');
+        cy.get(addButton).should('not.exist');
+        cy.then(() => {
+            observer.disconnect();
+            const unexpectedContent = Object.keys(flashed).filter((content) => flashed[content]);
+            expect(unexpectedContent, `flashed after opening the second project: ${unexpectedContent.join(', ')}`).to.be.empty;
+        });
+    });
+
     it('add button does not show on Inception', function () {
         cy.intercept('GET', '/api/myprojects/Inception/isMyProject', cy.spy().as('isMyProject'));
         cy.visit('/progress-and-rankings/projects/Inception');

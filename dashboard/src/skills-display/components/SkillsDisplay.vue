@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useSkillsDisplayThemeState } from '@/skills-display/stores/UseSkillsDisplayThemeState.js'
 import SkillsTitle from '@/skills-display/components/utilities/SkillsTitle.vue'
 import { useUserProgressSummaryState } from '@/skills-display/stores/UseUserProgressSummaryState.js'
@@ -34,14 +34,11 @@ const log = useLog()
 const { isProgressPending } = useUserProgressInitialization()
 const compactView = ref(false)
 
-onMounted(() => {
-  if (log.isDebugEnabled()) {
-    log.debug(`SkillsDisplay.vue: onMounted for projectId=[${attributes.projectId}]`)
-  }
-  attributes.afterPropsAreSet().then(() => {
-    userProgress.loadUserProgressSummary()
-  })
-})
+if (log.isDebugEnabled()) {
+  log.debug(`SkillsDisplay.vue: loading summary for projectId=[${attributes.projectId}]`)
+}
+// SkillsDisplayHome waits for initialization before mounting this page.
+userProgress.loadUserProgressSummary()
 const description = computed(() => userProgress.userProgressSummary?.projectDescription)
 const showDescription = computed(() =>
   !attributes.isSummaryOnly

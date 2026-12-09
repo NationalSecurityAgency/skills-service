@@ -75,8 +75,8 @@ watch(isCompact, (compact) => {
     chartHasBeenShown.value = true
   }
 }, { immediate: true })
+progress.loadUserSkillsRanking(route.params.subjectId)
 onMounted(() => {
-  progress.loadUserSkillsRanking(route.params.subjectId)
   if (!props.isSubject) {
     displayService.getSkillDependenciesGraphForProject().then((graph) => {
       if (graph?.edges?.length > 0) {
