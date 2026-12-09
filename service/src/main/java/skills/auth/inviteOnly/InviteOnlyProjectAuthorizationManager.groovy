@@ -88,38 +88,35 @@ class InviteOnlyProjectAuthorizationManager implements AuthorizationManager<Requ
             log.debug("unauthenticated access attempt to protected resource", request.getRequestURI())
             return authenticatedDecision
         }
-        AuthorizationDecision vote = null //ACCESS_ABSTAIN
-        String projectId = AuthUtils.getProjectIdForProtection(request)
-        if (projectId != null) {
-            log.debug("evaluating request [{}] for invite-only protection", request.getRequestURI())
-            Boolean isInviteOnly = inviteOnlyProjectService.isInviteOnlyProject(projectId)
-            if (isInviteOnly && !isExceptionUrl(request)) {
-                log.debug("project id [{}] requires invite only access", projectId)
-                Collection<? extends GrantedAuthority> authorities = getAuthorities(authentication.get())
-                vote = new AuthorizationDecision(false) //ACCESS_DENIED;
-                // Attempt to find a matching granted authority
-                for (GrantedAuthority authority : authorities) {
-                    if (authority instanceof UserSkillsGrantedAuthority && isPermitted(projectId, authority)) {
-                        return new AuthorizationDecision(true) //ACCESS_GRANTED;
-                    }
-                }
-                // Authorities are scoped to the primary project for role/proxy
-                // checks. Cross-project summaries must instead check the loaded
-                // project's current access, without granting proxy identities roles.
-                if (authentication.get().getPrincipal() instanceof UserInfo) {
-                    UserInfo userInfo = (UserInfo) authentication.get().getPrincipal()
-                    boolean allowProjectApprover = request.method in ['GET', 'HEAD']
-                    if (!userInfo.proxied && projectId != AuthUtils.getProjectIdFromPath(AuthUtils.getRequestPath(request)) &&
-                            inviteOnlyProjectService.canUserAccess(projectId, userInfo.username, allowProjectApprover)) {
-                        return new AuthorizationDecision(true)
-                    }
-                }
-                log.debug("user [{}] is not permitted to access project [{}]", authentication.get().getPrincipal(), projectId)
-                throw new InviteOnlyAccessDeniedException("Access is denied", projectId)
-            }
-            return vote
+        AuthorizationDecision projectDecision = authorizeProject(authentication, request, AuthUtils.getProjectIdForProtection(request))
+        AuthorizationDecision destinationDecision = authorizeProject(authentication, request, AuthUtils.getCrossProjectReportDestination(request))
+        return destinationDecision ?: projectDecision
+    }
+
+    private AuthorizationDecision authorizeProject(Supplier<? extends Authentication> authentication, HttpServletRequest request, String projectId) {
+        if (projectId == null || !inviteOnlyProjectService.isInviteOnlyProject(projectId) || isExceptionUrl(request)) {
+            return null // ACCESS_ABSTAIN
         }
-        return vote
+
+        log.debug("project id [{}] requires invite only access", projectId)
+        Authentication caller = authentication.get()
+        for (GrantedAuthority authority : getAuthorities(caller)) {
+            if (authority instanceof UserSkillsGrantedAuthority && isPermitted(projectId, authority)) {
+                return new AuthorizationDecision(true)
+            }
+        }
+        // Authorities are scoped to the primary project. Check access to a
+        // cross-project target without granting proxy identities stored roles.
+        if (caller.getPrincipal() instanceof UserInfo) {
+            UserInfo userInfo = (UserInfo) caller.getPrincipal()
+            boolean allowProjectApprover = request.method in ['GET', 'HEAD']
+            if (!userInfo.proxied && projectId != AuthUtils.getProjectIdFromPath(AuthUtils.getRequestPath(request)) &&
+                    inviteOnlyProjectService.canUserAccess(projectId, userInfo.username, allowProjectApprover)) {
+                return new AuthorizationDecision(true)
+            }
+        }
+        log.debug("user [{}] is not permitted to access project [{}]", caller.getPrincipal(), projectId)
+        throw new InviteOnlyAccessDeniedException("Access is denied", projectId)
     }
 
     private boolean isExceptionUrl(HttpServletRequest request) {

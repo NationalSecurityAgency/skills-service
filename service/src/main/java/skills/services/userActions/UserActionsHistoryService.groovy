@@ -200,8 +200,7 @@ class UserActionsHistoryService {
             return new HashMap<>()
         }
 
-        Map result = mapper.readValue(userActionsHistory.actionAttributes, Map.class)
-        return result
+        return mapper.readValue(userActionsHistory.actionAttributes, Map.class)
     }
 
     DashboardUserActionsFilterOptions getUserActionsFilterOptions(String projectId = null, String quizId = null) {

@@ -33,6 +33,14 @@ import skills.storage.model.SkillRelDef.RelationshipType
 
 interface SkillDefRepo extends CrudRepository<SkillDef, Integer>, PagingAndSortingRepository<SkillDef, Integer> {
 
+    @Nullable
+    @Query(value = 'select id from skill_definition where id = ?1 for no key update', nativeQuery = true)
+    Integer lockForSelfReportingEdit(Integer skillRefId)
+
+    @Nullable
+    @Query(value = 'select self_reporting_type from skill_definition where id = ?1 for share', nativeQuery = true)
+    String readAndLockSelfReportingType(Integer skillRefId)
+
     @Query(value = '''select exists(select 1 from skill_definition where project_id = ?1
         and enabled = 'true' and copied_from_project_id is not null
         and copied_from_project_id <> project_id)''', nativeQuery = true)
@@ -578,6 +586,13 @@ interface SkillDefRepo extends CrudRepository<SkillDef, Integer>, PagingAndSorti
     @Query('''select s from SkillDef s where s.copiedFrom = ?1''')
     List<SkillDef> findSkillsCopiedFrom(int skillRefId)
 
+    @Query(value = '''
+        select id from skill_definition where id in (:skillRefIds)
+        order by case type when 'Skill' then 0 when 'SkillsGroup' then 1 else 2 end, id
+        for update
+    ''', nativeQuery = true)
+    List<Integer> lockSkillDefinitionsForDeletion(@Param('skillRefIds') Collection<Integer> skillRefIds)
+
     @Nullable
     @Query('''
         select s.id as id,
@@ -637,6 +652,7 @@ interface SkillDefRepo extends CrudRepository<SkillDef, Integer>, PagingAndSorti
         s.readOnly as readOnly
         from SkillDef s where s.id = ?1
     ''')
+    @Nullable
     SkillDefMin findSkillDefMinById(int id)
 
     @Query('''

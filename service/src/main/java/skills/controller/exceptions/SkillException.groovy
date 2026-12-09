@@ -32,6 +32,8 @@ class SkillException extends RuntimeException {
     SkillExceptionLogLevel logLevel = SkillExceptionLogLevel.ERROR
     // only applicable is exception is caught in skills.utils.RetryUtil
     boolean doNotRetry = false
+    // Bulk reporting uses this to distinguish a learner's dependent award failure from request validation.
+    boolean fromDependentSkillAward = false
 
     SkillException(String msg) {
         this(msg, NA, NA)

@@ -457,7 +457,7 @@ describe('Cross-project Skills Tests', () => {
         cy.get('[data-cy="achievementDate"]')
     })
 
-    it('Ability to claim points by completing a quiz for cross-project skill from another project', function () {
+    it('can earn points and retake a quiz for a cross-project skill with daily expiration', function () {
         cy.createQuizDef(1);
         cy.createQuizQuestionDef(1, 1);
         cy.createQuizQuestionDef(1, 2);
@@ -465,6 +465,7 @@ describe('Cross-project Skills Tests', () => {
 
         cy.createSubject(2, 1)
         cy.createSkill(2, 1, 3, { selfReportingType: 'Quiz', quizId: 'quiz1',  pointIncrement: '150', numPerformToCompletion: 1 });
+        cy.request('POST', '/admin/projects/proj2/skills/skill3/expiration', { expirationType: 'DAILY', every: 7 })
 
         cy.addCrossProjectLearningPathItem(2, 3, 1, 1)
 
@@ -516,6 +517,11 @@ describe('Cross-project Skills Tests', () => {
         cy.get('[data-cy="overallPointsEarnedCard"] [data-cy="mediaInfoCardTitle"]').contains('150')
         cy.get('[data-cy="skillCompletedCheck-skill3"]')
         cy.get('[data-cy="achievementDate"]')
+
+        cy.get('[data-cy="quizAlert"]').contains('can be retained by completing the Quiz again')
+        cy.get('[data-cy="takeQuizBtn"]').click()
+        cy.get('[data-cy="startQuizAttempt"]').should('be.enabled').click()
+        cy.get('[data-cy="quizRunQuestions"]').should('be.visible')
     })
 
     it('Quiz attempt history is displayed for cross-project skill from another project', function () {

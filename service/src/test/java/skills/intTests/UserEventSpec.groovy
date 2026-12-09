@@ -22,8 +22,10 @@ import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.SkillsFactory
+import skills.intTests.utils.SkillsService
 import skills.services.StartDateUtil
 import skills.services.UserEventService
+import skills.services.WeekNumberUtil
 import skills.storage.model.DayCountItem
 import skills.storage.model.EventType
 import skills.storage.model.SkillDef
@@ -31,9 +33,14 @@ import skills.storage.model.UserEvent
 import skills.storage.repos.SkillDefRepo
 import skills.storage.repos.UserEventsRepo
 import skills.utils.TestDates
+import spock.util.concurrent.PollingConditions
 
 import java.text.DateFormat
 import java.time.LocalDateTime
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
 import java.util.stream.Stream
 
 class UserEventSpec extends DefaultIntSpec {
@@ -118,6 +125,194 @@ class UserEventSpec extends DefaultIntSpec {
         preCompactWeeklyCount == 0
         postCompactDailyCount == 2
         postCompactionWeeklyCount == 3
+    }
+
+    def "a backdated report committed during compaction survives and can be deleted"() {
+        Map skill = SkillsFactory.createSkill(1, 1, 1, 0, 40, 0)
+        String projectId = skill.projectId
+        String skillId = skill.skillId
+        skillsService.createProjectAndSubjectAndSkills(SkillsFactory.createProject(1), SkillsFactory.createSubject(1, 1), [skill])
+        List<String> users = getRandomUsers(2)
+        SkillsService learner = createService(users[1])
+        Date weekStart = StartDateUtil.computeStartDate(new Date() - (maxDailyDays + 14), EventType.WEEKLY)
+        Date performedOn = weekStart + 2
+        Date queryStart = weekStart - 7
+        assert skillsService.addSkill(skill, users[0], weekStart).body.skillApplied
+        eventService.compactDailyEvents()
+        assert skillsService.addSkill(skill, users[0], weekStart + 1).body.skillApplied
+        Integer skillRefId = skillDefRepo.findByProjectIdAndSkillIdAndType(projectId, skillId, SkillDef.ContainerType.Skill).id
+        String firstUserId = userAttrsRepo.findByUserIdIgnoreCase(users[0]).userId
+        String learnerId = userAttrsRepo.findByUserIdIgnoreCase(users[1]).userId
+
+        when:
+        // Compaction has reached the weekly upsert and cannot see a daily bucket inserted now.
+        compactWhileWeeklyBucketIsLocked(firstUserId, skillRefId, weekStart) {
+            assert skillsService.addSkill(skill, learner.userName, performedOn).body.skillApplied
+        }
+
+        then:
+        learner.getSkillsSummaryForCurrentUser(projectId).points == 10
+        UserEvent weekly = userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(firstUserId, skillRefId, weekStart, EventType.WEEKLY)
+        weekly.count == 2
+        weekly.weekNumber == WeekNumberUtil.getWeekNumber(weekStart)
+        userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(learnerId, skillRefId, performedOn, EventType.DAILY)?.count == 1
+
+        when:
+        eventService.compactDailyEvents()
+
+        then:
+        userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(learnerId, skillRefId, performedOn, EventType.DAILY) == null
+        activityCount(projectId, skillId, queryStart) == 3
+
+        when:
+        Map deletion = skillsService.deleteSkillEvent([projectId: projectId, skillId: skillId, userId: learner.userName, timestamp: performedOn.time])
+
+        then:
+        deletion.success
+        learner.getSkillsSummaryForCurrentUser(projectId).points == 0
+        activityCount(projectId, skillId, queryStart) == 2
+    }
+
+    def "compaction skips a daily bucket held by a report that writes multiple buckets"() {
+        Map skill = SkillsFactory.createSkill(1, 1, 1, 0, 40, 0)
+        String projectId = skill.projectId
+        String skillId = skill.skillId
+        skillsService.createProjectAndSubjectAndSkills(SkillsFactory.createProject(1), SkillsFactory.createSubject(1, 1), [skill])
+        String user = getRandomUsers(1)[0]
+        Date weekStart = StartDateUtil.computeStartDate(new Date() - (maxDailyDays + 14), EventType.WEEKLY)
+        Date firstDay = weekStart + 1
+        Date secondDay = weekStart + 2
+        assert skillsService.addSkill(skill, user, firstDay).body.skillApplied
+        assert skillsService.addSkill(skill, user, secondDay).body.skillApplied
+        String userId = userAttrsRepo.findByUserIdIgnoreCase(user).userId
+        Integer skillRefId = skillDefRepo.findByProjectIdAndSkillIdAndType(projectId, skillId, SkillDef.ContainerType.Skill).id
+        ExecutorService caller = Executors.newSingleThreadExecutor()
+
+        when:
+        new TransactionTemplate(transactionManager).executeWithoutResult {
+            eventService.recordEvent(projectId, skillRefId, userId, firstDay)
+            // Compaction must finish while the report still holds the first bucket's lock.
+            Future<?> compaction = caller.submit({ eventService.compactDailyEvents() } as Runnable)
+            compaction.get(20, TimeUnit.SECONDS)
+            eventService.recordEvent(projectId, skillRefId, userId, secondDay)
+        }
+
+        then:
+        activityCount(projectId, skillId, weekStart) == 4
+        userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, firstDay, EventType.DAILY)?.count == 2
+        userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, secondDay, EventType.DAILY)?.count == 1
+        userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, weekStart, EventType.WEEKLY)?.count == 1
+
+        when:
+        eventService.compactDailyEvents()
+
+        then:
+        activityCount(projectId, skillId, weekStart) == 4
+        userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, firstDay, EventType.DAILY) == null
+        userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, secondDay, EventType.DAILY) == null
+        userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, weekStart, EventType.WEEKLY)?.count == 4
+
+        cleanup:
+        caller?.shutdown()
+        assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
+    }
+
+    def "project ID changes wait for event compaction (case-only: #caseOnly)"() {
+        Map project = SkillsFactory.createProject(1)
+        Map skill = SkillsFactory.createSkill(1, 1, 1, 0, 40, 0)
+        String projectId = project.projectId
+        String skillId = skill.skillId
+        String newProjectId = caseOnly ? projectId.toUpperCase(Locale.ROOT) : 'RenamedProject'
+        skillsService.createProjectAndSubjectAndSkills(project, SkillsFactory.createSubject(1, 1), [skill])
+        String user = getRandomUsers(1)[0]
+        Date weekStart = StartDateUtil.computeStartDate(new Date() - (maxDailyDays + 14), EventType.WEEKLY)
+        Date firstDay = weekStart + 1
+        Date secondDay = weekStart + 2
+        assert skillsService.addSkill(skill, user, firstDay).body.skillApplied
+        assert skillsService.addSkill(skill, user, secondDay).body.skillApplied
+        String userId = userAttrsRepo.findByUserIdIgnoreCase(user).userId
+        Integer skillRefId = skillDefRepo.findByProjectIdAndSkillIdAndType(projectId, skillId, SkillDef.ContainerType.Skill).id
+        ExecutorService caller = Executors.newSingleThreadExecutor()
+        Future<?> rename
+
+        when:
+        new TransactionTemplate(transactionManager).executeWithoutResult {
+            lockingService.lockEventCompaction()
+            int compactionPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
+            rename = caller.submit({ skillsService.updateProject(project + [projectId: newProjectId], projectId) } as Runnable)
+            new PollingConditions(timeout: 15).eventually {
+                assert jdbcTemplate.queryForObject('''select count(*) from pg_locks
+                    where not granted and ? = any(pg_blocking_pids(pid))''', Integer, compactionPid) > 0
+            }
+            // Compaction must be able to insert a new weekly bucket while the rename is waiting.
+            jdbcTemplate.execute("SET LOCAL lock_timeout = '5s'")
+            eventService.compactDailyEvents()
+        }
+        rename.get(20, TimeUnit.SECONDS)
+
+        then:
+        skillsService.getProject(newProjectId).projectId == newProjectId
+        activityCount(newProjectId, skillId, weekStart - 7) == 2
+        userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, firstDay, EventType.DAILY) == null
+        userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, secondDay, EventType.DAILY) == null
+        UserEvent weekly = userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, weekStart, EventType.WEEKLY)
+        weekly?.projectId == newProjectId
+        weekly?.count == 2
+
+        cleanup:
+        caller?.shutdown()
+        assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
+
+        where:
+        caseOnly << [false, true]
+    }
+
+    def "project name changes can finish while the event compaction lock is held"() {
+        Map project = SkillsFactory.createProject(1)
+        skillsService.createProject(project)
+        String projectId = project.projectId
+        String newName = 'Renamed Project'
+        ExecutorService caller = Executors.newSingleThreadExecutor()
+
+        when:
+        new TransactionTemplate(transactionManager).executeWithoutResult {
+            lockingService.lockEventCompaction()
+            Future<?> edit = caller.submit({ skillsService.updateProject(project + [name: newName], projectId) } as Runnable)
+            edit.get(20, TimeUnit.SECONDS)
+        }
+
+        then:
+        skillsService.getProject(projectId).name == newName
+
+        cleanup:
+        caller?.shutdown()
+        assert caller == null || caller.awaitTermination(30, TimeUnit.SECONDS)
+    }
+
+    private void compactWhileWeeklyBucketIsLocked(String userId, Integer skillRefId, Date bucketTime, Closure concurrentWrite) {
+        ExecutorService caller = Executors.newSingleThreadExecutor()
+        Future<?> compaction
+        try {
+            new TransactionTemplate(transactionManager).executeWithoutResult {
+                assert userEventsRepo.findAndLockByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, bucketTime, EventType.WEEKLY)
+                int barrierPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
+                compaction = caller.submit({ eventService.compactDailyEvents() } as Runnable)
+                new PollingConditions(timeout: 15).eventually {
+                    assert jdbcTemplate.queryForObject('''select count(*) from pg_locks
+                        where not granted and ? = any(pg_blocking_pids(pid))''', Integer, barrierPid) > 0
+                }
+                concurrentWrite.call()
+            }
+            compaction.get(20, TimeUnit.SECONDS)
+        } finally {
+            caller.shutdown()
+            assert caller.awaitTermination(30, TimeUnit.SECONDS)
+        }
+    }
+
+    private int activityCount(String projectId, String skillId, Date start) {
+        Map metrics = skillsService.getMetricsData(projectId, 'skillEventsOverTimeChartBuilder', [skillId: skillId, start: start.time])
+        return metrics.allEvents*.num.sum(0) as int
     }
 
     def "user event counts spanning compactDailyEventsOlderThan produces accurate results"() {

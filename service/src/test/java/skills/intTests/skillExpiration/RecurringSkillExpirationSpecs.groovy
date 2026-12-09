@@ -17,23 +17,32 @@ package skills.intTests.skillExpiration
 
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpStatus
+import skills.controller.exceptions.SkillException
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsFactory
 import skills.intTests.utils.SkillsService
 import skills.services.attributes.ExpirationAttrs
 import skills.services.attributes.SkillAttributeService
+import skills.services.settings.SettingsService
 import skills.storage.model.ExpiredUserAchievement
 import skills.storage.model.SkillAttributesDef
 import skills.storage.model.UserAchievement
 import skills.storage.model.UserPerformedSkill
 import skills.storage.model.UserPoints
 import skills.storage.repos.ExpiredUserAchievementRepo
+import skills.storage.repos.SkillAttributesDefRepo
+import skills.tasks.config.TaskConfig
 import skills.tasks.executors.ExpireUserAchievementsTaskExecutor
 
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.YearMonth
 
 import static skills.intTests.utils.SkillsFactory.*
+import static skills.storage.model.SkillAttributesDef.SkillAttributesType.AchievementExpiration
+import static skills.tasks.executors.ExpireUserAchievementsTaskExecutor.SCHEDULED_SETTING_GROUP
+import static skills.tasks.executors.ExpireUserAchievementsTaskExecutor.SKILL_EXPIRATION_LAST_RUN_DATE
 
 class RecurringSkillExpirationSpecs extends DefaultIntSpec {
 
@@ -45,10 +54,19 @@ class RecurringSkillExpirationSpecs extends DefaultIntSpec {
     SkillAttributeService skillAttributeService
 
     @Autowired
+    SkillAttributesDefRepo skillAttributesDefRepo
+
+    @Autowired
     ExpiredUserAchievementRepo expiredUserAchievementRepo
 
     @Autowired
     ExpireUserAchievementsTaskExecutor expireUserAchievementsTaskExecutor
+
+    @Autowired
+    SettingsService settingsService
+
+    @Autowired
+    TaskConfig taskConfig
 
     def setup() {
         skillsService.deleteProjectIfExist(projId)
@@ -107,6 +125,188 @@ class RecurringSkillExpirationSpecs extends DefaultIntSpec {
 
         !userAchievements_t1.find { it.skillId == skills[0].skillId }
         expiredUserAchievements_t1.find { it.skillId == skills[0].skillId }
+    }
+
+    def "the sweep preserves credit for a stored daily interval of #interval and still expires other skills"() {
+        given:
+        Map project = createProject()
+        Map subject = createSubject()
+        Map invalidSkill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        Map validSkill = createSkill(1, 1, 2, 0, 1, 0, 100)
+        SkillsService learner = createService(getRandomUsers(1).first())
+        skillsService.createProjectAndSubjectAndSkills(project, subject, [invalidSkill, validSkill])
+        Date performedOn = new Date() - 10
+        assert skillsService.addSkill(invalidSkill, learner.userName, performedOn).body.skillApplied
+        assert skillsService.addSkill(validSkill, learner.userName, performedOn).body.skillApplied
+
+        // Seed legacy settings that the admin endpoint now rejects.
+        skillAttributeService.saveAttrs(project.projectId, invalidSkill.skillId, SkillAttributesDef.SkillAttributesType.AchievementExpiration,
+                new ExpirationAttrs(expirationType: ExpirationAttrs.DAILY, every: interval))
+        skillsService.saveSkillExpirationAttributes(project.projectId, validSkill.skillId,
+                [expirationType: ExpirationAttrs.DAILY, every: 7])
+
+        when:
+        createRootSkillService().expireSkills()
+
+        then:
+        Map summary = learner.getSkillSummary(null, project.projectId, subject.subjectId)
+        summary.skills.find { it.skillId == invalidSkill.skillId }.points == 100
+        Map expiredSkill = summary.skills.find { it.skillId == validSkill.skillId }
+        expiredSkill.points == 0
+        expiredSkill.lastExpirationDate != null
+        skillsService.getExpiredSkills(project.projectId, '', '').data*.skillId == [validSkill.skillId]
+
+        when: 'the policy on the previously expired skill becomes invalid'
+        skillAttributeService.saveAttrs(project.projectId, validSkill.skillId, SkillAttributesDef.SkillAttributesType.AchievementExpiration,
+                new ExpirationAttrs(expirationType: ExpirationAttrs.DAILY, every: interval))
+        Map detail = learner.getSingleSkillSummaryForCurrentUser(project.projectId, validSkill.skillId)
+        Map listed = learner.getSubjectSummaryForCurrentUser(project.projectId, subject.subjectId).skills.find { it.skillId == validSkill.skillId }
+
+        then:
+        detail.lastExpirationDate == expiredSkill.lastExpirationDate
+        listed.lastExpirationDate == expiredSkill.lastExpirationDate
+
+        where:
+        interval << [null, 0, -1]
+    }
+
+    def "the sweep preserves credit for a stored yearly interval of #interval that cannot advance its deadline"() {
+        given:
+        Map project = createProject()
+        Map subject = createSubject()
+        Map invalidSkill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        Map validSkill = createSkill(1, 1, 2, 0, 1, 0, 100)
+        SkillsService learner = createService(getRandomUsers(1).first())
+        skillsService.createProjectAndSubjectAndSkills(project, subject, [invalidSkill, validSkill])
+        Date performedOn = new Date() - 10
+        assert skillsService.addSkill(invalidSkill, learner.userName, performedOn).body.skillApplied
+        assert skillsService.addSkill(validSkill, learner.userName, performedOn).body.skillApplied
+        Date dueDate = new Date() - 1
+
+        skillAttributeService.saveAttrs(project.projectId, invalidSkill.skillId, AchievementExpiration,
+                new ExpirationAttrs(expirationType: ExpirationAttrs.YEARLY, every: interval, nextExpirationDate: dueDate))
+        skillsService.saveSkillExpirationAttributes(project.projectId, validSkill.skillId,
+                [expirationType: ExpirationAttrs.YEARLY, every: 1, nextExpirationDate: dueDate])
+
+        when:
+        createRootSkillService().expireSkills()
+
+        then:
+        Map summary = learner.getSubjectSummaryForCurrentUser(project.projectId, subject.subjectId)
+        Map retainedSkill = summary.skills.find { it.skillId == invalidSkill.skillId }
+        retainedSkill.points == 100
+        Instant.parse(retainedSkill.achievedOn) == performedOn.toInstant()
+        summary.skills.find { it.skillId == validSkill.skillId }.points == 0
+        skillsService.getExpiredSkills(project.projectId, '', '').data*.skillId == [validSkill.skillId]
+        Instant.parse(skillsService.getSkillExpirationAttributes(project.projectId, invalidSkill.skillId).nextExpirationDate) == dueDate.toInstant()
+
+        and: 'the invalid policy never started a calendar cycle'
+        SkillAttributesDef storedPolicy = skillAttributesDefRepo.findByProjectIdAndSkillIdAndType(
+                project.projectId, invalidSkill.skillId, AchievementExpiration.toString())
+        skillAttributeService.convertAttrs(storedPolicy, ExpirationAttrs).calendarCycleCutoff == null
+
+        where:
+        interval << [300_000_000, Integer.MAX_VALUE]
+    }
+
+    def "stored daily interval #interval only affects learner summaries and credit renewal when valid"() {
+        given:
+        Map project = createProject()
+        Map subject = createSubject()
+        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        SkillsService learner = createService(getRandomUsers(1).first())
+        skillsService.createProjectAndSubjectAndSkills(project, subject, [skill])
+        Date performedOn = new Date() - 2
+        Date reportedOn = performedOn + 1
+        Date storedDeadline = performedOn + 30
+        Date expectedPerformedOn = active ? reportedOn : performedOn
+        Instant expectedExpiration = active ? taskConfig.getExpireUserAchievementsTaskExecutionTime((reportedOn + interval).toInstant()) : null
+        assert skillsService.addSkill(skill, learner.userName, performedOn).body.skillApplied
+
+        // Legacy daily settings can contain both an invalid interval and a stale deadline.
+        skillAttributeService.saveAttrs(project.projectId, skill.skillId, SkillAttributesDef.SkillAttributesType.AchievementExpiration,
+                new ExpirationAttrs(expirationType: ExpirationAttrs.DAILY, every: interval, nextExpirationDate: storedDeadline))
+        Integer skillRefId = skillDefRepo.findByProjectIdAndSkillId(project.projectId, skill.skillId).id
+
+        when:
+        Map report = skillsService.addSkill(skill, learner.userName, reportedOn).body
+        Map detail = learner.getSingleSkillSummaryForCurrentUser(project.projectId, skill.skillId)
+        Map listed = learner.getSubjectSummaryForCurrentUser(project.projectId, subject.subjectId).skills[0]
+        Map adminSettings = skillsService.getSkillExpirationAttributes(project.projectId, skill.skillId)
+
+        then:
+        report.skillApplied == active
+        report.explanation == (active ? 'Skill Achievement retained' : 'This skill reached its maximum points')
+        UserPerformedSkill credit = userPerformedSkillRepo.findTopBySkillRefIdAndUserIdOrderByPerformedOnDesc(skillRefId, learner.userName)
+        credit.performedOn.time == expectedPerformedOn.time
+
+        and:
+        verifyEach([detail, listed]) { Map summary ->
+            summary.points == 100
+            Instant.parse(summary.achievedOn) == performedOn.toInstant()
+            summary.isMotivationalSkill == active
+            summary.daysOfInactivityBeforeExp == (active ? interval : 0)
+            (summary.mostRecentlyPerformedOn ? Instant.parse(summary.mostRecentlyPerformedOn) : null) == (active ? reportedOn.toInstant() : null)
+            (summary.expirationDate ? Instant.parse(summary.expirationDate) : null) == expectedExpiration
+        }
+
+        and:
+        adminSettings.expirationType == ExpirationAttrs.DAILY
+        adminSettings.every == interval
+        Instant.parse(adminSettings.nextExpirationDate) == storedDeadline.toInstant()
+        !adminSettings.containsKey('validDailyExpiration')
+
+        where:
+        interval | active
+        null     | false
+        0        | false
+        -1       | false
+        7        | true
+    }
+
+    def "a calendar sweep skips missed intervals and preserves new credit for monthly day #monthlyDay"() {
+        given:
+        Map proj = createProject()
+        Map subj = createSubject()
+        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        SkillsService learner = createService(getRandomUsers(1).first())
+        skillsService.createProjectAndSubjectAndSkills(proj, subj, [skill])
+
+        // End in a 31-day month after passing shorter months on the same quarterly schedule.
+        YearMonth nextMonth = YearMonth.now().plusMonths(1)
+        if (nextMonth.lengthOfMonth() < 31) {
+            nextMonth = nextMonth.plusMonths(1)
+        }
+        LocalDateTime nextBoundary = nextMonth.atDay(31).atTime(12, 0)
+        LocalDateTime overdueBoundary = nextBoundary.minusYears(20)
+        skillsService.saveSkillExpirationAttributes(proj.projectId, skill.skillId, [
+                expirationType    : ExpirationAttrs.MONTHLY,
+                every             : 3,
+                monthlyDay        : monthlyDay,
+                nextExpirationDate: overdueBoundary.toDate(),
+        ])
+        assert skillsService.addSkill(skill, learner.userName, new Date() - 1).body.skillApplied
+        assert learner.getSkillSummary(null, proj.projectId, subj.subjectId).skills[0].points == 100
+
+        when:
+        expireUserAchievementsTaskExecutor.removeExpiredUserAchievements()
+
+        then:
+        learner.getSkillSummary(null, proj.projectId, subj.subjectId).skills[0].points == 0
+        Instant.parse(skillsService.getSkillExpirationAttributes(proj.projectId, skill.skillId).nextExpirationDate) ==
+                nextBoundary.toDate().toInstant()
+
+        when:
+        assert skillsService.addSkill(skill, learner.userName).body.skillApplied
+        settingsService.deleteGlobalSetting(SKILL_EXPIRATION_LAST_RUN_DATE)
+        expireUserAchievementsTaskExecutor.removeExpiredUserAchievements()
+
+        then:
+        settingsService.getGlobalSetting(SKILL_EXPIRATION_LAST_RUN_DATE, SCHEDULED_SETTING_GROUP)
+        learner.getSkillSummary(null, proj.projectId, subj.subjectId).skills[0].points == 100
+
+        where:
+        monthlyDay << [ExpirationAttrs.LAST_DAY_OF_MONTH, '31']
     }
 
     def "expire skill events for multiple skills"() {
@@ -1443,6 +1643,7 @@ class RecurringSkillExpirationSpecs extends DefaultIntSpec {
     }
 
     def "cannot expire skill event for skill imported from catalog"() {
+        given:
         def user = getRandomUsers(1)[0]
         def proj1 = SkillsFactory.createProject(1)
         def proj2 = SkillsFactory.createProject(2)
@@ -1459,7 +1660,6 @@ class RecurringSkillExpirationSpecs extends DefaultIntSpec {
         skillsService.createSkill(skill1)
         skillsService.createSkill(skill2)
 
-        when:
         skillsService.exportSkillToCatalog(proj1.projectId, skill1.skillId)
         skillsService.importSkillFromCatalog(proj2.projectId, subj2.subjectId, proj1.projectId, skill1.skillId)
         skillsService.finalizeSkillsImportFromCatalog(proj2.projectId, true)
@@ -1487,15 +1687,17 @@ class RecurringSkillExpirationSpecs extends DefaultIntSpec {
         def userAchievements_t0 = userAchievedRepo.findAll()
         def expiredUserAchievements_t0 = expiredUserAchievementRepo.findAll()
 
+        when:
         expireUserAchievementsTaskExecutor.removeExpiredUserAchievements()
 
+        then:
+        SkillException exception = thrown()
+        exception.message == 'Cannot delete skill events on skills imported from the catalog'
+
+        and: 'the sweep expires the local skill and preserves the imported achievement'
         def userAchievements_t1 = userAchievedRepo.findAll()
         def expiredUserAchievements_t1 = expiredUserAchievementRepo.findAll()
 
-        then:
-        // instead of failing the batch, the executor will log the error and move on to the next
-        // imported skill achievements are not removed or moved to the expired table
-        // other skills continue to be processed/expired even though the exception occurred
         !expiredUserAchievements_t0
         expiredUserAchievements_t1.size() == 1 && expiredUserAchievements_t1.find { it.skillId == skill2.skillId }
 

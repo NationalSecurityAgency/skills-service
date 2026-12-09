@@ -18,8 +18,6 @@ package skills.services
 import callStack.profiler.Profile
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
-import jakarta.persistence.EntityManager
-import jakarta.persistence.PersistenceContext
 import org.apache.commons.lang3.Validate
 import org.apache.commons.lang3.time.StopWatch
 import org.springframework.beans.factory.annotation.Autowired
@@ -48,9 +46,6 @@ class UserEventService {
 
     @Autowired
     UserEventsRepo userEventsRepo
-
-    @PersistenceContext
-    EntityManager entityManager;
 
     // Changing this to a larger value once events have been compacted (so in this case after there are events that
     // are 30 days old that have been compacted into weekly events) will cause weekly events that are now newer than
@@ -267,6 +262,7 @@ class UserEventService {
 
     /**
      * Compacts daily events older than compactDailyEventsOlderThan into weekly events.
+     * Locked daily buckets are left for a later run.
      */
     @CompileStatic
     @Transactional
@@ -276,50 +272,32 @@ class UserEventService {
         LocalDateTime dateTime = LocalDateTime.now().minusDays(maxDailyDays)
         log.info("beginning compaction of daily events older than [${dateTime}] into weekly events")
 
-        int totalProcessed = 0
-        StopWatch sw = new StopWatch()
-        sw.start()
-
-        userEventsRepo.findAllByEventTypeAndEventTimeLessThan(EventType.DAILY, dateTime.toDate()).withCloseable { Stream<UserEvent> stream ->
-            stream.forEach({ UserEvent userEvent ->
-                totalProcessed++
-                recordEvent(userEvent.projectId, userEvent.skillRefId, userEvent.userId, userEvent.eventTime, userEvent.count, EventType.WEEKLY)
-                entityManager.detach(userEvent)
-                if (totalProcessed % 50000 == 0) {
-                    log.info("compacted $totalProcessed daily user events so far")
-                }
-            })
-        }
+        StopWatch sw = StopWatch.createStarted()
+        int weeklyBuckets = userEventsRepo.compactDailyEvents(dateTime, WeekNumberUtil.epoch)
         sw.stop()
-        Duration duration = Duration.of(sw.getTime(), ChronoUnit.MILLIS)
-
-        log.info("Compacted [${totalProcessed}] rows in [${duration}], deleting input events now")
-        sw.reset()
-        sw.start()
-        userEventsRepo.deleteByEventTypeAndEventTimeLessThan(EventType.DAILY, dateTime.toDate())
-        sw.stop()
-        duration = Duration.of(sw.getTime(), ChronoUnit.MILLIS)
-        log.info("Deleted compacted input events in [${duration}]")
+        Duration duration = Duration.ofMillis(sw.getTime())
+        log.info("Compacted daily events into [${weeklyBuckets}] weekly buckets in [${duration}]")
     }
 
     /**
-     * Removes a recorded userEvent, decrementing the event count column. This assumes
-     * that event compaction has been run
+     * Decrements the daily or compacted weekly event count. Callers that take progress
+     * locks must acquire the event compaction lock before those locks.
      * @param performedOn
      * @param userId
      * @param skillRefId
      */
     @Transactional
     public void removeEvent(Date performedOn, String userId, Integer skillRefId) {
+        lockingService.lockEventCompaction()
         Date dailyEventTime = StartDateUtil.computeStartDate(performedOn, EventType.DAILY)
         Date weeklyEventTime = StartDateUtil.computeStartDate(performedOn, EventType.WEEKLY)
 
         // to guard against an event being decremented in the window where performedOn < now-maxDailyDays
         // but compaction has not yet run for that day, we need to first check if a DAILY event type exists for this event
-        UserEvent event = userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, dailyEventTime, EventType.DAILY)
+        UserEvent event = userEventsRepo.findAndLockByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, dailyEventTime, EventType.DAILY)
         if (event) {
             decrementEvent(event)
-        } else if ((event = userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, weeklyEventTime, EventType.WEEKLY)) != null){
+        } else if ((event = userEventsRepo.findAndLockByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRefId, weeklyEventTime, EventType.WEEKLY)) != null){
             decrementEvent(event)
         } else {
             throw new SkillException("Unable to remove event for skillRefId" +
@@ -328,8 +306,8 @@ class UserEventService {
         }
     }
 
-    void removeAllEvents(String projectId, String userId) {
-        userEventsRepo.deleteAllByUserIdAndProjectId(userId, projectId);
+    long removeAllEvents(String projectId, String userId) {
+        return userEventsRepo.deleteAllByUserIdAndProjectId(userId, projectId)
     }
 
     void removeAllEvents(String userId, List<Integer> skillRefIds) {

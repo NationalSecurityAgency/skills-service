@@ -17,20 +17,17 @@ import '../copy/copy_commands'
 
 describe('Community Project Creation Tests', () => {
 
-    const allDragonsUser = 'allDragons@email.org'
-
     beforeEach(() => {
+        // The shared default user's tag refresh timestamp can outlive the database reset.
+        const projectOwner = 'communityprojectowner@skills.org';
         cy.fixture('vars.json').then((vars) => {
             cy.logout();
-            cy.login(vars.rootUser, vars.defaultPass, true);
+            cy.register(projectOwner, vars.defaultPass);
+            cy.login(vars.rootUser, vars.defaultPass);
             cy.request('POST', `/root/users/${vars.rootUser}/tags/dragons`, { tags: ['DivineDragon'] });
-            cy.request('POST', `/root/users/${vars.defaultUser}/tags/dragons`, { tags: ['DivineDragon'] });
+            cy.request('POST', `/root/users/${projectOwner}/tags/dragons`, { tags: ['DivineDragon'] });
             cy.logout();
-
-            cy.register(allDragonsUser, vars.defaultPass);
-            cy.logout();
-
-            cy.login(vars.defaultUser, vars.defaultPass);
+            cy.login(projectOwner, vars.defaultPass);
         });
     });
 
@@ -210,15 +207,16 @@ describe('Community Project Creation Tests', () => {
 
         cy.get('[data-cy="approveBtn"]').click();
         cy.get('[data-cy="approvalTitle"]').contains('This will approve user\'s request(s) to get points');
-        cy.get('[data-cy="approvalInputMsg"]').type('ldkj aljdl aj\n\njabberwocky');
+        // Set multiline content without triggering the dialog's Enter-to-submit behavior.
+        cy.get('[data-cy="approvalInputMsg"]').invoke('val', 'ldkj aljdl aj\n\njabberwocky').trigger('input');
         cy.get('[data-cy="approvalRequiredMsgError"]').should('not.be.visible')
         cy.get('[data-cy="saveDialogBtn"]').should('be.enabled')
 
-        cy.get('[data-cy="approvalInputMsg"]').clear().type('ldkj aljdl aj\n\ndivinedragon');
+        cy.get('[data-cy="approvalInputMsg"]').invoke('val', 'ldkj aljdl aj\n\ndivinedragon').trigger('input');
         cy.get('[data-cy="approvalRequiredMsgError"]').contains('Message - May not contain divinedragon word');
         cy.get('[data-cy="saveDialogBtn"]').should('be.disabled');
 
-        cy.get('[data-cy="approvalInputMsg"]').type('{backspace}');
+        cy.get('[data-cy="approvalInputMsg"]').invoke('val', 'ldkj aljdl aj\n\ndivinedrago').trigger('input');
         cy.clickSaveDialogBtn()
 
         cy.wait('@approve');
@@ -273,15 +271,15 @@ describe('Community Project Creation Tests', () => {
 
         cy.get('[data-cy="rejectBtn"]').click();
         cy.get('[data-cy="rejectionTitle"]').contains('This will reject user\'s request(s) to get points');
-        cy.get('[data-cy="rejectionInputMsg"]').type('ldkj aljdl aj\n\njabberwocky');
+        cy.get('[data-cy="rejectionInputMsg"]').invoke('val', 'ldkj aljdl aj\n\njabberwocky').trigger('input');
         cy.get('[data-cy="approvalRequiredMsgError"]').should('not.be.visible')
         cy.get('[data-cy="saveDialogBtn"]').should('be.enabled')
 
-        cy.get('[data-cy="rejectionInputMsg"]').clear().type('ldkj aljdl aj\n\ndivinedragon');
+        cy.get('[data-cy="rejectionInputMsg"]').invoke('val', 'ldkj aljdl aj\n\ndivinedragon').trigger('input');
         cy.get('[data-cy="approvalRequiredMsgError"]').contains('Message - May not contain divinedragon word');
         cy.get('[data-cy="saveDialogBtn"]').should('be.disabled');
 
-        cy.get('[data-cy="rejectionInputMsg"]').type('{backspace}');
+        cy.get('[data-cy="rejectionInputMsg"]').invoke('val', 'ldkj aljdl aj\n\ndivinedrago').trigger('input');
         cy.clickSaveDialogBtn()
 
         cy.wait('@reject');

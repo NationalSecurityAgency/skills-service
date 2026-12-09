@@ -17,9 +17,9 @@ package skills.storage.repos
 
 import groovy.transform.CompileStatic
 import org.springframework.data.domain.Pageable
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
-import org.springframework.data.jpa.repository.QueryHints
 import org.springframework.data.repository.CrudRepository
 import org.springframework.data.repository.query.Param
 import org.springframework.lang.Nullable
@@ -32,8 +32,9 @@ import skills.storage.model.UserMetrics
 import skills.storage.model.WeekCountItem
 import skills.storage.model.MonthlyCountItem
 
-import jakarta.persistence.QueryHint
+import jakarta.persistence.LockModeType
 
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.stream.Stream
 
@@ -533,21 +534,75 @@ interface UserEventsRepo extends CrudRepository<UserEvent, Integer> {
     @Nullable
     Stream<UserEvent> findAllBySkillRefIdAndEventType(Integer skillRefId, EventType type)
 
-    @QueryHints(value = [
-        @QueryHint(name = "org.hibernate.cacheable", value = "false"),
-        @QueryHint(name = "org.hibernate.readOnly", value = "true")
-    ])
-    @Nullable
-    Stream<UserEvent> findAllByEventTypeAndEventTimeLessThan(EventType type, Date start)
+    // Skip buckets held by reports that may still need to write to other daily buckets.
+    // Roll up only the rows and counts actually removed.
+    // Match StartDateUtil and WeekNumberUtil: weeks start on Sunday and are numbered from weekEpoch.
+    @Modifying
+    @Query(value = '''
+        WITH eligible AS (
+            SELECT id FROM user_events
+            WHERE event_type = 'DAILY' AND event_time < :cutoff
+            FOR UPDATE SKIP LOCKED
+        ), removed AS (
+            DELETE FROM user_events activity USING eligible
+            WHERE activity.id = eligible.id
+            RETURNING activity.user_id, activity.project_id, activity.skill_ref_id, activity.event_time, activity.count AS event_count
+        ), weekly AS (
+            SELECT user_id, project_id, skill_ref_id, event_count,
+                   date_trunc('week', event_time + interval '1 day') - interval '1 day' AS week_start
+            FROM removed
+        )
+        INSERT INTO user_events (user_id, project_id, skill_ref_id, event_time, event_type, count, week_number)
+        SELECT user_id, project_id, skill_ref_id, week_start, 'WEEKLY',
+               -- Preserve the null propagation of the per-row additions.
+               CASE WHEN count(event_count) = count(*) THEN sum(event_count) END,
+               (cast(week_start AS date) - cast(:weekEpoch AS date)) / 7
+        FROM weekly
+        GROUP BY user_id, project_id, skill_ref_id, week_start
+        ON CONFLICT ON CONSTRAINT user_events_unique_row DO UPDATE SET count = user_events.count + excluded.count
+    ''', nativeQuery = true)
+    int compactDailyEvents(@Param('cutoff') LocalDateTime cutoff, @Param('weekEpoch') LocalDate weekEpoch)
 
-    void deleteByEventTypeAndEventTimeLessThan(EventType type, Date start)
-
-    void deleteAllByUserIdAndProjectId(String projectId, String userId)
+    long deleteAllByUserIdAndProjectId(String userId, String projectId)
 
     void deleteAllByUserIdAndSkillRefIdIn(String userId, List<Integer> skillRefIds)
 
+    // Match StartDateUtil: daily buckets start at midnight and weekly buckets start Sunday.
+    // Prefer the daily bucket when older activity has not yet been compacted.
+    @Query(value = '''
+        WITH decrements AS (
+            SELECT bucket.id, count(*) AS amount
+            FROM user_performed_skill performed
+            JOIN LATERAL (
+                SELECT activity.id
+                FROM user_events activity
+                WHERE activity.user_id = performed.user_id
+                  AND activity.skill_ref_id = performed.skill_ref_id
+                  AND ((activity.event_type = 'DAILY' AND activity.event_time = date_trunc('day', performed.performed_on))
+                    OR (activity.event_type = 'WEEKLY' AND activity.event_time =
+                        date_trunc('week', performed.performed_on + interval '1 day') - interval '1 day'))
+                ORDER BY CASE activity.event_type WHEN 'DAILY' THEN 0 ELSE 1 END
+                LIMIT 1
+            ) bucket ON true
+            WHERE performed.user_id = :userId AND performed.skill_ref_id IN (:skillRefIds)
+            GROUP BY bucket.id
+        ), removed AS (
+            DELETE FROM user_events activity USING decrements
+            WHERE activity.id = decrements.id AND activity.count <= decrements.amount
+        )
+        UPDATE user_events activity SET count = activity.count - decrements.amount
+        FROM decrements
+        WHERE activity.id = decrements.id AND activity.count > decrements.amount
+    ''', nativeQuery = true)
+    @Modifying
+    void removePerformedSkillActivity(@Param('userId') String userId, @Param('skillRefIds') List<Integer> skillRefIds)
+
     @Nullable
     UserEvent findByUserIdAndSkillRefIdAndEventTimeAndEventType(String userId, Integer skillRefId, Date eventTime, EventType type)
+
+    @Nullable
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    UserEvent findAndLockByUserIdAndSkillRefIdAndEventTimeAndEventType(String userId, Integer skillRefId, Date eventTime, EventType type)
 
     @Nullable
     @Query(value='''

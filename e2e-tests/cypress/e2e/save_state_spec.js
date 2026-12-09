@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 describe('Save State Tests', () => {
+  const descriptionInput = '[data-cy="markdownEditorInput"] .toastui-editor-ww-container [contenteditable="true"]';
 
   beforeEach(() => {
     cy.createProject(1, { name: "proj1" })
@@ -27,16 +28,16 @@ describe('Save State Tests', () => {
     cy.get('[data-cy="btn_Badges"]').click()
 
     cy.get('[data-cy="name"]').type('New Badge');
-    cy.get('[data-cy="markdownEditorInput"]').type('test description');
+    cy.get(descriptionInput).type('test description');
     cy.wait(2000)
-    cy.get('[data-cy="markdownEditorInput"]').contains( 'test description');
+    cy.get(descriptionInput).should('have.text', 'test description');
 
     cy.visit('/administrator/projects/proj1/badges');
     cy.wait('@loadBadges');
     cy.get('[data-cy="btn_Badges"]').click()
 
     cy.get('[data-cy="name"]').should('have.value', 'New Badge');
-    cy.get('[data-cy="markdownEditorInput"]').contains( 'test description');
+    cy.get(descriptionInput).should('have.text', 'test description');
     cy.get('[data-cy=closeDialogBtn]').click();
     cy.wait(250);
 
@@ -45,7 +46,7 @@ describe('Save State Tests', () => {
     cy.get('[data-cy="btn_Badges"]').click()
 
     cy.get('[data-cy="name"]').should('have.value', '');
-    cy.get('[data-cy="markdownEditorInput"]').should('have.value', '');
+    cy.get(descriptionInput).should('have.text', '');
   })
 
   it('Saves and discards edit badge state', () => {
@@ -57,7 +58,7 @@ describe('Save State Tests', () => {
     cy.intercept('POST', '/admin/projects/proj1/badges/NewBadgeBadge').as('saveBadge');
 
     cy.get('[data-cy="name"]').type('New Badge');
-    cy.get('[data-cy="markdownEditorInput"]').type('test description');
+    cy.get(descriptionInput).type('test description');
     cy.get('[data-cy=saveDialogBtn]').click();
     cy.wait('@saveBadge');
 
@@ -67,8 +68,8 @@ describe('Save State Tests', () => {
     cy.get('[data-cy="editBtn"]').click()
     cy.get('[data-cy="name"]').should('have.value', 'New Badge');
     cy.get('[data-cy="name"]').type(' Edit');
-    cy.get('[data-cy="markdownEditorInput"]').contains('test description');
-    cy.get('[data-cy="markdownEditorInput"]').type(' edit');
+    cy.get(descriptionInput).should('have.text', 'test description');
+    cy.get(descriptionInput).type('{moveToEnd} edit');
     cy.wait(250);
 
     cy.visit('/administrator/projects/proj1/badges');
@@ -76,7 +77,7 @@ describe('Save State Tests', () => {
 
     cy.get('[data-cy="editBtn"]').click()
     cy.get('[data-cy="name"]').should('have.value', 'New Badge Edit');
-    cy.get('[data-cy="markdownEditorInput"]').contains('test description edit');
+    cy.get(descriptionInput).should('have.text', 'test description edit');
     cy.get('[data-cy=closeDialogBtn]').click();
     cy.wait(250);
 
@@ -85,7 +86,7 @@ describe('Save State Tests', () => {
 
     cy.get('[data-cy="editBtn"]').click()
     cy.get('[data-cy="name"]').should('have.value', 'New Badge');
-    cy.get('[data-cy="markdownEditorInput"]').contains('test description');
+    cy.get(descriptionInput).should('have.text', 'test description');
   })
 
   it('Saves and discards new project state', () => {
@@ -98,19 +99,20 @@ describe('Save State Tests', () => {
 
     cy.get('[data-cy="newProjectButton"]').click();
     cy.get('[data-cy="projectName"]').type('Test Project')
-    cy.get('[data-cy="markdownEditorInput"]').type('test description');
+    cy.get(descriptionInput).type('test description');
+    cy.get(descriptionInput).should('have.text', 'test description');
 
     cy.visit('/administrator/');
     cy.wait('@loadProjects');
 
     cy.get('[data-cy="newProjectButton"]').click();
     cy.get('[data-cy="projectName"]').should('have.value', 'Test Project');
-    cy.get('[data-cy="markdownEditorInput"]').contains('test description');
+    cy.get(descriptionInput).should('have.text', 'test description');
     cy.get('[data-cy=closeDialogBtn]').click();
 
     cy.get('[data-cy="newProjectButton"]').click();
     cy.get('[data-cy="projectName"]').should('have.value', '');
-    cy.get('[data-cy="markdownEditorInput"]').should('have.value', '');
+    cy.get(descriptionInput).should('have.text', '');
   })
 
   it('Saves and discards edit project state', () => {
@@ -123,19 +125,20 @@ describe('Save State Tests', () => {
 
     cy.get('[data-cy="editProjBtn"]').click();
     cy.get('[data-cy="projectName"]').type(' With Edits')
-    cy.get('[data-cy="markdownEditorInput"]').type('description with edits');
+    cy.get(descriptionInput).type('description with edits');
+    cy.get(descriptionInput).should('have.text', 'description with edits');
 
     cy.visit('/administrator/');
     cy.wait('@loadProjects');
 
     cy.get('[data-cy="editProjBtn"]').click();
     cy.get('[data-cy="projectName"]').should('have.value', 'proj1 With Edits');
-    cy.get('[data-cy="markdownEditorInput"]').contains('description with edits');
+    cy.get(descriptionInput).should('have.text', 'description with edits');
     cy.get('[data-cy=closeDialogBtn]').click();
 
     cy.get('[data-cy="editProjBtn"]').click();
     cy.get('[data-cy="projectName"]').should('have.value', 'proj1');
-    cy.get('[data-cy="markdownEditorInput"]').should('have.value', '');
+    cy.get(descriptionInput).should('have.text', '');
   })
 
   it('Saves and discards copy project state', () => {
@@ -174,7 +177,7 @@ describe('Save State Tests', () => {
 
     cy.openNewSkillDialog()
     cy.get('[data-cy="skillName"]').type('Skill One')
-    cy.get('[data-cy="markdownEditorInput"]').type('test description');
+    cy.get(descriptionInput).type('test description');
     cy.get('[data-cy="pointIncrement"]').type('{selectall}11');
     cy.get('[data-cy="numPerformToCompletion"]').type('{selectall}11');
     cy.get('[data-cy="timeWindowInput"] [data-pc-section="togglebutton"]').click()
@@ -189,7 +192,7 @@ describe('Save State Tests', () => {
 
     cy.openNewSkillDialog();
     cy.get('[data-cy="skillName"]').should('have.value', 'Skill One');
-    cy.get('[data-cy="markdownEditorInput"]').contains('test description');
+    cy.get(descriptionInput).should('have.text', 'test description');
     cy.get('[data-cy="pointIncrement"] [data-pc-name="pcinputtext"]').should('have.value', '11');
     cy.get('[data-cy="numPerformToCompletion"] [data-pc-name="pcinputtext"]').should('have.value', '11');
     cy.get('[data-cy="pointIncrementIntervalHrs"] [data-pc-name="pcinputtext"]').should('have.value', '11');
@@ -200,7 +203,7 @@ describe('Save State Tests', () => {
 
     cy.openNewSkillDialog();
     cy.get('[data-cy="skillName"]').should('have.value', '');
-    cy.get('[data-cy="markdownEditorInput"]').should('have.value', '');
+    cy.get(descriptionInput).should('have.text', '');
     cy.get('[data-cy="pointIncrement"] [data-pc-name="pcinputtext"]').should('have.value', '100');
     cy.get('[data-cy="numPerformToCompletion"] [data-pc-name="pcinputtext"]').should('have.value', '1');
     cy.get('[data-cy="pointIncrementIntervalHrs"] [data-pc-name="pcinputtext"]').should('have.value', '8');
@@ -222,7 +225,7 @@ describe('Save State Tests', () => {
 
     cy.openNewSkillDialog();
     cy.get('[data-cy="skillName"]').type('Skill One')
-    cy.get('[data-cy="markdownEditorInput"]').type('test description');
+    cy.get(descriptionInput).type('test description');
     cy.get('[data-cy="pointIncrement"]').type('{selectall}11');
     cy.get('[data-cy="numPerformToCompletion"]').type('{selectall}11');
     cy.get('[data-cy="timeWindowInput"] [data-pc-section="togglebutton"]').click()
@@ -240,8 +243,8 @@ describe('Save State Tests', () => {
     cy.get('[data-cy=editSkillButton_SkillOneSkill]').click();
     cy.get('[data-cy="skillName"]').should('have.value', 'Skill One');
     cy.get('[data-cy="skillName"]').type(' Two Three')
-    cy.get('[data-cy="markdownEditorInput"]').contains('test description');
-    cy.get('[data-cy="markdownEditorInput"]').type(' for storage');
+    cy.get(descriptionInput).should('have.text', 'test description');
+    cy.get(descriptionInput).type('{moveToEnd} for storage');
     cy.get('[data-cy="pointIncrement"]').type('22');
     cy.get('[data-cy="numPerformToCompletion"]').type('22');
     cy.get('[data-cy="pointIncrementIntervalHrs"]').type('22');
@@ -253,7 +256,7 @@ describe('Save State Tests', () => {
 
     cy.get('[data-cy=editSkillButton_SkillOneSkill]').click();
     cy.get('[data-cy="skillName"]').should('have.value', 'Skill One Two Three');
-    cy.get('[data-cy="markdownEditorInput"]').contains('test description for storage');
+    cy.get(descriptionInput).should('have.text', 'test description for storage');
     cy.get('[data-cy="pointIncrement"] input').should('have.value', '1,122');
     cy.get('[data-cy="numPerformToCompletion"] input').should('have.value', '1,122');
     cy.get('[data-cy="pointIncrementIntervalHrs"] input').should('have.value', '1,122');
@@ -264,7 +267,7 @@ describe('Save State Tests', () => {
 
     cy.get('[data-cy=editSkillButton_SkillOneSkill]').click();
     cy.get('[data-cy="skillName"]').should('have.value', 'Skill One');
-    cy.get('[data-cy="markdownEditorInput"]').contains('test description');
+    cy.get(descriptionInput).should('have.text', 'test description');
     cy.get('[data-cy="pointIncrement"] input').should('have.value', '11');
     cy.get('[data-cy="numPerformToCompletion"] input').should('have.value', '11');
     cy.get('[data-cy="pointIncrementIntervalHrs"] input').should('have.value', '11');
@@ -284,7 +287,7 @@ describe('Save State Tests', () => {
 
     cy.openNewSkillDialog();
     cy.get('[data-cy="skillName"]').type('Skill One')
-    cy.get('[data-cy="markdownEditorInput"]').type('test description');
+    cy.get(descriptionInput).type('test description');
     cy.get('[data-cy=saveDialogBtn]').click();
     cy.wait('@saveSkill');
 
@@ -294,21 +297,22 @@ describe('Save State Tests', () => {
     cy.get('[data-cy=copySkillButton_SkillOneSkill]').click();
     cy.get('[data-cy="skillName"]').should('have.value', 'Copy of Skill One');
     cy.get('[data-cy="skillName"]').type(' Two Three')
-    cy.get('[data-cy="markdownEditorInput"]').contains('test description');
-    cy.get('[data-cy="markdownEditorInput"]').type(' for storage');
+    cy.get(descriptionInput).should('have.text', 'test description');
+    cy.get(descriptionInput).type('{moveToEnd} for storage');
+    cy.get(descriptionInput).should('have.text', 'test description for storage');
 
     cy.visit('/administrator/projects/proj1/subjects/subj1');
     cy.wait('@loadSubject');
 
     cy.get('[data-cy=copySkillButton_SkillOneSkill]').click();
     cy.get('[data-cy="skillName"]').should('have.value', 'Copy of Skill One Two Three');
-    cy.get('[data-cy="markdownEditorInput"]').contains('test description for storage');
+    cy.get(descriptionInput).should('have.text', 'test description for storage');
 
     cy.get('[data-cy=closeDialogBtn]').click();
 
     cy.get('[data-cy=copySkillButton_SkillOneSkill]').click();
     cy.get('[data-cy="skillName"]').should('have.value', 'Copy of Skill One');
-    cy.get('[data-cy="markdownEditorInput"]').contains('test description');
+    cy.get(descriptionInput).should('have.text', 'test description');
   })
 
   it('new skill state should not affect copy skill state', function () {
@@ -331,20 +335,20 @@ describe('Save State Tests', () => {
 
     cy.get('[data-cy=btn_Subjects]').click();
     cy.get('[data-cy="subjectName"]').type('Subject One')
-    cy.get('[data-cy="markdownEditorInput"]').type('test description');
+    cy.get(descriptionInput).type('test description');
     cy.wait(2000)
-    cy.get('[data-cy="markdownEditorInput"]').contains('test description');
+    cy.get(descriptionInput).should('have.text', 'test description');
 
     cy.visit('/administrator/projects/proj1/');
 
     cy.get('[data-cy=btn_Subjects]').click();
     cy.get('[data-cy="subjectName"]').should('have.value', 'Subject One');
-    cy.get('[data-cy="markdownEditorInput"]').contains('test description');
+    cy.get(descriptionInput).should('have.text', 'test description');
     cy.get('[data-cy=closeDialogBtn]').click();
 
     cy.get('[data-cy=btn_Subjects]').click();
     cy.get('[data-cy="subjectName"]').should('have.value', '');
-    cy.get('[data-cy="markdownEditorInput"]').should('have.value', '');
+    cy.get(descriptionInput).should('have.text', '');
   })
 
   it('Saves and discards edit subject state', () => {
@@ -359,23 +363,23 @@ describe('Save State Tests', () => {
     cy.get('[data-cy=btn_edit-subject]').click();
     cy.get('[data-cy="subjectName"]').should('have.value', 'Subject 1');
     cy.get('[data-cy="subjectName"]').type(' Two Three')
-    cy.get('[data-cy="markdownEditorInput"]').should('have.value', '');
-    cy.get('[data-cy="markdownEditorInput"]').type('test description for storage');
+    cy.get(descriptionInput).should('have.text', '');
+    cy.get(descriptionInput).type('test description for storage');
     cy.wait(2000)
-    cy.get('[data-cy="markdownEditorInput"]').contains('test description for storage');
+    cy.get(descriptionInput).should('have.text', 'test description for storage');
 
     cy.visit('/administrator/projects/proj1/subjects/subj1');
     cy.wait('@loadSubject');
 
     cy.get('[data-cy=btn_edit-subject]').click();
     cy.get('[data-cy="subjectName"]').should('have.value', 'Subject 1 Two Three');
-    cy.get('[data-cy="markdownEditorInput"]').contains('test description for storage');
+    cy.get(descriptionInput).should('have.text', 'test description for storage');
 
     cy.get('[data-cy=closeDialogBtn]').click();
 
     cy.get('[data-cy=btn_edit-subject]').click();
     cy.get('[data-cy="subjectName"]').should('have.value', 'Subject 1');
-    cy.get('[data-cy="markdownEditorInput"]').should('have.value', '');
+    cy.get(descriptionInput).should('have.text', '');
   })
 
   it('Redirect to error page does not show discard popup', () => {
@@ -388,17 +392,19 @@ describe('Save State Tests', () => {
 
     cy.get('[data-cy="newProjectButton"]').click();
     cy.get('[data-cy="projectName"]').type('Test Project')
-    cy.get('[data-cy="markdownEditorInput"]').type('test description');
+    cy.get(descriptionInput).type('test description');
+    cy.get(descriptionInput).should('have.text', 'test description');
 
     cy.visit('/administrator/');
     cy.wait('@loadProjects');
 
     cy.get('[data-cy="newProjectButton"]').click();
     cy.get('[data-cy="projectName"]').should('have.value', 'Test Project');
-    cy.get('[data-cy="markdownEditorInput"]').contains('test description');
+    cy.get(descriptionInput).should('have.text', 'test description');
     cy.visit('/error');
 
-    cy.contains('Discard Changes').should('not.exist');
+    cy.get('[data-cy="errorPage"]').should('be.visible');
+    cy.contains('Discard Unsaved Changes').should('not.exist');
   })
 
   it('Saves and discards new quiz state', () => {
@@ -409,22 +415,22 @@ describe('Save State Tests', () => {
     cy.get('[data-cy="quizName"]').type('My First Quiz')
     cy.get('[data-cy="idInputValue"]').should('have.value', 'MyFirstQuiz')
 
-    cy.get('[data-cy="quizDescription"]').type('Some cool Description')
+    cy.get(descriptionInput).type('Some cool Description')
     cy.wait(2000)
-    cy.get('[data-cy="quizDescription"]').contains('Some cool Description')
+    cy.get(descriptionInput).should('have.text', 'Some cool Description')
 
     cy.visit('/administrator/quizzes/')
 
     cy.get('[data-cy="btn_Quizzes And Surveys"]').click()
 
     cy.get('[data-cy="idInputValue"]').should('have.value', 'MyFirstQuiz')
-    cy.get('[data-cy="quizDescription"]').contains('Some cool Description')
+    cy.get(descriptionInput).should('have.text', 'Some cool Description')
 
     cy.get('[data-cy="closeDialogBtn"]').click()
     cy.get('[data-cy="btn_Quizzes And Surveys"]').click()
 
     cy.get('[data-cy="idInputValue"]').should('have.value', '')
-    cy.get('[data-cy="quizDescription"]').should('have.value', '')
+    cy.get(descriptionInput).should('have.text', '')
   })
 
   it('Saves and discards edit quiz state', () => {
@@ -435,24 +441,25 @@ describe('Save State Tests', () => {
     cy.get('[data-cy="editQuizButton_quiz1"]').click()
     cy.get('[data-cy="quizName"]').should('have.value','This is quiz 1')
     cy.get('[data-cy="idInputValue"]').should('have.value', 'quiz1')
-    cy.get('[data-cy="quizDescription"]').contains('What a cool quiz #1! Thank you for taking it!')
+    cy.get(descriptionInput).should('have.text', 'What a cool quiz #1! Thank you for taking it!')
     cy.get('[data-cy="quizTypeSelector"]').contains('Quiz')
     cy.get('[data-cy="quizTypeSelector"]').should('have.class', 'p-disabled')
     cy.get('[data-cy="quizTypeSection"]').contains('Can only be modified for a new quiz/survey')
 
     cy.get('[data-cy="quizName"]').type(' with edits')
-    cy.get('[data-cy="quizDescription"]').type(' with edits')
+    cy.get(descriptionInput).type('{moveToEnd} with edits')
+    cy.get(descriptionInput).should('have.text', 'What a cool quiz #1! Thank you for taking it! with edits')
 
     cy.visit('/administrator/quizzes/')
     cy.get('[data-cy="editQuizButton_quiz1"]').click()
     cy.get('[data-cy="quizName"]').should('have.value','This is quiz 1 with edits')
-    cy.get('[data-cy="quizDescription"]').contains('What a cool quiz #1! Thank you for taking it! with edits')
+    cy.get(descriptionInput).should('have.text', 'What a cool quiz #1! Thank you for taking it! with edits')
 
     cy.get('[data-cy="closeDialogBtn"]').click()
     cy.get('[data-cy="editQuizButton_quiz1"]').click()
 
     cy.get('[data-cy="quizName"]').should('have.value','This is quiz 1')
-    cy.get('[data-cy="quizDescription"]').contains('What a cool quiz #1! Thank you for taking it!')
+    cy.get(descriptionInput).should('have.text', 'What a cool quiz #1! Thank you for taking it!')
   })
 
   it('Saves and discards new question state', () => {

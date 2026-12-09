@@ -16,11 +16,19 @@
 package skills.intTests.crossProject
 
 import groovy.time.TimeCategory
+import org.springframework.beans.factory.annotation.Autowired
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsFactory
+import skills.intTests.utils.SkillsService
+import skills.services.attributes.ExpirationAttrs
+import skills.services.attributes.SkillAttributeService
+import skills.storage.model.SkillAttributesDef
 
 class CrossProjectClientDisplaySpec extends DefaultIntSpec {
+
+    @Autowired
+    SkillAttributeService skillAttributeService
 
     def "this project's and cross-project's dependency must be achieved"() {
         String user = "user1"
@@ -200,6 +208,52 @@ class CrossProjectClientDisplaySpec extends DefaultIntSpec {
         summary.points == 0
         summary.todaysPoints == 0
         summary.description.description == "This skill [skill2] belongs to project [TestProject1]"
+    }
+
+    def "cross-project skill details use the displayed project's expiration settings and history when skill IDs match"() {
+        given:
+        Map viewingProject = SkillsFactory.createProject(1)
+        Map viewingSkill = SkillsFactory.createSkill(1, 1, 1)
+        Map dependentSkill = SkillsFactory.createSkill(1, 1, 2)
+        skillsService.createProjectAndSubjectAndSkills(viewingProject, SkillsFactory.createSubject(1, 1), [viewingSkill, dependentSkill])
+
+        Map displayedProject = SkillsFactory.createProject(2)
+        Map displayedSkill = SkillsFactory.createSkill(2, 2, 1)
+        displayedSkill.skillId = viewingSkill.skillId
+        displayedSkill.pointIncrement = 100
+        skillsService.createProjectAndSubjectAndSkills(displayedProject, SkillsFactory.createSubject(2, 2), [displayedSkill])
+
+        String sharedSkillId = displayedSkill.skillId
+        skillsService.shareSkill(displayedProject.projectId, sharedSkillId, viewingProject.projectId)
+        skillsService.addLearningPathPrerequisite(viewingProject.projectId, dependentSkill.skillId, displayedProject.projectId, sharedSkillId)
+        skillsService.saveSkillExpirationAttributes(viewingProject.projectId, sharedSkillId, [expirationType: ExpirationAttrs.DAILY, every: 7])
+        skillsService.saveSkillExpirationAttributes(displayedProject.projectId, sharedSkillId, [expirationType: ExpirationAttrs.DAILY, every: 7])
+
+        SkillsService learner = createService(getRandomUsers(1).first())
+        assert skillsService.addSkill(displayedSkill, learner.userName, new Date() - 10).body.skillApplied
+        createRootSkillService().expireSkills()
+
+        skillAttributeService.saveAttrs(displayedProject.projectId, sharedSkillId, SkillAttributesDef.SkillAttributesType.AchievementExpiration,
+                new ExpirationAttrs(expirationType: ExpirationAttrs.DAILY, every: 0))
+
+        when:
+        Map displayedDetails = learner.getSingleSkillSummaryForCurrentUser(displayedProject.projectId, sharedSkillId)
+        Map crossProjectDetails = learner.getCrossProjectSkillSummary(null, viewingProject.projectId, displayedProject.projectId, sharedSkillId)
+
+        then:
+        crossProjectDetails.points == 0
+        displayedDetails.lastExpirationDate != null
+        crossProjectDetails.lastExpirationDate == displayedDetails.lastExpirationDate
+
+        when:
+        assert skillsService.addSkill(displayedSkill, learner.userName).body.skillApplied
+        crossProjectDetails = learner.getCrossProjectSkillSummary(null, viewingProject.projectId, displayedProject.projectId, sharedSkillId)
+
+        then:
+        crossProjectDetails.projectId == displayedProject.projectId
+        crossProjectDetails.points == displayedSkill.pointIncrement
+        crossProjectDetails.isMotivationalSkill == false
+        crossProjectDetails.expirationDate == null
     }
 
     def "load cross-project summary for a given skill when shared with ALL projects"() {

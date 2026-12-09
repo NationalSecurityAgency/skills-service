@@ -54,9 +54,6 @@ const skillId = computed(() => {
 const subjectId = computed(() => {
   return route.params.subjectId
 })
-const projectId = computed(() => {
-  return route.params.projectId
-})
 const isSurveySkill = computed(() => {
   return skillInternal.value.selfReporting.type === 'Survey';
 })
@@ -113,7 +110,7 @@ const loadSkillInfo = () => {
 }
 const loadQuizInfo = () => {
   loadingQuizInfo.value = true;
-  QuizRunService.getQuizInfo(quizId.value, skillId.value, projectId.value)
+  QuizRunService.getQuizInfo(quizId.value, skillInternal.value.skillId, skillInternal.value.projectId)
       .then((res) => {
         quizInfo.value = res;
       })
@@ -134,8 +131,8 @@ const pointsLabel = computed(() => pluralize.plural(attributes.pointDisplayName,
       <div class="text-left mt-4">
         <QuizRun :quiz-id="quizId"
                  :quiz="quizInfo"
-                 :skillId="skillId"
-                 :projectId="projectId"
+                 :skillId="skillInternal.skillId"
+                 :projectId="skillInternal.projectId"
                  :multipleTakes="quizInfo.multipleTakes || (skillInternal.expirationDate && skillInternal.daysOfInactivityBeforeExp <= 1)"
                  @testWasTaken="done"
                  @cancelled="done">

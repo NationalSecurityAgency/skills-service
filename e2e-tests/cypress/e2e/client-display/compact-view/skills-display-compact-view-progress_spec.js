@@ -58,17 +58,27 @@ describe('Compact view progress metrics', () => {
       expect(Math.abs(overallBar.getBoundingClientRect().top - skillsBar.getBoundingClientRect().top)).to.be.lessThan(1);
     });
 
+    const returnToProject = () => {
+      // Cached progress can briefly render before the project summary reloads.
+      cy.intercept({ method: 'GET', pathname: '/api/projects/proj1/summary', times: 1 }).as('reloadProjectProgress');
+      cy.get('[data-cy="breadcrumb-proj1"]').click();
+      cy.wait('@reloadProjectProgress');
+      assertView(true);
+      cy.get('[data-cy="userProgressLoading"]').should('not.exist');
+    };
+
     cy.get('[data-cy="myRankBtn"]').click();
     cy.get('[data-cy="title"]').should('contain.text', 'My Rank');
-    cy.get('[data-cy="breadcrumb-proj1"]').click();
-    assertView(true);
-    cy.get('[data-cy="myBadgesBtn"]').click();
+    returnToProject();
+    cy.get(`${compactOverview} [data-cy="myBadgesBtn"]`).click();
     cy.get('[data-cy="title"]').should('contain.text', 'My Badges');
-    cy.get('[data-cy="breadcrumb-proj1"]').click();
-    cy.get('[data-cy="viewLearningPathLink"]').should('be.visible').click();
+
+    returnToProject();
+    cy.get(`${compactOverview} [data-cy="viewLearningPathLink"]`).click();
     cy.get('[data-cy="skillsTitle"]').should('contain.text', 'Learning Path');
     cy.get('[data-cy="learningPathProgressCount"]').should('contain.text', '1 of 2 items achieved');
-    cy.get('[data-cy="breadcrumb-proj1"]').click();
+
+    returnToProject();
     cy.get('[data-cy="subjectTile-subj1"] [data-cy="subjectTileBtn"]').click();
     assertView(true);
     cy.get('[data-cy="compactOverallPercent"]').should('have.text', '10%');

@@ -25,6 +25,9 @@ import skills.storage.model.SkillsDBLock
 import skills.storage.repos.SkillsDBLockRepo
 import skills.storage.repos.nativeSql.PostgresQlNativeRepo
 
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+
 @Slf4j
 @Service
 @CompileStatic
@@ -161,6 +164,14 @@ class LockingService {
         return res
     }
 
+    SkillsDBLock lockForSkillExpirationOrDeletion(Integer skillRefId) {
+        String key = "expireOrDeleteSkill_${skillRefId}".toString()
+        long started = logLockRequest('lockForSkillExpirationOrDeletion', key)
+        SkillsDBLock lock = postgresQlNativeRepo.insertLockOrSelectExisting(key)
+        logLockResult('lockForSkillExpirationOrDeletion', key, started, lock)
+        return lock
+    }
+
     SkillsDBLock lockForCreateOrUpdateUser() {
         long started = logLockRequest('lockForCreateOrUpdateUser', 'create_or_update_user')
         SkillsDBLock res = skillsDBLockRepo.findByLock("create_or_update_user")
@@ -169,12 +180,36 @@ class LockingService {
         return res
     }
 
+    // Cross-project awards and revocation take this before any project reporting lock.
+    // When an operation also locks a quiz attempt, the attempt lock comes first.
+    SkillsDBLock lockForLearnerProgress(String userId) {
+        String normalizedUserId = userId.toLowerCase(Locale.ROOT)
+        String key = 'learnerProgress_' + normalizedUserId
+        if (key.codePointCount(0, key.length()) > 255) {
+            // Preserve existing keys that fit and keep hashed keys in a separate namespace.
+            key = 'learnerProgressHash_' + hashLockKey(normalizedUserId)
+        }
+        long started = logLockRequest('lockForLearnerProgress', key)
+        SkillsDBLock lock = postgresQlNativeRepo.insertLockOrSelectExisting(key)
+        logLockResult('lockForLearnerProgress', key, started, lock)
+        return lock
+    }
+
     SkillsDBLock lockForSkillReporting(String userId, String projectId) {
         String key = "reportSkill_" + userId + projectId
+        if (key.codePointCount(0, key.length()) > 255) {
+            // Include the user ID length so different user/project splits hash differently.
+            key = 'reportSkillHash_' + hashLockKey("${userId.length()}:${userId}${projectId}".toString())
+        }
         long started = logLockRequest('lockForSkillReporting', key)
         SkillsDBLock lock = postgresQlNativeRepo.insertLockOrSelectExisting(key)
         logLockResult('lockForSkillReporting', key, started, lock)
         return lock
+    }
+
+    private static String hashLockKey(String value) {
+        byte[] digest = MessageDigest.getInstance('SHA-256').digest(value.getBytes(StandardCharsets.UTF_8))
+        return digest.encodeHex().toString()
     }
 
     SkillsDBLock lockCatalogActivation(String projectId) {

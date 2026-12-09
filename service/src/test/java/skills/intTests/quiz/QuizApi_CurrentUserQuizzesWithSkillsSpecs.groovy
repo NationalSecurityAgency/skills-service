@@ -24,6 +24,7 @@ import skills.quizLoading.QuizSettings
 import skills.services.settings.Settings
 import skills.storage.model.SkillDef
 import skills.utils.WaitFor
+import spock.lang.IgnoreIf
 
 import static skills.intTests.utils.SkillsFactory.*
 import static skills.storage.model.QuizDefParent.QuizType.Quiz
@@ -275,7 +276,7 @@ class QuizApi_CurrentUserQuizzesWithSkillsSpecs extends InviteOnlyBaseSpec {
 
     }
 
-    def "get quiz attempts - invite-only project skills are not returned for unauthorized users"() {
+    def "quiz completion and history hide invite-only project skills from unauthorized users"() {
         SkillsService rootSkillsService = createRootSkillService()
 
         List<SkillsService> allUsers = getRandomUserServices(4)
@@ -337,10 +338,20 @@ class QuizApi_CurrentUserQuizzesWithSkillsSpecs extends InviteOnlyBaseSpec {
         runQuizOrSurvey(invitedToAllProjects, 2)
 
         runQuizOrSurvey(invitedToOneProject, 1)
-        runQuizOrSurvey(invitedToOneProject, 2)
+        Integer invitedAttemptId = runQuizOrSurvey(invitedToOneProject, 2, 0, false)
 
         runQuizOrSurvey(otherUser, 1)
-        runQuizOrSurvey(otherUser, 2)
+        Integer uninvitedAttemptId = runQuizOrSurvey(otherUser, 2, 0, false)
+
+        when:
+        Map invitedCompletion = invitedToOneProject.completeQuizAttempt(quiz1.quizId, invitedAttemptId).body
+        Map uninvitedCompletion = otherUser.completeQuizAttempt(quiz1.quizId, uninvitedAttemptId).body
+
+        then:
+        invitedCompletion.passed
+        invitedCompletion.associatedSkillResults*.projectId.toSet() == [proj1Skills[0].projectId, proj2Skills[0].projectId, proj4Skills[0].projectId].toSet()
+        uninvitedCompletion.passed
+        uninvitedCompletion.associatedSkillResults*.projectId.toSet() == [proj2Skills[0].projectId, proj4Skills[0].projectId].toSet()
 
         when:
         def invitedToAllRes = invitedToAllProjects.getCurrentUserQuizAttempts()
@@ -455,6 +466,52 @@ class QuizApi_CurrentUserQuizzesWithSkillsSpecs extends InviteOnlyBaseSpec {
                 proj4Skills[1].skillId,
         ]
 
+    }
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def "quiz completion and history respect invite-only project access for a #sessionType session"() {
+        List<SkillsService> users = getRandomUserServices(2)
+        SkillsService admin = users[0]
+        SkillsService learner = users[1]
+        Map quiz = createSimpleQuiz(admin, 1)
+        Map publicSkill = createSimpleProject(admin, 1)[0]
+        Map privateSkill = createSimpleProject(admin, 2)[0]
+        admin.changeSetting(privateSkill.projectId, Settings.INVITE_ONLY_PROJECT.settingName,
+                [projectId: privateSkill.projectId, setting: Settings.INVITE_ONLY_PROJECT.settingName, value: 'true'])
+        admin.addProjectAdmin(privateSkill.projectId, learner.userName)
+        associate(admin, publicSkill, quiz)
+        associate(admin, privateSkill, quiz)
+        Integer attemptId = runQuizOrSurvey(learner, 1, 0, false)
+
+        when:
+        Map completion
+        Map history
+        Map attemptDetails
+        if (proxied) {
+            admin.setProxyCredentials(publicSkill.projectId, admin.getClientSecret(publicSkill.projectId))
+            String token = admin.wsHelper.getTokenForUser(learner.userName)
+            completion = admin.wsHelper.proxyApiPost(token, "/quizzes/${quiz.quizId}/attempt/${attemptId}/complete", null).body
+            history = admin.wsHelper.proxyApiGet(token, '/quizAttempts', 'api',
+                    [quizNameQuery: '', limit: 10, page: 1, orderBy: 'started', ascending: true])
+            attemptDetails = admin.wsHelper.proxyApiGet(token, "/quizAttempts/${attemptId}")
+        } else {
+            completion = learner.completeQuizAttempt(quiz.quizId, attemptId).body
+            history = learner.getCurrentUserQuizAttempts()
+            attemptDetails = learner.getCurrentUserSingleQuizAttempt(attemptId)
+        }
+
+        then:
+        completion.passed
+        completion.associatedSkillResults*.projectId.sort() == expectedProjects
+        completion.associatedSkillResults.find { it.projectId == publicSkill.projectId }.skillApplied
+        history.data*.attemptId == [attemptId]
+        history.data[0].associatedSkills*.projectId.sort() == expectedProjects
+        attemptDetails.associatedSkills*.projectId.sort() == expectedProjects
+
+        where:
+        sessionType | proxied | expectedProjects
+        'direct'    | false   | [getDefaultProjId(1), getDefaultProjId(2)]
+        'proxied'   | true    | [getDefaultProjId(1)]
     }
 
     def "get quiz attempts - invite-only project skills and community protected skills are not returned for unauthorized users"() {

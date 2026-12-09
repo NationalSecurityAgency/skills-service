@@ -31,6 +31,7 @@ import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsService
 import skills.intTests.utils.QuizDefFactory
 import skills.services.admin.skillReuse.SkillReuseIdUtil
+import skills.services.attributes.ExpirationAttrs
 import skills.storage.model.ProjectParticipation.BackfillStatus
 import skills.storage.model.SkillDef
 import skills.storage.model.UserAchievement
@@ -418,6 +419,156 @@ class CatalogParticipantRaceFailuresIT extends CatalogIntSpec {
         placement << ['subject', 'group']
     }
 
+    def "#report fails cleanly when #target deletion has started locking definitions"() {
+        Map subject = createSubject(1, 1)
+        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), subject, [skill])
+        String userId = users[0]
+        SkillsService learner = createService(userId)
+        SkillsService reporter = createService(skillsService.userName)
+        if (renewal) {
+            skillsService.saveSkillExpirationAttributes(skill.projectId, skill.skillId,
+                    [expirationType: ExpirationAttrs.DAILY, every: 7])
+            assert skillsService.addSkill(skill, userId, historicalDate - 1).body.skillApplied
+            assert learner.getSkillsSummaryForCurrentUser(skill.projectId).points == 100
+        }
+
+        Gate definitionsLocked = gate()
+        AtomicInteger deletionPid = new AtomicInteger()
+        intercept('SkillDefRepo.lockSkillDefinitionsForDeletion', []) { BoundaryInvocation invocation ->
+            Object result = invocation.callRealMethod()
+            deletionPid.set(jdbcTemplate.queryForObject('select pg_backend_pid()', Integer))
+            definitionsLocked.pause()
+            result
+        }
+
+        when:
+        Future<Map> deletion = submit { requestOutcome {
+            renewal ? skillsService.deleteSkill(skill) : skillsService.deleteSubject(subject)
+        } }
+        definitionsLocked.awaitArrival()
+        Future<Map> reporting = submit { requestOutcome { reporter.addSkill(skill, userId, historicalDate) } }
+        new PollingConditions(timeout: 15).eventually { assert hasLockWaitBlockedBy(deletionPid.get()) }
+        definitionsLocked.open()
+        Map deleted = deletion.get(25, TimeUnit.SECONDS)
+        Map reported = reporting.get(25, TimeUnit.SECONDS)
+
+        then:
+        deleted.success
+        !reported.success
+        reported.error.contains('SkillNotFound')
+        learner.getSkillsSummaryForCurrentUser(skill.projectId).points == 0
+        renewal ? !skillsService.getSkillsForSubject(skill.projectId, subject.subjectId) : !skillsService.getSubjects(skill.projectId)
+
+        where:
+        target    | report                     | renewal
+        'skill'   | 'a daily-expiring renewal' | true
+        'subject' | 'a first award'            | false
+    }
+
+    def "subject deletion waits for a first award before locking its subject"() {
+        Map subject = createSubject(1, 1)
+        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), subject, [skill])
+        String userId = users[0]
+        SkillsService learner = createService(userId)
+        SkillsService deletingAdmin = createService(skillsService.userName)
+        Gate creditInserted = gate()
+        AtomicInteger reportingPid = new AtomicInteger()
+        intercept('PointsAndAchievementsHandler.updatePointsAndAchievements', [userId]) { BoundaryInvocation invocation ->
+            reportingPid.set(jdbcTemplate.queryForObject('select pg_backend_pid()', Integer))
+            creditInserted.pause()
+            invocation.callRealMethod()
+        }
+
+        when:
+        Future<Map> reporting = submit { requestOutcome { skillsService.addSkill(skill, userId, historicalDate) } }
+        creditInserted.awaitArrival()
+        Future<Map> deletion = submit { requestOutcome { deletingAdmin.deleteSubject(subject) } }
+        new PollingConditions(timeout: 15).eventually { assert hasLockWaitBlockedBy(reportingPid.get()) }
+        creditInserted.open()
+        Map reported = reporting.get(25, TimeUnit.SECONDS)
+        Map deleted = deletion.get(25, TimeUnit.SECONDS)
+
+        then:
+        reported.success && reported.response.body.skillApplied
+        deleted.success
+        !skillsService.getSubjects(skill.projectId)
+        learner.getSkillsSummaryForCurrentUser(skill.projectId).points == 0
+    }
+
+    def "an activity-only bulk report for a #target returns SkillNotFound when deletion wins"() {
+        Map subject = createSubject(1, 1)
+        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        if (catalogImport) {
+            skill.selfReportingType = SkillDef.SelfReportingType.Approval
+        }
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), subject, [skill])
+        String userId = users[0]
+        assert skillsService.addSkill(skill, userId, historicalDate - 1, null, catalogImport ? true : null).body.skillApplied
+        Map requestedSkill = skill
+        if (catalogImport) {
+            Map destination = createProject(2)
+            Map destinationSubject = createSubject(2, 1)
+            skillsService.createProject(destination)
+            skillsService.createSubject(destinationSubject)
+            skillsService.exportSkillToCatalog(skill.projectId, skill.skillId)
+            skillsService.importSkillFromCatalogAndFinalize(destination.projectId, destinationSubject.subjectId, skill.projectId, skill.skillId)
+            requestedSkill = skill + [projectId: destination.projectId]
+        }
+        SkillsService deletingAdmin = createService(skillsService.userName)
+        Gate beforeActivity = gate()
+        intercept('UserEventService.recordEvent', [skill.projectId]) { BoundaryInvocation invocation ->
+            beforeActivity.pause()
+            invocation.callRealMethod()
+        }
+
+        when:
+        Future<Map> reporting = submit { requestOutcome { skillsService.bulkAddSkill(requestedSkill, [userId], historicalDate) } }
+        beforeActivity.awaitArrival()
+        deletingAdmin.deleteSkill(skill)
+        beforeActivity.open()
+        Map reported = reporting.get(25, TimeUnit.SECONDS)
+
+        then:
+        !reported.success
+        reported.error.contains('SkillNotFound')
+        !skillsService.getSkillsForSubject(skill.projectId, subject.subjectId)
+
+        where:
+        target           | catalogImport
+        'native skill'   | false
+        'catalog import' | true
+    }
+
+    def "a report inserts credit before updating an existing activity bucket"() {
+        Map skill = createSkill(1, 1, 1, 0, 2, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), [skill])
+        SkillsService learner = createService(users[0])
+        Date firstReport = new Date(historicalDate.time).clearTime()
+        Date secondReport = new Date(firstReport.time + 1000)
+        skillsService.addSkill(skill, users[0], firstReport)
+        assert learner.getSkillsSummaryForCurrentUser(skill.projectId).points == 100
+
+        // The existing bucket must still be untouched when the report reaches the insert
+        // whose foreign-key check can block behind deletion's skill definition lock.
+        trigger('race_report_activity_order', 'user_performed_skill', """
+            if NEW.project_id = '${skill.projectId}' and NEW.user_id = '${users[0]}' then
+                if (select sum(count) from user_events
+                    where skill_ref_id = NEW.skill_ref_id and user_id = NEW.user_id) is distinct from 1 then
+                    raise exception 'activity bucket changed before credit insert';
+                end if;
+            end if;
+            return NEW;
+        """)
+
+        when:
+        skillsService.addSkill(skill, users[0], secondReport)
+
+        then:
+        learner.getSkillsSummaryForCurrentUser(skill.projectId).points == 200
+    }
+
     def "concurrent source deletions with reciprocal imports commit without inverted reporting locks"() {
         List<Map> sources = [createSkill(1, 1, 11, 0, 1, 0, 100), createSkill(2, 1, 22, 0, 1, 0, 100)]
         sources.eachWithIndex { Map source, int index ->
@@ -437,23 +588,22 @@ class CatalogParticipantRaceFailuresIT extends CatalogIntSpec {
             assert learner.getSkillsSummaryForCurrentUser(source.projectId).skillsAchieved == 2
         }
         queueTasks('imported-skill-achievement')
-        Map<String, Gate> holdingSource = sources.collectEntries { Map source -> [(source.projectId): gate()] }
-        Map<String, AtomicBoolean> pauseOnce = sources.collectEntries { Map source -> [(source.projectId): new AtomicBoolean(true)] }
-        intercept('LockingService.lockForSkillReporting', [users[0]]) { BoundaryInvocation invocation ->
+        Gate holdingFirstSource = gate()
+        AtomicInteger firstPid = new AtomicInteger()
+        intercept('LockingService.lockForSkillReporting', [users[0], sources[0].projectId]) { BoundaryInvocation invocation ->
             Object result = invocation.callRealMethod()
-            String projectId = invocation.getArgument(1)
-            if (pauseOnce[projectId]?.compareAndSet(true, false)) {
-                holdingSource[projectId].pause()
-            }
+            firstPid.set(jdbcTemplate.queryForObject('select pg_backend_pid()', Integer))
+            holdingFirstSource.pause()
             result
         }
         SkillsService otherAdmin = createService(skillsService.userName)
 
-        when: 'both HTTP deletion transactions hold their own source lock before either proceeds'
+        when: 'the second HTTP deletion waits for the first on the shared learner lock'
         Future<Map> first = submit { requestOutcome { skillsService.deleteSkillEvent(sources[0] + [userId: users[0], timestamp: historicalDate.time]) } }
+        holdingFirstSource.awaitArrival()
         Future<Map> second = submit { requestOutcome { otherAdmin.deleteSkillEvent(sources[1] + [userId: users[0], timestamp: historicalDate.time]) } }
-        holdingSource.values().each { Gate boundary -> boundary.awaitArrival() }
-        holdingSource.values().each { Gate boundary -> boundary.open() }
+        new PollingConditions(timeout: 15).eventually { assert hasLockWaitBlockedBy(firstPid.get()) }
+        holdingFirstSource.open()
         Map firstOutcome = first.get(25, TimeUnit.SECONDS)
         Map secondOutcome = second.get(25, TimeUnit.SECONDS)
 
@@ -907,6 +1057,173 @@ class CatalogParticipantRaceFailuresIT extends CatalogIntSpec {
         then: 'an HTTP database/deadlock error is an outcome assertion, not an uncaught test error'
         outcomes.every { Map outcome -> outcome.success }
         visitor.getSkillsSummaryForCurrentUser(fixture.projectId).points == 100
+    }
+
+    def "#editType Approval-to-Honor conversion and a pending learner's first visit both commit"() {
+        Map fixture = fixture()
+        String projectId = fixture.projectId
+        Map approvalSkill = fixture.local + [selfReportingType: 'Approval', numPerformToCompletion: 1]
+        Map otherApprovalSkill = fixture.otherLocal + [selfReportingType: 'Approval', numPerformToCompletion: 1]
+        skillsService.createSkill(approvalSkill)
+        if (editType == 'batch') {
+            skillsService.createSkill(otherApprovalSkill)
+        }
+        List<SkillsService> learners = users.take(2).collect { String userId -> createService(userId) }
+        assert learners[0].addSkill(approvalSkill).body.explanation == 'Skill was submitted for approval'
+        assert learners[1].addSkill(editType == 'batch' ? otherApprovalSkill : approvalSkill).body.explanation == 'Skill was submitted for approval'
+
+        Gate firstLearnerQualified = gate()
+        AtomicBoolean pauseFirstQualification = new AtomicBoolean(true)
+        AtomicReference<String> firstUser = new AtomicReference<>()
+        AtomicInteger conversionPid = new AtomicInteger()
+        intercept('CatalogParticipantBackfillService.qualify', [projectId]) { BoundaryInvocation invocation ->
+            BackfillStatus status = invocation.callRealMethod()
+            if (pauseFirstQualification.compareAndSet(true, false)) {
+                firstUser.set(invocation.getArgument(1) as String)
+                conversionPid.set(jdbcTemplate.queryForObject('select pg_backend_pid()', Integer))
+                firstLearnerQualified.pause()
+            }
+            status
+        }
+
+        when: 'the conversion holds the catalog finalization lock and still needs to report credit for the visitor'
+        Future<Map> conversion = submit { requestOutcome {
+            if (editType == 'batch') {
+                return skillsService.batchUpdateSkills(projectId, [selfReportingType: 'HonorSystem',
+                        skills: [approvalSkill.skillId, otherApprovalSkill.skillId]])
+            }
+            skillsService.createSkill(approvalSkill + [selfReportingType: 'HonorSystem'])
+        } }
+        firstLearnerQualified.awaitArrival()
+        SkillsService visitor = learners.find { SkillsService learner -> learner.userName != firstUser.get() }
+        Future<Map> visit = submit { requestOutcome { visitor.initializeProjectProgress(projectId) } }
+        new PollingConditions(timeout: 15).eventually { assert hasLockWaitBlockedBy(conversionPid.get()) }
+        firstLearnerQualified.open()
+        Map conversionOutcome = conversion.get(25, TimeUnit.SECONDS)
+        Map visitOutcome = visit.get(25, TimeUnit.SECONDS)
+
+        then:
+        conversionOutcome.success
+        visitOutcome.success
+        visitOutcome.response.ready
+        visitOutcome.response.backfillStatus == 'COMPLETED'
+        learners.every { SkillsService learner ->
+            learner.getSkillsSummaryForCurrentUser(projectId).points == 100 &&
+                    skillsService.getPerformedSkills(learner.userName, projectId).totalCount == 1
+        }
+        skillsService.getApprovals(projectId, 20, 1, 'requestedOn', false, '', '').data.isEmpty()
+
+        where:
+        editType << ['single-skill', 'batch']
+    }
+
+    def "#editType Honor System save retries the whole conversion after a deadlock on the second award"() {
+        Map fixture = fixture()
+        String projectId = fixture.projectId
+        Map approvalSkill = fixture.local + [selfReportingType: 'Approval', numPerformToCompletion: 1]
+        skillsService.createSkill(approvalSkill)
+        List<SkillsService> learners = users.take(2).collect { String userId -> createService(userId) }
+        learners.each { SkillsService learner ->
+            assert learner.addSkill(approvalSkill).body.explanation == 'Skill was submitted for approval'
+        }
+        // A PostgreSQL sequence is not rolled back, so only the second insert fails.
+        jdbcTemplate.execute('create sequence race_conversion_award_attempts')
+        trigger('race_conversion_deadlock', 'user_performed_skill', """
+            if NEW.project_id = '${projectId}' and NEW.skill_id = '${approvalSkill.skillId}' then
+                if nextval('race_conversion_award_attempts') = 2 then
+                    raise exception 'injected conversion deadlock' using errcode = '40P01';
+                end if;
+            end if;
+            return NEW;
+        """)
+
+        when:
+        if (editType == 'batch') {
+            skillsService.batchUpdateSkills(projectId, [selfReportingType: 'HonorSystem', skills: [approvalSkill.skillId]])
+        } else {
+            skillsService.createSkill(approvalSkill + [selfReportingType: 'HonorSystem'])
+        }
+
+        then:
+        skillsService.getSkill(approvalSkill).selfReportingType == 'HonorSystem'
+        skillsService.getApprovals(projectId, 20, 1, 'requestedOn', false, '', '').data.isEmpty()
+        learners.every { SkillsService learner ->
+            learner.getSkillsSummaryForCurrentUser(projectId).points == 100 &&
+                    skillsService.getPerformedSkills(learner.userName, projectId).totalCount == 1
+        }
+        jdbcTemplate.queryForObject('select last_value from race_conversion_award_attempts', Long) == 4L
+
+        cleanup:
+        removeTrigger('race_conversion_deadlock', 'user_performed_skill')
+        triggers.remove('race_conversion_deadlock')
+        jdbcTemplate.execute('drop sequence if exists race_conversion_award_attempts')
+
+        where:
+        editType << ['single-skill', 'batch']
+    }
+
+    def "#editType skill edit without a self-reporting type retries after a deadlock"() {
+        Map project = createProject(1)
+        Map skill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(project, createSubject(1, 1), [skill])
+        jdbcTemplate.execute('create sequence race_skill_edit_attempts')
+        trigger('race_skill_edit_deadlock', 'user_actions_history', """
+            if NEW.project_id = '${project.projectId}' and NEW.item_id = '${skill.skillId}' then
+                if nextval('race_skill_edit_attempts') = 1 then
+                    raise exception 'injected skill edit deadlock' using errcode = '40P01';
+                end if;
+            end if;
+            return NEW;
+        """)
+
+        when:
+        if (editType == 'batch') {
+            skillsService.batchUpdateSkills(project.projectId, [pointIncrement: 200, skills: [skill.skillId]])
+        } else {
+            skillsService.createSkill(skill + [pointIncrement: 200])
+        }
+
+        then:
+        skillsService.getSkill(skill).pointIncrement == 200
+        jdbcTemplate.queryForObject('select last_value from race_skill_edit_attempts', Long) == 2L
+
+        cleanup:
+        removeTrigger('race_skill_edit_deadlock', 'user_actions_history')
+        triggers.remove('race_skill_edit_deadlock')
+        jdbcTemplate.execute('drop sequence if exists race_skill_edit_attempts')
+
+        where:
+        editType << ['single-skill', 'batch']
+    }
+
+    def "first project visit retries qualification after a deadlock creating participation"() {
+        Map fixture = fixture()
+        String projectId = fixture.projectId
+        SkillsService learner = createService(users[0])
+        jdbcTemplate.execute('create sequence race_visit_participation_attempts')
+        trigger('race_visit_deadlock', 'project_participation', """
+            if NEW.project_id = '${projectId}' and NEW.user_id = '${learner.userName}' then
+                if nextval('race_visit_participation_attempts') = 1 then
+                    raise exception 'injected qualification deadlock' using errcode = '40P01';
+                end if;
+            end if;
+            return NEW;
+        """)
+
+        when:
+        Map initialized = learner.initializeProjectProgress(projectId)
+
+        then:
+        initialized.ready
+        initialized.backfillStatus == 'COMPLETED'
+        learner.initializeProjectProgress(projectId) == initialized
+        participationRepo.readStatus(projectId, learner.userName) == BackfillStatus.COMPLETED
+        jdbcTemplate.queryForObject('select last_value from race_visit_participation_attempts', Long) == 2L
+
+        cleanup:
+        removeTrigger('race_visit_deadlock', 'project_participation')
+        triggers.remove('race_visit_deadlock')
+        jdbcTemplate.execute('drop sequence if exists race_visit_participation_attempts')
     }
 
     def "bulk reporting and #competitor must both commit without retaining inverted user locks"() {
@@ -2076,6 +2393,9 @@ class CatalogParticipantRaceFailuresIT extends CatalogIntSpec {
                 execution(* skills.services.LockingService.lockForSkillsCatalogFinalizationInit(..)) ||
                 execution(* skills.storage.repos.UserPointsRepo.findCatalogCreditDiscrepancies(..)) ||
                 execution(* skills.storage.repos.SkillDefRepo.existsSourceCreditForEnabledCatalogImports(..)) ||
+                execution(* skills.storage.repos.SkillDefRepo.lockSkillDefinitionsForDeletion(..)) ||
+                execution(* skills.services.UserEventService.recordEvent(..)) ||
+                execution(* skills.services.events.pointsAndAchievements.PointsAndAchievementsHandler.updatePointsAndAchievements(..)) ||
                 execution(* skills.storage.repos.QuizToSkillDefRepo.getSkillsForQuiz(..)) ||
                 execution(* skills.services.settings.SettingsService.saveSetting(..)) ||
                 execution(* skills.services.admin.SkillCatalogFinalizationService.applyEventsThatWereReportedDuringTheFinalizationRun(..)) ||

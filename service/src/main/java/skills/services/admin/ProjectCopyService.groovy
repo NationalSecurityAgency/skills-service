@@ -48,6 +48,8 @@ import skills.storage.model.*
 import skills.storage.model.auth.RoleName
 import skills.storage.repos.*
 import skills.utils.Props
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.node.ObjectNode
 
 @Service
 @Slf4j
@@ -806,6 +808,13 @@ class ProjectCopyService {
                 copySkillAttributeDef.type = it.type
                 copySkillAttributeDef.attributes = it.attributes
                 copySkillAttributeDef.skillRefId = toSkill.skillRefId
+
+                if (it.type == SkillAttributesDef.SkillAttributesType.AchievementExpiration) {
+                    JsonNode expirationAttrs = SkillAttributeService.mapper.readTree(it.attributes)
+                    if (expirationAttrs instanceof ObjectNode && expirationAttrs.remove('calendarCycleCutoff') != null) {
+                        copySkillAttributeDef.attributes = SkillAttributeService.mapper.writeValueAsString(expirationAttrs)
+                    }
+                }
 
                 skillAttributesDefRepo.save(copySkillAttributeDef)
             }

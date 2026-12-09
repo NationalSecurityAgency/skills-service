@@ -22,6 +22,7 @@ import skills.storage.accessors.ProjDefAccessor
 import skills.storage.model.ProjDef
 import skills.storage.model.ProjectParticipation.BackfillStatus
 import skills.storage.repos.*
+import skills.utils.RetryUtil
 
 @Service
 class ProjectParticipationService {
@@ -41,7 +42,9 @@ class ProjectParticipationService {
         String canonicalUserId = userId.toLowerCase(Locale.ROOT)
         BackfillStatus status = backfillService.touchEvaluatedVisit(canonicalProjectId, canonicalUserId)
         if (!status || status == BackfillStatus.NOT_REQUESTED) {
-            status = backfillService.qualify(canonicalProjectId, canonicalUserId, true)
+            status = RetryUtil.retryPostgresDeadlockOnce("project progress qualification for project [${canonicalProjectId}]") {
+                backfillService.qualify(canonicalProjectId, canonicalUserId, true)
+            }
         }
         boolean ready = status in [BackfillStatus.NOT_NEEDED, BackfillStatus.COMPLETED] &&
                 !backfillService.hasApplicableFinalization(canonicalProjectId)

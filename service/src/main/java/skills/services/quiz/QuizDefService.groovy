@@ -1005,20 +1005,32 @@ class QuizDefService {
 
     @Transactional
     void deleteQuizRun(String quizId, Integer attemptId) {
+        lockingService.lockEventCompaction()
+        QuizDef quizDef1 = findQuizDef(quizId)
+        String userId = userQuizAttemptRepo.findUserIdByAttemptIdAndQuizDefinitionRefId(attemptId, quizDef1.id)
+        if (userId == null) {
+            if (userQuizAttemptRepo.existsById(attemptId)) {
+                throw new SkillQuizException("Provided attempt id [${attemptId}] does not belong to quiz [${quizId}]", quizId, ErrorCode.BadParam)
+            }
+            throw new SkillQuizException("Quiz attempt with id [${attemptId}] does not exist", ErrorCode.BadParam)
+        }
+        lockingService.lockUserQuizAttempt(attemptId)
+        lockingService.lockForLearnerProgress(userId)
         Optional<UserQuizAttempt> optionalUserQuizAttempt = userQuizAttemptRepo.findById(attemptId)
         if (!optionalUserQuizAttempt.isPresent()) {
             throw new SkillQuizException("Quiz attempt with id [${attemptId}] does not exist", ErrorCode.BadParam)
         }
         UserQuizAttempt userQuizAttempt = optionalUserQuizAttempt.get()
-        QuizDef quizDef1 = findQuizDef(quizId)
         if (quizDef1.id != userQuizAttempt.quizDefinitionRefId) {
             throw new SkillQuizException("Provided attempt id [${attemptId}] does not belong to quiz [${quizId}]", quizId, ErrorCode.BadParam)
         }
 
         userActionsHistoryService.saveUserAction(new UserActionInfo(
                 action: DashboardAction.Delete, item: DashboardItem.QuizAttempt,
-                itemId: quizDef1.quizId, quizId: quizDef1.quizId,
+                itemId: userQuizAttempt.id.toString(), quizId: quizDef1.quizId,
                 actionAttributes: [
+                        attemptId       : userQuizAttempt.id,
+                        userId          : userQuizAttempt.userId,
                         attemptStarted  : userQuizAttempt.started,
                         attemptCompleted: userQuizAttempt.completed,
                         status          : userQuizAttempt.status,

@@ -28,12 +28,16 @@ import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
 import org.springframework.stereotype.Service
+import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
 import skills.PublicProps
+import skills.auth.UserInfo
 import skills.auth.UserInfoService
 import skills.controller.PublicPropsBasedValidator
 import skills.controller.exceptions.ErrorCode
 import skills.controller.exceptions.QuizValidator
+import skills.controller.exceptions.SkillException
 import skills.controller.exceptions.SkillQuizException
 import skills.controller.result.model.MyQuizAttempt
 import skills.controller.result.model.QuizAttemptRowResult
@@ -43,6 +47,7 @@ import skills.quizLoading.model.*
 import skills.services.CustomValidationResult
 import skills.services.CustomValidator
 import skills.services.LockingService
+import skills.services.admin.InviteOnlyProjectService
 import skills.services.admin.UserCommunityService
 import skills.services.attributes.*
 import skills.services.events.SkillEventResult
@@ -60,6 +65,7 @@ import skills.storage.repos.QuizToSkillDefRepo.ProjectIdAndSkillId
 import skills.tasks.TaskSchedulerService
 import skills.tasks.data.TextInputAiGradingRequest
 import skills.utils.InputSanitizer
+import skills.utils.RetryUtil
 
 import java.time.LocalDateTime
 import java.time.ZoneOffset
@@ -68,6 +74,9 @@ import java.util.Locale
 @Service
 @Slf4j
 class QuizRunService {
+
+    @Autowired
+    PlatformTransactionManager transactionManager
 
     @Autowired
     QuizDefWithDescRepo quizDefWithDescRepo
@@ -142,6 +151,9 @@ class QuizRunService {
     UserCommunityService userCommunityService
 
     @Autowired
+    InviteOnlyProjectService inviteOnlyProjectService
+
+    @Autowired
     SkillEventsSupportRepo skillEventsSupportRepo
 
     @Autowired
@@ -163,9 +175,32 @@ class QuizRunService {
     static final ObjectMapper mapper = new ObjectMapper()
     static final String AI_GRADER_USERID = 'ai-grader'
 
-    private boolean skillExpiringSoon(String skillId, String projectId) {
-        ExpirationAttrs attrs = skillAttributeService.getExpirationAttrs( projectId, skillId )
-        return attrs && attrs?.expirationType == ExpirationAttrs.DAILY
+    private boolean allowsRetakesForSkill(Integer quizRefId, String userId, String skillId, String projectId) {
+        if (!skillId || !projectId) {
+            return false
+        }
+
+        SkillDef skill = skillDefRepo.findByProjectIdAndSkillIdAndType(projectId, skillId, SkillDef.ContainerType.Skill)
+        if (skill?.selfReportingType != SkillDef.SelfReportingType.Quiz) {
+            return false
+        }
+
+        // Imported and reused skills inherit the quiz association from their source.
+        Integer linkedSkillRefId = skill.copiedFrom ?: skill.id
+        if (!quizToSkillDefRepo.getQuizRefIdsBySkillRefId(linkedSkillRefId).contains(quizRefId) ||
+                !meetsProjectCommunityRequirement(userId, skill.projectId)) {
+            return false
+        }
+
+        if (inviteOnlyProjectService.isInviteOnlyProject(skill.projectId)) {
+            UserInfo currentUser = userInfoService.currentUser
+            boolean isRootLearner = currentUser?.username?.equalsIgnoreCase(userId) && userInfoService.isCurrentUserASuperDuperUser()
+            if (currentUser?.proxied || (!isRootLearner && !inviteOnlyProjectService.canUserAccess(skill.projectId, userId))) {
+                return false
+            }
+        }
+
+        return skillAttributeService.isMotivationalSkill(skill.projectId, skill.skillId)
     }
 
     @Transactional
@@ -202,9 +237,7 @@ class QuizRunService {
             numIncorrectQuestions = quizAttemptQuestionRepo.countWrongQuestionIdsForAttempt(latestQuizAttempt.attemptId)
         }
 
-        if(!multipleTakes && skillId && projectId) {
-            multipleTakes = skillExpiringSoon(skillId, projectId)
-        }
+        multipleTakes = multipleTakes || allowsRetakesForSkill(quizDefWithDesc.id, userId, skillId, projectId)
 
         boolean canStartQuiz = true
         String errorMessage = null
@@ -501,18 +534,13 @@ class QuizRunService {
         UserQuizAttemptRepo.UserQuizAttemptStats userAttemptsStats = quizAttemptRepo.getUserAttemptsStats(userId, quizDef.id,
                 UserQuizAttempt.QuizAttemptStatus.INPROGRESS, UserQuizAttempt.QuizAttemptStatus.PASSED)
         Integer numCurrentAttempts = userAttemptsStats?.getUserNumPreviousQuizAttempts() ?: 0
-        boolean allowMultipleTakes = allowMultipleTakes(quizDef.id)
-        boolean aboutToExpire = false
-
-        if (skillId && projectId) {
-            aboutToExpire = skillExpiringSoon(skillId, projectId)
-        }
-        if (quizDef.type == QuizDefParent.QuizType.Survey  && !allowMultipleTakes && !aboutToExpire) {
+        boolean allowsRetakes = allowMultipleTakes(quizDef.id) || allowsRetakesForSkill(quizDef.id, userId, skillId, projectId)
+        if (quizDef.type == QuizDefParent.QuizType.Survey && !allowsRetakes) {
             if (numCurrentAttempts > 0) {
                 throw new SkillQuizException("User [${userId}] has already taken this survey", quizId, ErrorCode.BadParam)
             }
         } else {
-            if (userAttemptsStats?.getUserQuizPassed() && !allowMultipleTakes && !aboutToExpire) {
+            if (userAttemptsStats?.getUserQuizPassed() && !allowsRetakes) {
                 throw new SkillQuizException("User [${userId}] already took and passed this quiz.", quizId, ErrorCode.UserQuizAttemptsExhausted)
             }
 
@@ -575,13 +603,13 @@ class QuizRunService {
         return quizSetting?.value?.toBoolean()
     }
 
-    boolean shouldQuizBeFailed(UserQuizAttempt attempt) {
+    boolean shouldQuizBeFailed(UserQuizAttempt attempt, LocalDateTime checkTime = LocalDateTime.now(ZoneOffset.UTC)) {
         List<QuizSetting> quizSettings = loadQuizSettings(attempt.quizDefinitionRefId)
         Integer quizTimeLimit = quizSettings?.find( { it.setting == QuizSettings.QuizTimeLimit.setting })?.value?.toInteger()
 
         if (quizTimeLimit > 0) {
             LocalDateTime deadlineLocal = calculateDeadline(attempt.started.toLocalDateTime(), quizTimeLimit)
-            if (hasQuizExpired(deadlineLocal)) {
+            if (checkTime.isAfter(deadlineLocal)) {
                 return true;
             }
         }
@@ -752,8 +780,14 @@ class QuizRunService {
         }
     }
 
-    @Transactional
     QuizAnswerGradingResult gradeQuestionAnswer(String userId, String quizId, Integer quizAttemptId, Integer answerDefId, QuizGradeAnswerReq gradeAnswerReq, Boolean aiAssistantGrader = false, Integer aiConfidenceLevel = null) {
+        // The AI executor has already obtained the provider response. Retry only the database work.
+        return withQuizDeadlockRetry('grading', quizAttemptId) {
+            gradeQuestionAnswerInTransaction(userId, quizId, quizAttemptId, answerDefId, gradeAnswerReq, aiAssistantGrader, aiConfidenceLevel)
+        }
+    }
+
+    private QuizAnswerGradingResult gradeQuestionAnswerInTransaction(String userId, String quizId, Integer quizAttemptId, Integer answerDefId, QuizGradeAnswerReq gradeAnswerReq, Boolean aiAssistantGrader, Integer aiConfidenceLevel) {
         String graderUserId = aiAssistantGrader ? AI_GRADER_USERID : userInfoService.getCurrentUser().username
         UserAttrs graderUserAttrs = userAttrsRepo.findByUserIdIgnoreCase(graderUserId)
 
@@ -763,6 +797,12 @@ class QuizRunService {
         }
         log.debug("Obtaining lock for quizAttemptId [${quizAttemptId}], grader [${graderUserId}]")
         lockingService.lockUserQuizAttempt(quizAttemptId)
+        lockingService.lockForLearnerProgress(userId)
+        if (aiAssistantGrader && !quizAttemptRepo.existsById(quizAttemptId)) {
+            // AI responses can arrive after project removal cancelled the pending attempt.
+            log.info('Discarding AI grade for deleted quiz attempt [{}]', quizAttemptId)
+            return new QuizAnswerGradingResult()
+        }
         UserQuizAttempt userQuizAttempt = getQuizAttempt(quizAttemptId)
         boolean wasQuizAlreadyPassed = userQuizAttempt.status == UserQuizAttempt.QuizAttemptStatus.PASSED
         validateAttempt(userQuizAttempt, quizDef, quizAttemptId, quizId, userId, gradeAnswerReq)
@@ -902,9 +942,25 @@ class QuizRunService {
         }
     }
 
-    @Transactional
     QuizGradedResult completeQuizAttempt(String userId, String quizId, Integer quizAttemptId) {
+        // Reuse the submission instant for the deadline check and completion, even on retry.
+        Closure<LocalDateTime> submissionTime = { LocalDateTime.now(ZoneOffset.UTC) }.memoize()
+        return withQuizDeadlockRetry('completion', quizAttemptId) {
+            completeQuizAttemptInTransaction(userId, quizId, quizAttemptId, submissionTime)
+        }
+    }
+
+    private <T> T withQuizDeadlockRetry(String operation, Integer quizAttemptId, Closure<T> work) {
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager)
+        return RetryUtil.retryPostgresDeadlockOnce("${operation} of quiz attempt [${quizAttemptId}]") {
+            transaction.execute { work.call() }
+        }
+    }
+
+    private QuizGradedResult completeQuizAttemptInTransaction(String userId, String quizId, Integer quizAttemptId, Closure<LocalDateTime> submissionTime) {
         lockingService.lockUserQuizAttempt(quizAttemptId)
+        LocalDateTime submittedAt = submissionTime.call()
+        lockingService.lockForLearnerProgress(userId)
         QuizDef quizDef = getQuizDef(quizId)
         boolean isSurvey = quizDef.type == QuizDefParent.QuizType.Survey
 
@@ -915,7 +971,7 @@ class QuizRunService {
         UserQuizAttempt userQuizAttempt = getQuizAttempt(quizAttemptId)
         validateAttempt(userQuizAttempt, quizDef, quizAttemptId, quizId, userId)
 
-        if(shouldQuizBeFailed(userQuizAttempt)) {
+        if(shouldQuizBeFailed(userQuizAttempt, submittedAt)) {
             failQuizAttempt(userId, quizId, quizAttemptId)
             throw new SkillQuizException("Deadline for [${quizAttemptId}] has expired", ErrorCode.BadParam)
         }
@@ -1047,7 +1103,7 @@ class QuizRunService {
         } else {
             userQuizAttempt.status = quizPassed ? UserQuizAttempt.QuizAttemptStatus.PASSED : UserQuizAttempt.QuizAttemptStatus.FAILED
         }
-        userQuizAttempt.completed = new Date()
+        userQuizAttempt.completed = Date.from(submittedAt.toInstant(ZoneOffset.UTC))
         userQuizAttempt.numQuestionsToPass = minNumQuestionsToPass
         quizAttemptRepo.save(userQuizAttempt)
 
@@ -1055,7 +1111,11 @@ class QuizRunService {
             quizNotificationService.sendGradingRequestNotifications(quizDef, userId)
         }
 
-        gradedResult.associatedSkillResults = reportAnyAssociatedSkills(userQuizAttempt, quizDef)
+        UserInfo requester = userInfoService.currentUser
+        gradedResult.associatedSkillResults = reportAnyAssociatedSkills(userQuizAttempt, quizDef).findAll { SkillEventResult result ->
+            !inviteOnlyProjectService.isInviteOnlyProject(result.projectId) ||
+                    quizAssociatedSkillsService.canViewInviteOnlyProject(result.projectId, requester)
+        }
         gradedResult.started = userQuizAttempt.started
         gradedResult.completed = userQuizAttempt.completed
         return gradedResult
@@ -1064,6 +1124,10 @@ class QuizRunService {
     @Transactional
     int incrementAiGradingAttemptCount(Integer quizAttemptId, Integer answerDefId) {
         UserQuizAnswerAttempt userQuizAnswerAttempt = quizAttemptAnswerRepo.findByUserQuizAttemptRefIdAndQuizAnswerDefinitionRefId(quizAttemptId, answerDefId)
+        if (!userQuizAnswerAttempt) {
+            // Deleted answers have no retry budget or failure notification to update.
+            return 0
+        }
         log.debug("Incrementing aiGradingAttemptCount for userQuizAnswerAttempt=[{}]", userQuizAnswerAttempt)
         userQuizAnswerAttempt.aiGradingAttemptCount++
         return userQuizAnswerAttempt.aiGradingAttemptCount
@@ -1103,8 +1167,9 @@ class QuizRunService {
         if (userQuizAttempt.status == UserQuizAttempt.QuizAttemptStatus.PASSED) {
             List<ProjectIdAndSkillId> skills = quizToSkillDefRepo.getSkillsForQuiz(quizDefId)
             if (skills) {
-                // Shared quiz completions retain reporting locks across projects until commit.
-                // Acquire them in canonical project order, independent of repository enumeration.
+                // Shared quiz awards retain reporting/catalog qualification locks through commit.
+                // Report in canonical project order to reduce inverted-lock risk, independent of
+                // repository enumeration. Imports/reuse synchronize from these native sources.
                 skills = skills.sort(false) { ProjectIdAndSkillId left, ProjectIdAndSkillId right ->
                     (left.projectId.toLowerCase(Locale.ROOT) <=> right.projectId.toLowerCase(Locale.ROOT)) ?:
                             (left.skillRefId <=> right.skillRefId)
@@ -1136,11 +1201,19 @@ class QuizRunService {
             }
         }
         dependantQuizSkillIds.each { quizSkill ->
+            // The prerequisite award holds the learner lock through commit, so a
+            // removal in any linked project cannot revoke this pass mid-award.
             UserQuizAttempt passedQuizAttempt = findPassedUserQuizAttemptForSkillAndUser(quizSkill.skillRefId, userId)
             if (passedQuizAttempt) {
-                SkillEventResult skillEventResult = reportSkill(quizSkill.projectId, quizSkill.skillId, passedQuizAttempt.userId, passedQuizAttempt.completed)
-                if (skillEventResult) {
-                    res.completed.addAll(skillEventResult.completed)
+                try {
+                    SkillEventResult skillEventResult = reportSkill(quizSkill.projectId, quizSkill.skillId, passedQuizAttempt.userId, passedQuizAttempt.completed)
+                    if (skillEventResult) {
+                        res.completed.addAll(skillEventResult.completed)
+                    }
+                } catch (SkillException failure) {
+                    // A saved quiz pass can make this award specific to one learner in a bulk request.
+                    failure.fromDependentSkillAward = true
+                    throw failure
                 }
             }
         }
@@ -1148,14 +1221,14 @@ class QuizRunService {
 
     private SkillEventResult reportSkill(String projectId, String skillId, String userId, Date incomingSkillDate) {
         SkillEventResult skillEventResult = null
-        if (userCanReportSkill(userId, projectId)) {
+        if (meetsProjectCommunityRequirement(userId, projectId)) {
             skillEventResult = skillEventsService.reportSkill(projectId, skillId, userId, false, incomingSkillDate,
                     new SkillEventsService.SkillApprovalParams(disableChecks: true, isFromPassingQuiz: true))
         }
         return skillEventResult
     }
 
-    private Boolean userCanReportSkill(String userId, String projectId) {
+    private boolean meetsProjectCommunityRequirement(String userId, String projectId) {
         return !userCommunityService.isUserCommunityOnlyProject(projectId) || userCommunityService.isUserCommunityMember(userId)
     }
 

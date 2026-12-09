@@ -15,25 +15,40 @@
  */
 package skills.intTests
 
-
+import jakarta.servlet.ServletOutputStream
+import jakarta.servlet.http.HttpServletResponse
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestMethod
-import org.springframework.web.bind.annotation.ResponseBody
 import org.springframework.web.bind.annotation.RestController
+
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RestController
 @RequestMapping("/public")
 class ClientAbortExceptionController {
 
-    static final int LOTS_OF_CHARS = (1024 * 128) * 32
+    volatile CountDownLatch resumeResponse
 
     @RequestMapping(value = "/longRunningEndpoint", method = [RequestMethod.GET], produces = "application/json")
-    @ResponseBody
-    String longRunningEndpoint() {
-        StringBuilder stringBuilder = new StringBuilder();
-        for (int i = 0; i < LOTS_OF_CHARS; i++) {
-            stringBuilder.append(i);
+    void longRunningEndpoint(HttpServletResponse response) {
+        CountDownLatch resume = resumeResponse
+        response.setContentType('application/json')
+        ServletOutputStream output = response.outputStream
+        output.write('['.getBytes(StandardCharsets.US_ASCII))
+        response.flushBuffer()
+
+        // Send the headers first, then wait for the test to reset the socket before writing more.
+        if (resume != null && !resume.await(30, TimeUnit.SECONDS)) {
+            throw new IllegalStateException('Timed out waiting for the client to disconnect')
         }
-        return stringBuilder.toString();
+
+        byte[] chunk = (' ' * 16_384).getBytes(StandardCharsets.US_ASCII)
+        for (int i = 0; i < 64; i++) {
+            output.write(chunk)
+            output.flush()
+        }
+        output.write(']'.getBytes(StandardCharsets.US_ASCII))
     }
 }

@@ -17,7 +17,6 @@ package skills.services.events.pointsAndAchievements
 
 import callStack.profiler.Profile
 import groovy.transform.CompileStatic
-import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
 import skills.storage.model.UserAchievement
@@ -27,7 +26,6 @@ import skills.storage.repos.UserAchievedLevelRepo
 import skills.storage.repos.UserPointsRepo
 
 @Component
-@Slf4j
 @CompileStatic
 class PointsAndAchievementsSaver {
 
@@ -61,13 +59,7 @@ class PointsAndAchievementsSaver {
     }
     @Profile
     private Iterable<UserPoints> saveNewPoints(DataToSave dataToSave) {
-        try {
-            userPointsRepo.saveAll(dataToSave.toSave)
-        } catch (Throwable t) {
-            dataToSave.toSave.each {
-                log.info("Failed ---> {}", it)
-            }
-        }
+        return userPointsRepo.saveAll(dataToSave.toSave)
     }
 
     @Profile

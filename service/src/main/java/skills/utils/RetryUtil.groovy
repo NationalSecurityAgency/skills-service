@@ -20,11 +20,29 @@ import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
 import org.apache.commons.lang3.Validate
 import org.apache.commons.lang3.exception.ExceptionUtils
+import org.springframework.security.access.AccessDeniedException
 import skills.controller.exceptions.SkillException
+
+import java.sql.SQLException
 
 @CompileStatic
 @Slf4j
 class RetryUtil {
+
+    // The caller must supply the transaction boundary so a retry starts after rollback.
+    static <T> T retryPostgresDeadlockOnce(String operation, Closure<T> work) {
+        try {
+            return work.call()
+        } catch (RuntimeException failure) {
+            if (!ExceptionUtils.getThrowableList(failure).any { Throwable cause ->
+                cause instanceof SQLException && cause.SQLState == '40P01'
+            }) {
+                throw failure
+            }
+            log.info('Retrying {} after a PostgreSQL deadlock', operation)
+            return work.call()
+        }
+    }
 
     static Object withRetry(int numRetries, Closure closure) {
         return withRetry(numRetries, true, closure)
@@ -43,10 +61,8 @@ class RetryUtil {
                 }
                 return res
             } catch (Throwable t) {
-                if (t instanceof SkillException) {
-                    if (t.doNotRetry){
-                        throw t
-                    }
+                if (t instanceof AccessDeniedException || (t instanceof SkillException && t.doNotRetry)) {
+                    throw t
                 }
 
                 if (!attemptsId) {

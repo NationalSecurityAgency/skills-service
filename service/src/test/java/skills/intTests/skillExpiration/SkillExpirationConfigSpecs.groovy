@@ -15,8 +15,12 @@
  */
 package skills.intTests.skillExpiration
 
+import groovy.json.JsonSlurper
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.HttpMethod
+import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsFactory
@@ -24,6 +28,7 @@ import skills.services.attributes.ExpirationAttrs
 import skills.storage.model.SkillAttributesDef
 import skills.storage.repos.SkillAttributesDefRepo
 
+import java.time.Instant
 import java.time.LocalDateTime
 
 import static skills.intTests.utils.SkillsFactory.*
@@ -109,7 +114,139 @@ class SkillExpirationConfigSpecs extends DefaultIntSpec {
         attributes.expirationType == ExpirationAttrs.YEARLY
         attributes.every == 1
         attributes.monthlyDay == expirationDate.dayOfMonth.toString()
-        attributes.nextExpirationDate == expirationDate.toDate().toInstant().toString()
+        Instant.parse(attributes.nextExpirationDate) == expirationDate.toDate().toInstant()
+    }
+
+    def "reject #expirationType expiration with interval #interval"() {
+        Map project = createProject(1)
+        Map subject = createSubject(1, 1)
+        Map skill = createSkill(1, 1, 1)
+        skillsService.createProjectAndSubjectAndSkills(project, subject, [skill])
+        Map settings = [expirationType: expirationType, nextExpirationDate: new Date() + 1]
+        if (interval != null) {
+            settings.every = interval
+        }
+
+        when:
+        skillsService.saveSkillExpirationAttributes(project.projectId, skill.skillId, settings)
+
+        then:
+        SkillsClientException exception = thrown()
+        exception.httpStatus == HttpStatus.BAD_REQUEST
+        Map error = exception.res.body
+        error.errorCode == 'BadParam'
+        error.explanation == 'Expiration interval (every) must be greater than zero.'
+        error.projectId == project.projectId
+        error.skillId == skill.skillId
+        skillsService.getSkillExpirationAttributes(project.projectId, skill.skillId).expirationType == ExpirationAttrs.NEVER
+
+        where:
+        expirationType << [ExpirationAttrs.DAILY, ExpirationAttrs.MONTHLY, ExpirationAttrs.YEARLY]
+        combined:
+        interval << [null, 0, -1]
+    }
+
+    def "reject #expirationType expiration without a next expiration date and preserve previous settings"() {
+        Map project = createProject(1)
+        Map subject = createSubject(1, 1)
+        Map skill = createSkill(1, 1, 1)
+        skillsService.createProjectAndSubjectAndSkills(project, subject, [skill])
+        skillsService.saveSkillExpirationAttributes(project.projectId, skill.skillId,
+                [expirationType: ExpirationAttrs.DAILY, every: 7])
+
+        when:
+        ResponseEntity<String> response = skillsService.wsHelper.rawRequest(HttpMethod.PUT,
+                "admin/projects/${project.projectId}/skills/${skill.skillId}/expiration", [expirationType: expirationType, every: 1])
+
+        then:
+        response.statusCode == HttpStatus.BAD_REQUEST
+        Map error = new JsonSlurper().parseText(response.body) as Map
+        error.errorCode == 'BadParam'
+        error.explanation == 'Next expiration date (nextExpirationDate) was not provided.'
+        error.projectId == project.projectId
+        error.skillId == skill.skillId
+        Map savedSettings = skillsService.getSkillExpirationAttributes(project.projectId, skill.skillId)
+        savedSettings.expirationType == ExpirationAttrs.DAILY
+        savedSettings.every == 7
+        savedSettings.nextExpirationDate == null
+
+        where:
+        expirationType << [ExpirationAttrs.MONTHLY, ExpirationAttrs.YEARLY]
+    }
+
+    def "reject yearly interval #interval when it advances the deadline outside the supported range"() {
+        Map project = createProject(1)
+        Map subject = createSubject(1, 1)
+        Map skill = createSkill(1, 1, 1)
+        skillsService.createProjectAndSubjectAndSkills(project, subject, [skill])
+        skillsService.saveSkillExpirationAttributes(project.projectId, skill.skillId,
+                [expirationType: ExpirationAttrs.DAILY, every: 7])
+
+        when:
+        skillsService.saveSkillExpirationAttributes(project.projectId, skill.skillId,
+                [expirationType: ExpirationAttrs.YEARLY, every: interval, nextExpirationDate: new Date() + 1])
+
+        then:
+        SkillsClientException exception = thrown()
+        exception.httpStatus == HttpStatus.BAD_REQUEST
+        Map error = exception.res.body
+        error.errorCode == 'BadParam'
+        error.explanation == 'Expiration interval (every) advances the next expiration date outside the supported range.'
+        error.projectId == project.projectId
+        error.skillId == skill.skillId
+        Map savedSettings = skillsService.getSkillExpirationAttributes(project.projectId, skill.skillId)
+        savedSettings.expirationType == ExpirationAttrs.DAILY
+        savedSettings.every == 7
+        savedSettings.nextExpirationDate == null
+
+        where:
+        interval << [300_000_000, Integer.MAX_VALUE]
+    }
+
+    def "reject daily interval #interval when the cutoff is outside the supported timestamp range"() {
+        Map project = createProject(1)
+        Map subject = createSubject(1, 1)
+        Map skill = createSkill(1, 1, 1)
+        skillsService.createProjectAndSubjectAndSkills(project, subject, [skill])
+        skillsService.saveSkillExpirationAttributes(project.projectId, skill.skillId,
+                [expirationType: ExpirationAttrs.DAILY, every: 7])
+
+        when:
+        skillsService.saveSkillExpirationAttributes(project.projectId, skill.skillId,
+                [expirationType: ExpirationAttrs.DAILY, every: interval])
+
+        then:
+        SkillsClientException exception = thrown()
+        exception.httpStatus == HttpStatus.BAD_REQUEST
+        Map error = exception.res.body
+        error.errorCode == 'BadParam'
+        error.explanation == 'Expiration interval (every) places the daily cutoff outside the supported timestamp range.'
+        error.projectId == project.projectId
+        error.skillId == skill.skillId
+        Map savedSettings = skillsService.getSkillExpirationAttributes(project.projectId, skill.skillId)
+        savedSettings.expirationType == ExpirationAttrs.DAILY
+        savedSettings.every == 7
+
+        where:
+        interval << [2_000_000, Integer.MAX_VALUE]
+    }
+
+    def "save never expiration without an interval or date"() {
+        Map project = createProject(1)
+        Map subject = createSubject(1, 1)
+        Map skill = createSkill(1, 1, 1)
+        skillsService.createProjectAndSubjectAndSkills(project, subject, [skill])
+        skillsService.saveSkillExpirationAttributes(project.projectId, skill.skillId,
+                [expirationType: ExpirationAttrs.DAILY, every: 7])
+
+        when:
+        skillsService.saveSkillExpirationAttributes(project.projectId, skill.skillId, [expirationType: ExpirationAttrs.NEVER])
+        Map savedSettings = skillsService.getSkillExpirationAttributes(project.projectId, skill.skillId)
+
+        then:
+        savedSettings.expirationType == ExpirationAttrs.NEVER
+        savedSettings.every == null
+        savedSettings.nextExpirationDate == null
     }
 
     def "delete expiration attributes" () {
@@ -142,7 +279,7 @@ class SkillExpirationConfigSpecs extends DefaultIntSpec {
         t1_attributes.expirationType == ExpirationAttrs.YEARLY
         t1_attributes.every == 1
         t1_attributes.monthlyDay == expirationDate.dayOfMonth.toString()
-        t1_attributes.nextExpirationDate == expirationDate.toDate().toInstant().toString()
+        Instant.parse(t1_attributes.nextExpirationDate) == expirationDate.toDate().toInstant()
         t1_skillAttributes
 
         t2_attributes.expirationType == ExpirationAttrs.NEVER

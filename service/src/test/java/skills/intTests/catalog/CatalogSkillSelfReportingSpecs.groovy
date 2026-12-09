@@ -17,10 +17,14 @@ package skills.intTests.catalog
 
 import groovy.json.JsonOutput
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.HttpStatus
+import skills.intTests.utils.SkillsClientException
+import skills.intTests.utils.SkillsService
 import skills.storage.model.SkillApproval
 import skills.storage.model.SkillDef
 import skills.storage.repos.SkillApprovalRepo
 import skills.storage.repos.SkillDefRepo
+import skills.storage.repos.UserPerformedSkillRepo
 
 import static skills.intTests.utils.SkillsFactory.*
 
@@ -31,6 +35,9 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
 
     @Autowired
     SkillDefRepo skillDefRepo
+
+    @Autowired
+    UserPerformedSkillRepo performedSkillRepo
 
     def "report skill event on imported skill not allowed if not self-report"() {
         def project1 = createProject(1)
@@ -120,6 +127,229 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
         skillsService.getUserStats(project2.projectId, user).userTotalPoints == 0
     }
 
+
+    def "#reportType reporting an imported Honor System skill for another learner requires native project admin access (invite only: #inviteOnly)"() {
+        List<String> users = getRandomUsers(3)
+        SkillsService sourceAdmin = createService(users[0])
+        SkillsService importingAdmin = createService(users[1])
+        SkillsService learner = createService(users[2])
+
+        Map sourceProject = createProject(1)
+        Map importingProject = createProject(2)
+        Map importingSubject = createSubject(2, 1)
+        Map sourceSkill = createSkill(1, 1, 1, 0, 1, 0, 200) + [selfReportingType: SkillDef.SelfReportingType.HonorSystem]
+        sourceAdmin.createProjectAndSubjectAndSkills(sourceProject, createSubject(1, 1), [sourceSkill])
+        importingAdmin.createProjectAndSubjectAndSkills(importingProject, importingSubject, [createSkill(2, 1, 2, 0, 1, 0, 100)])
+        sourceAdmin.exportSkillToCatalog(sourceProject.projectId, sourceSkill.skillId)
+        importingAdmin.importSkillFromCatalogAndFinalize(importingProject.projectId, importingSubject.subjectId, sourceProject.projectId, sourceSkill.skillId)
+        if (inviteOnly) {
+            sourceAdmin.configuredProjectAsInviteOnly(sourceProject.projectId)
+        }
+
+        Map importedSkill = [projectId: importingProject.projectId, skillId: sourceSkill.skillId]
+        boolean bulk = reportType == 'bulk'
+
+        when:
+        if (bulk) {
+            importingAdmin.bulkAddSkill(importedSkill, [importingAdmin.userName, learner.userName], new Date())
+        } else {
+            importingAdmin.addSkill(importedSkill, learner.userName)
+        }
+
+        then:
+        SkillsClientException denied = thrown()
+        denied.httpStatus == HttpStatus.FORBIDDEN
+        sourceAdmin.getUserStats(sourceProject.projectId, learner.userName).userTotalPoints == 0
+        sourceAdmin.getUserStats(sourceProject.projectId, importingAdmin.userName).userTotalPoints == 0
+        inviteOnly || learner.getSingleSkillSummaryForCurrentUser(sourceProject.projectId, sourceSkill.skillId).points == 0
+
+        when:
+        sourceAdmin.addProjectAdmin(sourceProject.projectId, importingAdmin.userName)
+        Map result = bulk ? importingAdmin.bulkAddSkill(importedSkill, [learner.userName], new Date()).body :
+                importingAdmin.addSkill(importedSkill, learner.userName).body
+
+        then:
+        bulk ? (result.userIdsAppliedCount == 1 && result.userIdsErrored == []) : result.skillApplied
+        sourceAdmin.getUserStats(sourceProject.projectId, learner.userName).userTotalPoints == 200
+        inviteOnly || learner.getSingleSkillSummaryForCurrentUser(sourceProject.projectId, sourceSkill.skillId).points == 200
+
+        where:
+        [reportType, inviteOnly] << [['bulk', 'single'], [false, true]].combinations()
+    }
+
+    def "#reportType reporting a reused catalog Honor System skill for another learner requires native project admin access"() {
+        List<String> users = getRandomUsers(3)
+        SkillsService sourceAdmin = createService(users[0])
+        SkillsService importingAdmin = createService(users[1])
+        SkillsService learner = createService(users[2])
+
+        Map sourceProject = createProject(1)
+        Map importingProject = createProject(2)
+        Map importingSubject = createSubject(2, 1)
+        Map reuseSubject = createSubject(2, 2)
+        Map sourceSkill = createSkill(1, 1, 1, 0, 1, 0, 200) + [selfReportingType: SkillDef.SelfReportingType.HonorSystem]
+        sourceAdmin.createProjectAndSubjectAndSkills(sourceProject, createSubject(1, 1), [sourceSkill])
+        importingAdmin.createProjectAndSubjectAndSkills(importingProject, importingSubject, [createSkill(2, 1, 2, 0, 1, 0, 100)])
+        sourceAdmin.exportSkillToCatalog(sourceProject.projectId, sourceSkill.skillId)
+        importingAdmin.importSkillFromCatalogAndFinalize(importingProject.projectId, importingSubject.subjectId, sourceProject.projectId, sourceSkill.skillId)
+        importingAdmin.createSubject(reuseSubject)
+        importingAdmin.reuseSkillInAnotherSubject(importingProject.projectId, sourceSkill.skillId, reuseSubject.subjectId)
+        participateInProject(importingProject.projectId, [importingAdmin.userName, learner.userName])
+
+        String reusedSkillId = importingAdmin.getReusedSkills(importingProject.projectId, reuseSubject.subjectId).first().skillId
+        Map reusedSkill = [projectId: importingProject.projectId, skillId: reusedSkillId]
+        Integer importedSkillRefId = skillDefRepo.findByProjectIdAndSkillId(importingProject.projectId, sourceSkill.skillId).id
+        boolean bulk = reportType == 'bulk'
+
+        when:
+        if (bulk) {
+            importingAdmin.bulkAddSkill(reusedSkill, [importingAdmin.userName, learner.userName], new Date())
+        } else {
+            importingAdmin.addSkill(reusedSkill, learner.userName)
+        }
+
+        then:
+        SkillsClientException denied = thrown()
+        denied.httpStatus == HttpStatus.FORBIDDEN
+        sourceAdmin.getUserStats(sourceProject.projectId, importingAdmin.userName).userTotalPoints == 0
+        sourceAdmin.getUserStats(sourceProject.projectId, learner.userName).userTotalPoints == 0
+        importingAdmin.getSkillsSummaryForCurrentUser(importingProject.projectId).points == 0
+        learner.getSkillsSummaryForCurrentUser(importingProject.projectId).points == 0
+
+        when:
+        Map selfReport = bulk ? importingAdmin.bulkAddSkill(reusedSkill, [importingAdmin.userName], new Date()).body :
+                importingAdmin.addSkill(reusedSkill).body
+
+        then:
+        bulk ? (selfReport.userIdsAppliedCount == 1 && selfReport.userIdsErrored == []) : selfReport.skillApplied
+        importingAdmin.getSingleSkillSummaryForCurrentUser(sourceProject.projectId, sourceSkill.skillId).points == 200
+        performedSkillRepo.findAllBySkillRefIdAndUserId(importedSkillRefId, importingAdmin.userName).isEmpty()
+
+        when:
+        sourceAdmin.addProjectAdmin(sourceProject.projectId, importingAdmin.userName)
+        Map result = bulk ? importingAdmin.bulkAddSkill(reusedSkill, [learner.userName], new Date()).body :
+                importingAdmin.addSkill(reusedSkill, learner.userName).body
+        waitForAsyncTasksCompletion.waitForAllScheduleTasks()
+
+        then:
+        bulk ? (result.userIdsAppliedCount == 1 && result.userIdsErrored == []) : result.skillApplied
+        learner.getSingleSkillSummaryForCurrentUser(sourceProject.projectId, sourceSkill.skillId).points == 200
+        Map summary = learner.getSkillsSummaryForCurrentUser(importingProject.projectId)
+        summary.subjects.find { Map subject -> subject.subjectId == importingSubject.subjectId }.points == 200
+        summary.subjects.find { Map subject -> subject.subjectId == reuseSubject.subjectId }.points == 200
+        performedSkillRepo.findAllBySkillRefIdAndUserId(importedSkillRefId, learner.userName).isEmpty()
+
+        where:
+        reportType << ['single', 'bulk']
+    }
+
+    def "#reportType reporting a reused catalog Approval skill for another learner requires native project admin access"() {
+        List<String> users = getRandomUsers(3)
+        SkillsService sourceAdmin = createService(users[0])
+        SkillsService importingAdmin = createService(users[1])
+        SkillsService learner = createService(users[2])
+
+        Map sourceProject = createProject(1)
+        Map importingProject = createProject(2)
+        Map importingSubject = createSubject(2, 1)
+        Map reuseSubject = createSubject(2, 2)
+        Map sourceSkill = createSkill(1, 1, 1, 0, 1, 0, 200) + [selfReportingType: SkillDef.SelfReportingType.Approval]
+        sourceAdmin.createProjectAndSubjectAndSkills(sourceProject, createSubject(1, 1), [sourceSkill])
+        importingAdmin.createProjectAndSubjectAndSkills(importingProject, importingSubject, [createSkill(2, 1, 2, 0, 1, 0, 100)])
+        sourceAdmin.exportSkillToCatalog(sourceProject.projectId, sourceSkill.skillId)
+        importingAdmin.importSkillFromCatalogAndFinalize(importingProject.projectId, importingSubject.subjectId, sourceProject.projectId, sourceSkill.skillId)
+        importingAdmin.createSubject(reuseSubject)
+        importingAdmin.reuseSkillInAnotherSubject(importingProject.projectId, sourceSkill.skillId, reuseSubject.subjectId)
+
+        String reusedSkillId = importingAdmin.getReusedSkills(importingProject.projectId, reuseSubject.subjectId).first().skillId
+        Map reusedSkill = [projectId: importingProject.projectId, skillId: reusedSkillId]
+        boolean bulk = reportType == 'bulk'
+
+        when:
+        if (bulk) {
+            importingAdmin.bulkAddSkill(reusedSkill, [importingAdmin.userName, learner.userName], new Date())
+        } else {
+            importingAdmin.addSkill(reusedSkill, learner.userName)
+        }
+
+        then:
+        SkillsClientException denied = thrown()
+        denied.httpStatus == HttpStatus.FORBIDDEN
+        sourceAdmin.getApprovals(sourceProject.projectId, 5, 1, 'requestedOn', false).totalCount == 0
+
+        when:
+        if (bulk) {
+            importingAdmin.bulkAddSkill(reusedSkill, [importingAdmin.userName], new Date())
+        } else {
+            importingAdmin.addSkill(reusedSkill)
+        }
+
+        then:
+        Map selfApprovals = sourceAdmin.getApprovals(sourceProject.projectId, 5, 1, 'requestedOn', false)
+        selfApprovals.data*.userId == [importingAdmin.userName]
+        selfApprovals.data*.skillId == [sourceSkill.skillId]
+
+        when:
+        sourceAdmin.addProjectAdmin(sourceProject.projectId, importingAdmin.userName)
+        if (bulk) {
+            importingAdmin.bulkAddSkill(reusedSkill, [learner.userName], new Date())
+        } else {
+            importingAdmin.addSkill(reusedSkill, learner.userName)
+        }
+
+        then:
+        Map approvals = sourceAdmin.getApprovals(sourceProject.projectId, 5, 1, 'requestedOn', false)
+        approvals.totalCount == 2
+        (approvals.data*.userId as Set) == ([importingAdmin.userName, learner.userName] as Set)
+        approvals.data*.skillId == [sourceSkill.skillId, sourceSkill.skillId]
+        importingAdmin.getApprovals(importingProject.projectId, 5, 1, 'requestedOn', false).totalCount == 0
+
+        where:
+        reportType << ['single', 'bulk']
+    }
+
+
+    def "bulk reporting a catalog import preserves #errorCode from the source skill (reused: #reused)"() {
+        Map sourceProject = createProject(1)
+        Map sourceSubject = createSubject(1, 1)
+        Map importProject = createProject(2)
+        Map importSubject = createSubject(2, 1)
+        Map source = createSkill(1, 1, 1, 0, 1, 0, 200) + [selfReportingType: SkillDef.SelfReportingType.HonorSystem]
+        skillsService.createProjectAndSubjectAndSkills(sourceProject, sourceSubject, [source])
+        skillsService.createProjectAndSubjectAndSkills(importProject, importSubject, [createSkill(2, 1, 2, 0, 1, 0, 100)])
+        skillsService.exportSkillToCatalog(sourceProject.projectId, source.skillId)
+        skillsService.importSkillFromCatalogAndFinalize(importProject.projectId, importSubject.subjectId, sourceProject.projectId, source.skillId)
+        String reportingSkillId = source.skillId
+        if (reused) {
+            Map reuseSubject = createSubject(2, 2)
+            skillsService.createSubject(reuseSubject)
+            skillsService.reuseSkillInAnotherSubject(importProject.projectId, source.skillId, reuseSubject.subjectId)
+            reportingSkillId = skillsService.getReusedSkills(importProject.projectId, reuseSubject.subjectId).first().skillId
+        }
+        if (hasOtherSubject) {
+            skillsService.createSubject(createSubject(1, 2))
+            skillsService.createSkill(createSkill(1, 2, 2, 0, 1, 0, 100))
+        }
+        skillsService.createSkill(source + [pointIncrement: 10])
+        List<String> users = getRandomUsers(2)
+
+        when:
+        skillsService.bulkAddSkill([projectId: importProject.projectId, skillId: reportingSkillId], users, new Date())
+
+        then:
+        SkillsClientException exception = thrown(SkillsClientException)
+        exception.message.contains("errorCode:${errorCode}")
+        exception.message.contains("projectId:${sourceProject.projectId}")
+        exception.message.contains('success:false')
+        !hasOtherSubject || exception.message.contains("skillId:${sourceSubject.subjectId}")
+
+        where:
+        reused | hasOtherSubject | errorCode
+        false  | false           | 'InsufficientProjectPoints'
+        false  | true            | 'InsufficientSubjectPoints'
+        true   | false           | 'InsufficientProjectPoints'
+        true   | true            | 'InsufficientSubjectPoints'
+    }
 
     def "report self-report approval request on skill imported from catalog"() {
         def project1 = createProject(1)

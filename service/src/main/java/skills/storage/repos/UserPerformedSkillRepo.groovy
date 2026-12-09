@@ -29,6 +29,24 @@ import skills.storage.model.UserTagCount
 @CompileStatic
 interface UserPerformedSkillRepo extends JpaRepository<UserPerformedSkill, Integer> {
 
+    interface SkillEventId {
+        Integer getSkillRefId()
+        Integer getEventId()
+    }
+
+    @Query('''select e.skillRefId as skillRefId, e.id as eventId from UserPerformedSkill e
+              where e.userId = :userId and e.skillRefId in :skillRefIds''')
+    List<SkillEventId> findSkillEventIds(@Param('userId') String userId, @Param('skillRefIds') Collection<Integer> skillRefIds)
+
+    @Query(value = '''select count(*) > 0 and count(*) = count(case when e.id in (:eventIds) then 1 end)
+                       from quiz_to_skill_definition q
+                       join skill_definition s on s.id = q.skill_ref_id
+                       join user_performed_skill e on e.skill_ref_id = s.id and e.user_id = :userId
+                       where q.quiz_ref_id = :quizRefId and s.id = :skillRefId
+                         and s.self_reporting_type = 'Quiz' and s.copied_from_skill_ref is null''', nativeQuery = true)
+    boolean hasOnlyCapturedQuizEvents(@Param('quizRefId') Integer quizRefId, @Param('skillRefId') Integer skillRefId,
+                                      @Param('userId') String userId, @Param('eventIds') List<Integer> eventIds)
+
     @Query(value = '''select distinct a.user_id from user_quiz_attempt a
         join quiz_to_skill_definition q on q.quiz_ref_id = a.quiz_definition_ref_id
         join skill_definition s on s.id = q.skill_ref_id
@@ -54,16 +72,15 @@ interface UserPerformedSkillRepo extends JpaRepository<UserPerformedSkill, Integ
     List<UserPerformedSkill> findAllByProjectIdAndSkillIdAndUserIdAndPerformedOn(String projectId, String skillId, String userId, Date performedOn)
 
     @Query('''select u from UserPerformedSkill u
-              where
-              u.skillRefId in (
-                select case when s.copiedFrom is not null then s.copiedFrom else s.id end as id from SkillDef s
-                where s.projectId = ?1 and
-                s.enabled = 'true'
-              ) and
+              join SkillDef s on s.id = u.skillRefId
+              where u.projectId = ?1 and
+              s.projectId = ?1 and
+              s.enabled = 'true' and
+              s.copiedFrom is null and
               u.userId = ?2 and
               u.id in ?3''')
     @Nullable
-    List<UserPerformedSkill> findAllByProjectIdAndUserIdAndIdList(String projectId, String userId, List<Integer> ids)
+    List<UserPerformedSkill> findNativeSkillEventsForBatchDeletion(String projectId, String userId, List<Integer> ids)
 
     @Query('''select count(distinct(u.userId)) as userCount, ut.value as tagValue 
               from UserPerformedSkill u
@@ -351,10 +368,20 @@ interface UserPerformedSkillRepo extends JpaRepository<UserPerformedSkill, Integ
 
     @Nullable
     // returns oldest UPS for skill/user
-    UserPerformedSkill findTopBySkillRefIdAndUserIdOrderByPerformedOnAsc(Integer skillRefId, String userId)
+    @Query(value = '''
+        select performed.* from user_performed_skill performed
+        join skill_definition skill on skill.id = performed.skill_ref_id
+        where performed.skill_ref_id = ?1 and performed.user_id = ?2
+        order by performed.performed_on, performed.id
+        limit 1 for key share of skill
+    ''', nativeQuery = true)
+    UserPerformedSkill findOldestCreditForRenewal(Integer skillRefId, String userId)
 
     @Nullable
     // returns most recent UPS for skill/user
     UserPerformedSkill findTopBySkillRefIdAndUserIdOrderByPerformedOnDesc(Integer skillRefId, String userId)
+
+    @Query('''SELECT MAX(ups.performedOn) FROM UserPerformedSkill ups WHERE ups.skillRefId = ?1 AND ups.userId = ?2''')
+    Optional<Date> findLatestPerformedOn(Integer skillRefId, String userId)
 
 }

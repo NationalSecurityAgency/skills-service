@@ -16,35 +16,60 @@
 package skills.intTests
 
 import ch.qos.logback.classic.Level
+import org.springframework.beans.factory.annotation.Autowired
 import skills.controller.exceptions.RestExceptionHandler
 import skills.intTests.utils.DefaultIntSpec
 import skills.utils.LoggerHelper
 import skills.utils.WaitFor
 
+import javax.net.ssl.HttpsURLConnection
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.CountDownLatch
+
 class ClientAbortExceptionSpecs extends DefaultIntSpec {
+
+    @Autowired
+    ClientAbortExceptionController abortController
 
     def "client disconnects causing clientAbortException"() {
         setup:
         LoggerHelper loggerHelper = new LoggerHelper(RestExceptionHandler.class)
         String expectedMessage = "GET uri=/public/longRunningEndpoint, ClientAbortException - client prematurely closed the connection"
+        CountDownLatch resumeResponse = new CountDownLatch(1)
+        abortController.resumeResponse = resumeResponse
 
         when:
-        int responseCode = disconnectEarly('/public/longRunningEndpoint')
+        String statusLine = disconnectEarly('/public/longRunningEndpoint')
+        resumeResponse.countDown()
 
         then:
-        responseCode == 200
+        statusLine ==~ /HTTP\/1\.1 200( .*)?/
         WaitFor.wait { loggerHelper.logEvents.any { it.level == Level.WARN && it.message == expectedMessage } }
 
         cleanup:
-        loggerHelper.stop()
+        resumeResponse?.countDown()
+        abortController.resumeResponse = null
+        loggerHelper?.stop()
     }
 
-    private int disconnectEarly(String path) throws IOException {
-        boolean pkiEnabled = mockUserInfoService != null
-        String protocol = pkiEnabled ? 'https' : 'http'
-        HttpURLConnection urlConnection = (HttpURLConnection) URI.create("${protocol}://localhost:" + localPort + path).toURL().openConnection()
-        // Prematurely close the connection.
-        urlConnection.getInputStream().close()
-        return urlConnection.getResponseCode()
+    private String disconnectEarly(String path) throws IOException {
+        try (Socket transport = new Socket()) {
+            transport.connect(new InetSocketAddress('localhost', localPort), 10_000)
+            transport.setSoTimeout(10_000)
+            transport.setSoLinger(true, 0)
+            try (Socket connection = isPkiMode
+                    ? HttpsURLConnection.getDefaultSSLSocketFactory().createSocket(transport, 'localhost', localPort, false)
+                    : transport) {
+                String request = "GET ${path} HTTP/1.1\r\nHost: localhost:${localPort}\r\nConnection: close\r\n\r\n"
+                connection.outputStream.write(request.getBytes(StandardCharsets.US_ASCII))
+                connection.outputStream.flush()
+                BufferedReader response = new BufferedReader(new InputStreamReader(connection.inputStream, StandardCharsets.US_ASCII))
+                String statusLine = response.readLine()
+
+                // Reset TCP before closing the TLS wrapper, which would otherwise shut down TLS gracefully.
+                transport.close()
+                return statusLine
+            }
+        }
     }
 }

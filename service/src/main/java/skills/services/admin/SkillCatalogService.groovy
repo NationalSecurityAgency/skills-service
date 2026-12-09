@@ -89,6 +89,9 @@ class SkillCatalogService {
     SkillsAdminService skillsAdminService
 
     @Autowired
+    LockingService lockingService
+
+    @Autowired
     SkillDefWithExtraRepo skillDefWithExtraRepo
 
     @Autowired
@@ -270,10 +273,15 @@ class SkillCatalogService {
         }
 
         ExportedSkill es = exportedSkillRepo.getCatalogSkill(projectId, skillId)
-        List<SkillDef> related = skillDefRepo.findSkillsCopiedFrom(es.skill.id)
-        related?.each {
-            skillsAdminService.deleteSkill(it.projectId, it.skillId, false)
+        Integer sourceRefId = es.skill.id
+        List<SkillDef> source = skillsAdminService.lockSkillsForDeletion {
+            SkillDef current = skillDefRepo.findByProjectIdAndSkillId(projectId, skillId)
+            current?.id == sourceRefId ? [current] : []
         }
+        if (!source || !isAvailableInCatalog(projectId, skillId)) {
+            return
+        }
+        skillsAdminService.removeCatalogImportedSkills(source.first())
         exportedSkillRepo.delete(es)
 
         userActionsHistoryService.saveUserAction(new UserActionInfo(
@@ -313,9 +321,10 @@ class SkillCatalogService {
         return maxValue + 1
     }
 
-    void importSkillFromCatalog(String projectIdFrom, String skillIdFrom, String projectIdTo, SkillDef subjectTo, String groupId, boolean isReusedSkill = false) {
+    private void importSkillFromCatalog(String projectIdFrom, String skillIdFrom, String projectIdTo, SkillDef subjectTo, String groupId, boolean isReusedSkill, Integer lockedSourceRefId) {
         if (!isReusedSkill) {
-            boolean inCatalog = isAvailableInCatalog(projectIdFrom, skillIdFrom)
+            SkillDef currentSource = skillDefRepo.findByProjectIdAndSkillId(projectIdFrom, skillIdFrom)
+            boolean inCatalog = lockedSourceRefId != null && currentSource?.id == lockedSourceRefId && isAvailableInCatalog(projectIdFrom, skillIdFrom)
             SkillsValidator.isTrue(inCatalog, "Skill [${skillIdFrom}] from project [${projectIdFrom}] has not been shared to the catalog and may not be imported")
         }
         projDefAccessor.getProjDef(projectIdFrom)
@@ -409,6 +418,17 @@ class SkillCatalogService {
             SkillsValidator.isTrue(parent.skillId == subjectIdTo, "Provided group id [${groupIdTo}] belongs to the subject [${parent.skillId}] but provided subject was [${subjectIdTo}]", projectIdTo)
         }
 
+        Map<CatalogSkill, Integer> sourceRefs = [:]
+        if (!isReusedSkill) {
+            // Unexport holds these same locks until the listing and its copies have been removed.
+            listOfSkills?.each { CatalogSkill skill ->
+                sourceRefs[skill] = skillDefRepo.findByProjectIdAndSkillId(skill.projectId, skill.skillId)?.id
+            }
+            new TreeSet<Integer>(sourceRefs.values().findAll { it != null }).each { Integer skillRefId ->
+                lockingService.lockForSkillExpirationOrDeletion(skillRefId)
+            }
+        }
+
         Set<String> validateProjectIds = new HashSet<>()
         listOfSkills?.each {
             if (!validateProjectIds.contains(it.projectId)) {
@@ -416,7 +436,7 @@ class SkillCatalogService {
                 validateProjectIds.add(it.projectId)
             }
 
-            importSkillFromCatalog(it.projectId, it.skillId, projectIdTo, subjectTo, groupIdTo, isReusedSkill)
+            importSkillFromCatalog(it.projectId, it.skillId, projectIdTo, subjectTo, groupIdTo, isReusedSkill, sourceRefs[it])
         }
     }
 
