@@ -34,6 +34,7 @@ import javax.security.auth.x500.X500Principal
 class AdminAttributionProperties {
     private static final ConfigurationPropertyName ALLOWED_REQUESTERS_PROPERTY =
             ConfigurationPropertyName.of('skills.authorization.admin-attribution.allowed-requesters')
+    private static final ConfigurationPropertyName FIRST_ALLOWED_REQUESTER_PROPERTY = ALLOWED_REQUESTERS_PROPERTY.append('[0]')
 
     // Credentials, session/CSRF tokens, and authentication challenges are not attribution headers.
     private static final Set<String> RESERVED_HEADER_NAMES = [
@@ -61,11 +62,18 @@ class AdminAttributionProperties {
 
     @Autowired
     private void validateAllowedRequestersSource(Environment environment) {
-        // Check before binding splits scalar values on commas. Boot flattens an empty YAML list to an empty string.
+        // Like Boot's collection binder, check each source in priority order, looking for a direct value before indexed entries.
         for (ConfigurationPropertySource source : ConfigurationPropertySources.get(environment)) {
             ConfigurationProperty property = source.getConfigurationProperty(ALLOWED_REQUESTERS_PROPERTY)
-            if (property != null && !''.equals(property.value)) {
-                throw new IllegalArgumentException("${ALLOWED_REQUESTERS_PROPERTY} must use YAML list items or indexed properties (allowed-requesters[0], etc.)")
+            if (property != null) {
+                // Boot flattens an empty YAML list to an empty string.
+                if (!''.equals(property.value)) {
+                    throw new IllegalArgumentException("${ALLOWED_REQUESTERS_PROPERTY} must use YAML list items or indexed properties (allowed-requesters[0], etc.)")
+                }
+                return
+            }
+            if (source.getConfigurationProperty(FIRST_ALLOWED_REQUESTER_PROPERTY) != null) {
+                return
             }
         }
     }

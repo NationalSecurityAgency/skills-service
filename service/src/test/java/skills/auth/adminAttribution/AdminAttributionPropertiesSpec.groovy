@@ -21,6 +21,7 @@ import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.boot.test.context.runner.ApplicationContextRunner
 import org.springframework.boot.test.util.TestPropertyValues
 import org.springframework.core.NestedExceptionUtils
+import org.springframework.core.env.MapPropertySource
 import org.springframework.core.env.SystemEnvironmentPropertySource
 import org.springframework.core.io.ClassPathResource
 import spock.lang.Specification
@@ -92,20 +93,43 @@ class AdminAttributionPropertiesSpec extends Specification {
                 }
     }
 
-    def 'rejects a scalar allowlist in #mode mode at startup'() {
+    def 'rejects a higher-priority scalar allowlist in #mode mode at startup'() {
         expect:
         attributionContext(mode)
                 .withPropertyValues("skills.authorization.admin-attribution.allowed-requesters=${requesters}")
+                .withInitializer { context ->
+                    context.environment.propertySources.addLast(new MapPropertySource('allowlist-defaults',
+                            ['skills.authorization.admin-attribution.allowed-requesters[0]': fallbackRequester]))
+                }
                 .run { context ->
                     assert context.startupFailure != null
                     assert NestedExceptionUtils.getMostSpecificCause(context.startupFailure).message.contains(INDEXED_ALLOWLIST_ERROR)
                 }
 
         where:
-        mode    | requesters
-        'PKI'   | 'CN=Proxy, OU=Operations, O=Example'
-        'FORM'  | 'proxy@example.org,backup@example.org'
-        'SAML2' | 'proxy@example.org'
+        mode    | requesters                                | fallbackRequester
+        'PKI'   | 'CN=Proxy, OU=Operations, O=Example'       | 'CN=Fallback, O=Example'
+        'FORM'  | 'proxy@example.org,backup@example.org'    | 'fallback@example.org'
+        'SAML2' | 'proxy@example.org'                         | 'fallback@example.org'
+    }
+
+    def 'a higher-priority #overrideType allowlist replaces a lower-priority scalar'() {
+        expect:
+        pkiContext()
+                .withPropertyValues("skills.authorization.admin-attribution.allowed-requesters${override}")
+                .withInitializer { context ->
+                    context.environment.propertySources.addLast(new MapPropertySource('allowlist-defaults',
+                            ['skills.authorization.admin-attribution.allowed-requesters': 'CN=Fallback, O=Example']))
+                }
+                .run { context ->
+                    assert context.startupFailure == null
+                    assert context.getBean(AdminAttributionProperties).allowedRequesters == expectedRequesters as Set
+                }
+
+        where:
+        overrideType | override                   | expectedRequesters
+        'indexed'    | '[0]=CN=Proxy, O=Example'   | ['cn=proxy,o=example']
+        'empty'      | '='                        | []
     }
 
     def 'PKI rejects a scalar subject DN from the environment at startup'() {

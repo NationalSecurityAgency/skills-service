@@ -161,7 +161,7 @@ skills:
       # Certificates from different trusted issuers with the same canonical subject DN match the same entry,
       # so each allowlisted DN must identify the same requester across all trusted client certificate issuers.
       # Use YAML list items or indexed properties (allowed-requesters[0], etc.) in every auth mode.
-      # Non-empty scalar values are rejected at startup so that commas within an identity are preserved.
+      # Startup rejects a non-empty scalar if it supplies the effective allowlist.
       allowedRequesters: []
     # Enable to fully prevent User Enumeration by ensuring unverified email addresses cannot trigger
     # account-dependent behavior that reveals whether an address is registered. Otherwise, an attacker can
