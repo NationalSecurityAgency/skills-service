@@ -15,7 +15,12 @@
  */
 package skills.auth.adminAttribution
 
+import org.springframework.boot.context.properties.EnableConfigurationProperties
+import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.boot.test.context.runner.ApplicationContextRunner
 import spock.lang.Specification
+
+import javax.security.auth.x500.X500Principal
 
 class AdminAttributionPropertiesSpec extends Specification {
     def 'attribution is disabled by default with no allowed requesters'() {
@@ -44,6 +49,33 @@ class AdminAttributionPropertiesSpec extends Specification {
         !properties.allowedRequesters.contains('other@example.org')
     }
 
+    def 'PKI binds each indexed subject DN as one case-insensitive allowlist entry'() {
+        expect:
+        pkiContext()
+                .withPropertyValues(
+                        'skills.authorization.admin-attribution.allowed-requesters[0]=CN=Proxy\\, Admin, OU=Operations, O=Example',
+                        'skills.authorization.admin-attribution.allowed-requesters[1]=CN=Backup Proxy, OU=Operations, O=Example')
+                .run { context ->
+                    assert context.startupFailure == null
+                    AdminAttributionProperties properties = context.getBean(AdminAttributionProperties)
+                    assert properties.allowedRequesters.size() == 2
+                    assert properties.allowsPkiRequester(new X500Principal('cn=proxy\\, ADMIN,ou=OPERATIONS,o=example'))
+                    assert properties.allowsPkiRequester(new X500Principal('cn=BACKUP Proxy,ou=operations,o=example'))
+                    assert !properties.allowsPkiRequester(new X500Principal('CN=Proxy\\, Admin, OU=Other, O=Example'))
+                    assert !properties.allowsPkiRequester(new X500Principal('CN=Proxy\\, Admin'))
+                    assert !properties.allowsPkiRequester(null)
+                }
+    }
+
+    def 'PKI rejects an application user ID in the allowlist at startup'() {
+        expect:
+        pkiContext()
+                .withPropertyValues('skills.authorization.admin-attribution.allowed-requesters[0]=proxy@example.org')
+                .run { context ->
+                    assert context.startupFailure?.cause?.message?.contains('allowedRequesters must contain valid X.500 subject DNs in PKI mode')
+                }
+    }
+
     def 'enabled attribution rejects invalid configured header name #header'() {
         given:
         AdminAttributionProperties properties = new AdminAttributionProperties(enabled: true, headerName: header)
@@ -68,7 +100,7 @@ class AdminAttributionPropertiesSpec extends Specification {
 
         then:
         IllegalArgumentException exception = thrown()
-        exception.message.contains('allowedRequesters must not contain blank user IDs')
+        exception.message.contains('allowedRequesters must not contain blank entries')
     }
 
     def 'sensitive header name #header is rejected case-insensitively even when disabled'() {
@@ -102,4 +134,13 @@ class AdminAttributionPropertiesSpec extends Specification {
         then:
         properties.headerName == 'X-Proxy-Acting-User'
     }
+
+    private static ApplicationContextRunner pkiContext() {
+        return new ApplicationContextRunner().withUserConfiguration(AttributionConfiguration)
+                .withPropertyValues('skills.authorization.authMode=PKI', 'skills.authorization.admin-attribution.enabled=true')
+    }
+
+    @TestConfiguration
+    @EnableConfigurationProperties(AdminAttributionProperties)
+    static class AttributionConfiguration { }
 }

@@ -77,8 +77,10 @@ class AdminAttributionIT extends DefaultIntSpec {
 
     def setup() {
         users = getRandomUsers(3).collect { String userId -> createService(userId) }
-        // The deployment allowlist uses the randomly selected FORM/PKI-compatible test identities.
-        attributionProperties.allowedRequesters = [users[0].userName.toLowerCase(Locale.ROOT)] as Set
+        // The test client resolves its user ID to the certificate DN in PKI mode.
+        String requesterIdentity = users[0].getUserId(users[0].userName)
+        attributionProperties.allowedRequesters = [requesterIdentity.toUpperCase(Locale.ROOT)] as Set
+        attributionProperties.validate()
         attributionLogger = LoggerFactory.getLogger(AdminAttributionLoggingFilter) as Logger
         loggedRequests = new LinkedBlockingQueue<ILoggingEvent>()
         BlockingQueue<ILoggingEvent> events = loggedRequests
