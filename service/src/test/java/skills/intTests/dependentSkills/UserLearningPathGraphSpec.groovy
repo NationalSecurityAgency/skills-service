@@ -50,6 +50,36 @@ class UserLearningPathGraphSpec extends DefaultIntSpec {
         !terminal.nextItems
     }
 
+    def "converging inherited badge prerequisites retain each edge exactly once"() {
+        Map project = SkillsFactory.createProject()
+        Map subject = SkillsFactory.createSubject()
+        List<Map> skills = SkillsFactory.createSkills(5, 1, 1, 100)
+        SkillsService learner = createService(getRandomUsers(1)[0])
+        skillsService.createProjectAndSubjectAndSkills(project, subject, skills)
+        String projectId = project.projectId
+        Map badge = SkillsFactory.createBadge()
+        skillsService.createBadge(badge)
+        skills[1..2].each { Map skill ->
+            skillsService.assignSkillToBadge([projectId: projectId, badgeId: badge.badgeId, skillId: skill.skillId])
+            skillsService.addLearningPathPrerequisite(projectId, skills[0].skillId, skill.skillId)
+        }
+        badge.enabled = true
+        skillsService.createBadge(badge)
+        skillsService.addLearningPathPrerequisite(projectId, badge.badgeId, skills[3].skillId)
+        skillsService.addLearningPathPrerequisite(projectId, skills[3].skillId, skills[4].skillId)
+        skillsService.addSkill(skills[4], learner.userName, new Date())
+
+        when:
+        Map path = learner.wsHelper.apiGet("/projects/${projectId}/skills/${skills[0].skillId}/learningPath")
+        List<List<String>> edges = path.dependencies.collect { Map edge -> [edge.skill.skillId, edge.dependsOn.skillId] }
+
+        then:
+        edges.size() == 5
+        edges.toSet() == ([['skill1', 'skill2'], ['skill1', 'skill3'], ['skill2', 'skill4'],
+                           ['skill3', 'skill4'], ['skill4', 'skill5']] as Set)
+        path.dependencies.find { Map edge -> edge.dependsOn.skillId == 'skill5' }.achieved == true
+    }
+
     def "skill learning path filters successor versions and includes badges"() {
         def project = SkillsFactory.createProject()
         def skills = SkillsFactory.createSkillsWithDifferentVersions([0, 0, 1])

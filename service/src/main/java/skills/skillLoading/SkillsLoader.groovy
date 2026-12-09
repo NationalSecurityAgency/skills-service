@@ -978,10 +978,12 @@ class SkillsLoader {
         List<GraphRelWithAchievement> graphDBRes = postgresQlNativeRepo.getDependencyGraphWithAchievedIndicator(projectId, skillId, userId)
 
         Map<String, Map<String,String>> subjectIdLookupByProjectIdThenBySkillId = [:]
-        Map<String, List<Pair<String,String>>> byProjectIds = graphDBRes.collect { Pair.of(it.childProjectId, it.childSkillId)}.groupBy { it.first }
+        Map<String, List<Pair<String,String>>> byProjectIds = graphDBRes.collectMany { GraphRelWithAchievement edge ->
+            [Pair.of(edge.parentProjectId, edge.parentSkillId), Pair.of(edge.childProjectId, edge.childSkillId)]
+        }.groupBy { it.first }
         byProjectIds.each {
             String projectIdForLookup = it.key
-            List<String> skillIds = it.value.collect { it.second }
+            List<String> skillIds = it.value.collect { it.second }.unique()
             List<SkillRelDefRepo.SkillToSubjIds> res = skillRelDefRepo.findAllSubjectIdsByChildSkillId(projectIdForLookup, skillIds)
             Map<String,String> subjectIdLookupBySkillId = [:]
             res.each {
@@ -994,55 +996,15 @@ class SkillsLoader {
             Map<String,String> subjectIdLookup = subjectIdLookupByProjectIdThenBySkillId[it.childProjectId]
             String childSubjectId = subjectIdLookup[it.childSkillId]
             new SkillDependencyInfo.SkillRelationship(
-                    skill: new SkillDependencyInfo.SkillRelationshipItem(projectId: it.parentProjectId, projectName: InputSanitizer.unsanitizeName(it.parentProjectName), skillId: it.parentSkillId, skillName: InputSanitizer.unsanitizeName(it.parentName), type: it.parentType),
+                    skill: new SkillDependencyInfo.SkillRelationshipItem(projectId: it.parentProjectId, projectName: InputSanitizer.unsanitizeName(it.parentProjectName), skillId: it.parentSkillId, skillName: InputSanitizer.unsanitizeName(it.parentName), type: it.parentType,
+                            subjectId: subjectIdLookupByProjectIdThenBySkillId[it.parentProjectId][it.parentSkillId]),
                     dependsOn: new SkillDependencyInfo.SkillRelationshipItem(projectId: it.childProjectId, subjectId: childSubjectId, projectName: InputSanitizer.unsanitizeName(it.childProjectName), skillId: it.childSkillId, groupId: it.childSkillGroupId, skillName: InputSanitizer.unsanitizeName(it.childName), type: it.childType),
                     achieved: it.achievementId != null,
                     crossProject: projectId != it.childProjectId
             )
-        }?.sort({ a,b ->
-            a.skill.skillId <=> b.skill.skillId ?: a.dependsOn.skillId <=> b.dependsOn.skillId
-        }) as List<SkillDependencyInfo.SkillRelationship>
-
-        // Process any dependencies this skill's badge may have, if it's in a badge
-        def newDepsToAdd = processDependenciesForBadges(skillId, projectId, userId)
-        deps.addAll(newDepsToAdd)
-
-        // Process any dependencies the prerequisite badges may have, if they are in badges
-        def depsToAdd = new ArrayList<SkillDependencyInfo.SkillRelationship>()
-        deps.forEach(dep -> {
-            def updatedDepsForBadge = processDependenciesForBadges(dep.dependsOn.skillId, dep.dependsOn.projectId, userId)
-            depsToAdd.addAll(updatedDepsForBadge)
-        })
-        deps.addAll(depsToAdd)
-
-        // Filter out any duplicate paths
-        deps.unique(true, { a, b ->
-            a.skill.skillId <=> b.skill.skillId ?: a.dependsOn.skillId <=> b.dependsOn.skillId ?: a.dependsOn.projectId <=> b.dependsOn.projectId ?: a.skill.projectId <=> b.skill.projectId
-        })
+        }
 
         return new SkillDependencyInfo(dependencies: deps)
-    }
-
-    @Profile
-    List<SkillDependencyInfo.SkillRelationship> processDependenciesForBadges(String skillId, String projectId, String userId) {
-        def depsToAdd = new ArrayList<SkillDependencyInfo.SkillRelationship>()
-        def badgesIds = skillDefRepo.findParentSkillsByIdAndRelationshipType(skillId, SkillRelDef.RelationshipType.BadgeRequirement, ContainerType.Badge, projectId)
-        if(badgesIds) {
-            badgesIds.forEach(it -> {
-                def badgeDeps = loadSkillDependencyInfo(projectId, userId, it)
-                if(badgeDeps) {
-                    badgeDeps.dependencies.each( badge -> {
-                        if(badge.skill.skillId == it) {
-                            SkillDefRepo.SkillNameAndSubjectId nameAndSubjectId = skillDefRepo.getSkillNameByProjectIdAndSkillId(projectId, skillId)
-                            badge.skill = new SkillDependencyInfo.SkillRelationshipItem(projectId: projectId, projectName: null, skillId: skillId,
-                                    skillName: nameAndSubjectId?.skillName, subjectId: nameAndSubjectId?.subjectId, type: 'Skill');
-                        }
-                    })
-                    depsToAdd.addAll(badgeDeps.dependencies)
-                }
-            })
-        }
-        return depsToAdd
     }
 
     @Profile
