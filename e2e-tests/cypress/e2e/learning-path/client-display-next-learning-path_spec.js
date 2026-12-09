@@ -258,15 +258,37 @@ describe('Up Next learning path navigation', () => {
     })
   })
 
-  ;['light', 'dark'].forEach((mode) => {
-    it(`keeps the hint and route icon readable in ${mode} mode`, () => {
+  ;['light', 'dark', 'custom theme'].forEach((mode) => {
+    it(`keeps the hint and route icon readable with ${mode} styling`, () => {
       cy.addLearningPathItem(1, 1, 2)
       completeSkill(1)
       cy.configureDarkMode(mode === 'dark')
-      cy.cdVisit('/subjects/subj1/skills/skill1')
+      cy.cdVisit(`/subjects/subj1/skills/skill1${mode === 'custom theme' ? '?enableTheme=true' : ''}`)
       if (mode === 'dark') cy.get('html').should('have.class', 'st-dark-theme')
       cy.get('[data-cy="nextLearningPathHintItem_skill2"]').should('be.visible').and(($link) => expectContrast($link))
       cy.get('[data-cy="nextLearningPathHint"] .fa-route').should('be.visible').and(($icon) => expectContrast($icon, 3))
+      if (mode === 'custom theme') {
+        cy.get('[data-cy="nextLearningPathHint"] .p-avatar').should(($routeAvatar) => {
+          const routeAvatar = $routeAvatar[0]
+          const doc = routeAvatar.ownerDocument
+          const medalAvatar = doc.querySelector('[data-cy="achievementDate"] .p-avatar')
+          const routeStyle = doc.defaultView.getComputedStyle(routeAvatar)
+          const medalStyle = doc.defaultView.getComputedStyle(medalAvatar)
+          expect(routeStyle.backgroundColor).to.equal(medalStyle.backgroundColor)
+          expect(routeStyle.border).to.equal(medalStyle.border)
+          expect(routeStyle.borderStyle).to.equal('solid')
+        })
+      }
+      cy.injectAxe()
+      if (mode === 'custom theme') {
+        cy.get('[data-cy="skillAchievementCelebrationMsg"]').should('be.visible')
+        cy.get('[data-cy="skillPoints"]').should('have.text', '100')
+        cy.get('[data-cy="skillTreePoweredBy"]').then(($brand) =>
+          Promise.allSettled($brand[0].getAnimations({ subtree: true }).map(animation => animation.finished)))
+        cy.customA11yWithContext(undefined, {})
+      } else {
+        cy.customA11yWithContext('[data-cy="nextLearningPathHint"]', {})
+      }
     })
   })
 

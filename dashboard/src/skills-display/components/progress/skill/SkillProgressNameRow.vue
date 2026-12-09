@@ -225,7 +225,7 @@ const iconClass = computed(() => {
       </div>
     </div>
     <div class="text-right justify-end flex flex-col"
-         :class="{ 'text-green-700 dark:text-green-400' : isSkillComplete }"
+          :class="{ 'text-green-700 dark:text-green-400 sd-theme-primary-color' : isSkillComplete }"
          data-cy="skillProgress-ptsOverProgressBard">
 
       <div>

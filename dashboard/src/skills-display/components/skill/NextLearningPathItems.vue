@@ -33,9 +33,11 @@ const nextItem = computed(() => props.nextAvailableItem?.achieved ? null : props
                  class="flex w-full min-w-0 items-center gap-2 rounded-lg py-1 sd-theme-primary-color no-underline! focus-visible:outline-2 focus-visible:outline-offset-2"
                  :aria-label="`Next in learning path, ${nextItem.type === 'Badge' ? 'badge' : 'skill'}: ${nextItem.name}`"
                  :data-cy="`nextLearningPathHintItem_${nextItem.skillId}`">
-      <span class="flex size-12 shrink-0 items-center justify-center rounded-lg bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300" aria-hidden="true">
-        <i class="fas fa-route text-2xl" />
-      </span>
+      <Avatar icon="fas fa-route"
+              size="large"
+              class="shrink-0 rounded-lg bg-violet-100 dark:bg-violet-950"
+              :pt="{ icon: { class: 'text-violet-700 dark:text-violet-300' } }"
+              aria-hidden="true" />
       <span class="min-w-0">
         <span class="block font-semibold">Up Next</span>
         <span class="mt-0.5 flex items-center gap-2 text-sm">
