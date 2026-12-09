@@ -77,10 +77,10 @@ watch(() => props.data, () => {
         learningPathsTmp.push({
           fromItem: fromNode?.details?.name,
           fromNode: fromNode?.details,
-          fromAchieved: !!fromNode?.details?.achieved,
+          fromAchieved: fromNode?.details?.achieved,
           toItem: toNode?.details?.name,
           toNode: toNode?.details,
-          toAchieved: !!toNode?.details?.achieved
+          toAchieved: toNode?.details?.achieved
         })
       }
     })
@@ -106,6 +106,10 @@ const removeLearningPath = (data) => {
 }
 
 const getRoute = (item) => dependencyNavigation.getRoute(item, props.mode === 'skills-display')
+const achievementLabel = (achieved) => {
+  if (achieved == null) return 'Progress unavailable'
+  return achieved ? 'Achieved' : 'Not achieved'
+}
 
 const sortTable = (criteria) => {
   sortField.value = criteria.sortField
@@ -151,7 +155,7 @@ const jumpToNode = (value) => {
           </Column>
           <Column v-if="mode === 'skills-display'" field="fromAchieved" header="From Status" sortable :class="{'flex': isFlex }">
             <template #body="slotProps">
-              <span :data-cy="`fromNodeStatus_${slotProps.data.fromNode.skillId}`" :style="slotProps.data.fromAchieved ? { color: themeState.graphAchievedColor } : undefined"><i v-if="slotProps.data.fromAchieved" class="fas fa-check mr-1" aria-hidden="true" />{{ slotProps.data.fromAchieved ? 'Achieved' : 'Not achieved' }}</span>
+              <span :data-cy="`fromNodeStatus_${slotProps.data.fromNode.skillId}`" :style="slotProps.data.fromAchieved ? { color: themeState.graphAchievedColor } : undefined"><i v-if="slotProps.data.fromAchieved" class="fas fa-check mr-1" aria-hidden="true" />{{ achievementLabel(slotProps.data.fromAchieved) }}</span>
             </template>
           </Column>
           <Column field="toItem" header="To" sortable :class="{'flex': isFlex }">
@@ -165,7 +169,7 @@ const jumpToNode = (value) => {
           </Column>
           <Column v-if="mode === 'skills-display'" field="toAchieved" header="To Status" sortable :class="{'flex': isFlex }">
             <template #body="slotProps">
-              <span :data-cy="`toNodeStatus_${slotProps.data.toNode.skillId}`" :style="slotProps.data.toAchieved ? { color: themeState.graphAchievedColor } : undefined"><i v-if="slotProps.data.toAchieved" class="fas fa-check mr-1" aria-hidden="true" />{{ slotProps.data.toAchieved ? 'Achieved' : 'Not achieved' }}</span>
+              <span :data-cy="`toNodeStatus_${slotProps.data.toNode.skillId}`" :style="slotProps.data.toAchieved ? { color: themeState.graphAchievedColor } : undefined"><i v-if="slotProps.data.toAchieved" class="fas fa-check mr-1" aria-hidden="true" />{{ achievementLabel(slotProps.data.toAchieved) }}</span>
             </template>
           </Column>
           <Column field="edit" header="View Route" v-if="editable" :class="{'flex': isFlex }">
