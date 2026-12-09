@@ -152,7 +152,9 @@ skills:
       # Every header-bearing /admin request is logged at INFO, including authentication/CORS/CSRF rejections.
       # Before enabling, consider ingress rate limits and bounded log retention while preserving legitimate audit records.
       enabled: false
-      # The header value is the canonical application user ID, including in PKI mode.
+      # In PKI mode, the header value is the acting user's full X.500 DN (RFC 2253).
+      # In FORM/SAML2 mode, use the acting user's application user ID.
+      # Attributed activity records use the requesting system's certificate subject DN in PKI mode.
       # Credential/session/CSRF header names (for example Authorization or Cookie) are prohibited.
       headerName: X-SkillTree-Acting-User
       # Root requesters must also be allowlisted.

@@ -49,6 +49,7 @@ import spock.lang.IgnoreIf
 import javax.net.ssl.KeyManager
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManagerFactory
+import javax.security.auth.x500.X500Principal
 import java.security.KeyStore
 import java.util.concurrent.BlockingQueue
 import java.util.concurrent.LinkedBlockingQueue
@@ -60,7 +61,8 @@ import static skills.intTests.utils.SkillsFactory.createSubject
 
 @TestPropertySource(properties = [
         'skills.authorization.adminAttribution.enabled=true',
-        'skills.authorization.adminAttribution.headerName=X-Test-Admin-User'
+        'skills.authorization.adminAttribution.headerName=X-Test-Admin-User',
+        'skills.authorization.corsAdminEndpointsCredentialedAllowedOriginPatterns=https://trusted.example'
 ])
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class AdminAttributionIT extends DefaultIntSpec {
@@ -107,10 +109,11 @@ class AdminAttributionIT extends DefaultIntSpec {
         Map project = createProject()
         users[0].createProject(project)
         users[0].addProjectAdmin(project.projectId, users[1].userName)
+        String actor = isPkiMode ? actingIdentity(users[1]) : users[1].userName.toUpperCase(Locale.ROOT)
 
         when:
         ResponseEntity<Map> response = attributedRequest(users[0], "/admin/projects/${project.projectId}",
-                HttpMethod.POST, project + [name: 'Attributed project', description: 'Preserved description'], users[1].userName.toUpperCase(Locale.ROOT))
+                HttpMethod.POST, project + [name: 'Attributed project', description: 'Preserved description'], actor)
         Map edit = users[1].getUserActionsForProject(project.projectId).data.find { Map row -> row.action == 'Edit' }
         Map attributes = users[1].getProjectUserActionAttributes(project.projectId, edit.id as Long)
         users[0].createSubject(createSubject())
@@ -120,14 +123,14 @@ class AdminAttributionIT extends DefaultIntSpec {
         response.statusCode == HttpStatus.OK
         users[1].getProject(project.projectId).name == 'Attributed project'
         edit.userId == users[1].userName.toLowerCase(Locale.ROOT)
-        attributes.requestingSystemUserId == users[0].userName.toLowerCase(Locale.ROOT)
+        attributes.requestingSystemUserId == requestingSystemIdentity(users[0])
         attributes.description == 'Preserved description'
         attributes.newName == 'Attributed project'
         subject.userId == users[0].userName.toLowerCase(Locale.ROOT)
         !users[1].getProjectUserActionAttributes(project.projectId, subject.id as Long).containsKey('requestingSystemUserId')
         messages().size() == 1
         messages()[0].contains("userId=[${users[1].userName.toLowerCase(Locale.ROOT)}]")
-        messages()[0].contains("requestingSystemUserId=[${users[0].userName.toLowerCase(Locale.ROOT)}]")
+        messages()[0].contains("requestingSystemUserId=[${requestingSystemIdentity(users[0])}]")
         messages()[0].contains('method=[POST]')
         messages()[0].contains("path=[/admin/projects/${project.projectId}]")
         messages()[0].contains('attributionStatus=[applied] httpStatus=[200]')
@@ -163,7 +166,7 @@ class AdminAttributionIT extends DefaultIntSpec {
 
         when:
         ResponseEntity<Map> response = attributedRequest(users[0], "/admin/projects/${project.projectId}",
-                HttpMethod.POST, project + [name: 'Must not change'], users[1].userName)
+                HttpMethod.POST, project + [name: 'Must not change'], actingIdentity(users[1]))
 
         then:
         response.statusCode == HttpStatus.FORBIDDEN
@@ -176,7 +179,8 @@ class AdminAttributionIT extends DefaultIntSpec {
         Map project = createProject()
         users[0].createProject(project)
         users[1].createProject(createProject(2))
-        String actingUser = existing ? users[1].userName : 'unknown-attribution-user'
+        String actingUser = existing ? actingIdentity(users[1]) :
+                (isPkiMode ? 'CN=unknown-attribution-user,OU=Integration Tests' : 'unknown-attribution-user')
 
         when:
         ResponseEntity<Map> response = attributedRequest(users[0], "/admin/projects/${project.projectId}",
@@ -215,6 +219,26 @@ class AdminAttributionIT extends DefaultIntSpec {
         values << [[''], ['null'], ['x' * 256], ['first', 'second'], ['first,second']]
     }
 
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] != 'pki' })
+    def 'PKI rejects the application user ID of an existing acting administrator'() {
+        given:
+        Map project = createProject()
+        users[0].createProject(project)
+        users[0].addProjectAdmin(project.projectId, users[1].userName)
+        String actorId = users[1].getUsername(users[1].userName)
+        long historyCount = users[0].getUserActionsForProject(project.projectId).count
+
+        when:
+        ResponseEntity<Map> response = attributedRequest(users[0], "/admin/projects/${project.projectId}",
+                HttpMethod.POST, project + [name: 'Must not change'], actorId)
+
+        then:
+        response.statusCode == HttpStatus.BAD_REQUEST
+        response.body.errorCode == 'BadParam'
+        users[0].getProject(project.projectId).name == project.name
+        users[0].getUserActionsForProject(project.projectId).count == historyCount
+    }
+
     def 'allowlisted root requester and root acting user qualify as resource administrators'() {
         given:
         Map resource = quizResource ? QuizDefFactory.createQuiz() : createProject()
@@ -232,7 +256,7 @@ class AdminAttributionIT extends DefaultIntSpec {
 
         when:
         ResponseEntity<Map> response = attributedRequest(requester, "/admin/${quizResource ? 'quiz-definitions' : 'projects'}/${id}",
-                HttpMethod.POST, resource + [name: 'Root attributed edit'], actor.userName)
+                HttpMethod.POST, resource + [name: 'Root attributed edit'], actingIdentity(actor))
         Map history = quizResource ? users[2].getUserActionsForQuiz(id) : users[2].getUserActionsForProject(id)
         Map edit = history.data.find { Map row -> row.action == 'Edit' }
 
@@ -241,7 +265,7 @@ class AdminAttributionIT extends DefaultIntSpec {
         (quizResource ? users[2].getQuizDef(id) : users[2].getProject(id)).name == 'Root attributed edit'
         edit.userId == actor.userName.toLowerCase(Locale.ROOT)
         (quizResource ? users[2].getQuizUserActionAttributes(id, edit.id as Long) :
-                users[2].getProjectUserActionAttributes(id, edit.id as Long)).requestingSystemUserId == requester.userName.toLowerCase(Locale.ROOT)
+                users[2].getProjectUserActionAttributes(id, edit.id as Long)).requestingSystemUserId == requestingSystemIdentity(requester)
 
         where:
         rootRequester | quizResource
@@ -259,7 +283,7 @@ class AdminAttributionIT extends DefaultIntSpec {
 
         when:
         ResponseEntity<Map> response = attributedRequest(users[0], "/admin/quiz-definitions/${quiz.quizId}",
-                HttpMethod.POST, quiz + [name: 'Attributed quiz', description: 'Quiz description'], users[1].userName)
+                HttpMethod.POST, quiz + [name: 'Attributed quiz', description: 'Quiz description'], actingIdentity(users[1]))
         Map edit = users[1].getUserActionsForQuiz(quiz.quizId).data.find { Map row -> row.action == 'Edit' }
         Map attributes = users[1].getQuizUserActionAttributes(quiz.quizId, edit.id as Long)
 
@@ -267,7 +291,7 @@ class AdminAttributionIT extends DefaultIntSpec {
         response.statusCode == HttpStatus.OK
         users[1].getQuizDef(quiz.quizId).name == 'Attributed quiz'
         edit.userId == users[1].userName.toLowerCase(Locale.ROOT)
-        attributes.requestingSystemUserId == users[0].userName.toLowerCase(Locale.ROOT)
+        attributes.requestingSystemUserId == requestingSystemIdentity(users[0])
         attributes.description == 'Quiz description'
         messages()[0].contains("resource=[quiz:${quiz.quizId}]")
     }
@@ -280,7 +304,7 @@ class AdminAttributionIT extends DefaultIntSpec {
 
         when:
         ResponseEntity<Map> response = attributedRequest(users[0], "/admin/quiz-definitions/${quiz.quizId}",
-                HttpMethod.POST, quiz + [name: 'Must not change'], users[1].userName)
+                HttpMethod.POST, quiz + [name: 'Must not change'], actingIdentity(users[1]))
 
         then:
         response.statusCode == HttpStatus.FORBIDDEN
@@ -352,7 +376,7 @@ class AdminAttributionIT extends DefaultIntSpec {
 
         when:
         ResponseEntity<Map> response = attributedRequest(users[0], "/admin/projects/${project.projectId}/subjects/${subject.subjectId}",
-                HttpMethod.POST, subject, users[1].userName)
+                HttpMethod.POST, subject, actingIdentity(users[1]))
         Map action = users[1].getUserActionsForProject(project.projectId).data.find { Map row -> row.item == 'Subject' }
         Map attributes = users[1].getProjectUserActionAttributes(project.projectId, action.id as Long)
 
@@ -364,7 +388,7 @@ class AdminAttributionIT extends DefaultIntSpec {
         attributes.skillId == subject.subjectId
         attributes.description == subject.description
         attributes.helpUrl == subject.helpUrl
-        attributes.requestingSystemUserId == users[0].userName.toLowerCase(Locale.ROOT)
+        attributes.requestingSystemUserId == requestingSystemIdentity(users[0])
     }
 
     def 'a project approver cannot qualify as either attribution identity'() {
@@ -378,7 +402,7 @@ class AdminAttributionIT extends DefaultIntSpec {
 
         when:
         ResponseEntity<Map> response = attributedRequest(users[0], "/admin/projects/${project.projectId}",
-                HttpMethod.GET, null, users[1].userName)
+                HttpMethod.GET, null, actingIdentity(users[1]))
 
         then:
         response.statusCode == HttpStatus.FORBIDDEN
@@ -405,7 +429,7 @@ class AdminAttributionIT extends DefaultIntSpec {
 
         when:
         ResponseEntity<Map> response = attributedRequest(users[0], "/admin/quiz-definitions/${quiz.quizId}",
-                HttpMethod.GET, null, users[1].userName)
+                HttpMethod.GET, null, actingIdentity(users[1]))
 
         then:
         response.statusCode == HttpStatus.FORBIDDEN
@@ -459,20 +483,20 @@ class AdminAttributionIT extends DefaultIntSpec {
 
         when:
         ResponseEntity<Map> rejected = attributedRequest(users[0], path, HttpMethod.POST,
-                resource + [name: 'Must not change'], actor.userName)
+                resource + [name: 'Must not change'], actingIdentity(actor))
 
         then:
         rejected.statusCode == HttpStatus.FORBIDDEN
         (quizResource ? users[0].getQuizDef(id) : users[0].getProject(id)).name == resource.name
         (quizResource ? users[0].getUserActionsForQuiz(id) : users[0].getUserActionsForProject(id)).count == historyCount
         messages().size() == 1
-        messages()[0].contains("claimedActingUserId=[${actor.userName}]")
+        messages()[0].contains("claimedActingUserId=[${actingIdentity(actor)}]")
         messages()[0].contains('attributionStatus=[rejected] httpStatus=[403]')
 
         when:
         root.saveUserTag(actor.userName, 'dragons', ['DivineDragon'])
         ResponseEntity<Map> accepted = attributedRequest(users[0], path, HttpMethod.POST,
-                resource + [name: 'Eligible attributed edit'], actor.userName)
+                resource + [name: 'Eligible attributed edit'], actingIdentity(actor))
         Map edit = (quizResource ? users[0].getUserActionsForQuiz(id) : users[0].getUserActionsForProject(id))
                 .data.find { Map row -> row.action == 'Edit' }
 
@@ -481,7 +505,7 @@ class AdminAttributionIT extends DefaultIntSpec {
         (quizResource ? actor.getQuizDef(id) : actor.getProject(id)).name == 'Eligible attributed edit'
         edit.userId == actor.userName.toLowerCase(Locale.ROOT)
         (quizResource ? users[0].getQuizUserActionAttributes(id, edit.id as Long) :
-                users[0].getProjectUserActionAttributes(id, edit.id as Long)).requestingSystemUserId == users[0].userName.toLowerCase(Locale.ROOT)
+                users[0].getProjectUserActionAttributes(id, edit.id as Long)).requestingSystemUserId == requestingSystemIdentity(users[0])
         !users[0].isRoot()
         messages().size() == 2
         messages()[1].contains('attributionStatus=[applied] httpStatus=[200]')
@@ -503,7 +527,7 @@ class AdminAttributionIT extends DefaultIntSpec {
 
         when:
         ResponseEntity<Map> response = attributedRequest(users[0], "/admin/projects/${project.projectId}/users/archive",
-                HttpMethod.POST, [userIds: archivedUsers], users[1].userName)
+                HttpMethod.POST, [userIds: archivedUsers], actingIdentity(users[1]))
         List<Map> actions = users[1].getUserActionsForProject(project.projectId).data.findAll { Map row -> row.action == DashboardAction.ArchiveUser.name() }
 
         then:
@@ -513,7 +537,7 @@ class AdminAttributionIT extends DefaultIntSpec {
         actions.size() == 2
         actions.every { Map row -> row.userId == users[1].userName.toLowerCase(Locale.ROOT) }
         actions.every { Map row -> users[1].getProjectUserActionAttributes(project.projectId, row.id as Long) ==
-                [requestingSystemUserId: users[0].userName.toLowerCase(Locale.ROOT)] }
+                [requestingSystemUserId: requestingSystemIdentity(users[0])] }
     }
 
     def 'resource renames retain validated attribution'() {
@@ -532,7 +556,7 @@ class AdminAttributionIT extends DefaultIntSpec {
 
         when:
         ResponseEntity<Map> response = attributedRequest(users[0], "/admin/${quizResource ? 'quiz-definitions' : 'projects'}/${id}",
-                HttpMethod.POST, changes, users[1].userName)
+                HttpMethod.POST, changes, actingIdentity(users[1]))
         Map history = quizResource ? users[1].getUserActionsForQuiz(newId) : users[1].getUserActionsForProject(newId)
         Map edit = history.data.find { Map row -> row.action == 'Edit' }
 
@@ -540,7 +564,7 @@ class AdminAttributionIT extends DefaultIntSpec {
         response.statusCode == HttpStatus.OK
         edit.userId == users[1].userName.toLowerCase(Locale.ROOT)
         (quizResource ? users[1].getQuizUserActionAttributes(newId, edit.id as Long) :
-                users[1].getProjectUserActionAttributes(newId, edit.id as Long)).requestingSystemUserId == users[0].userName.toLowerCase(Locale.ROOT)
+                users[1].getProjectUserActionAttributes(newId, edit.id as Long)).requestingSystemUserId == requestingSystemIdentity(users[0])
 
         where:
         quizResource << [false, true]
@@ -824,8 +848,9 @@ class AdminAttributionIT extends DefaultIntSpec {
         given:
         Map project = createProject()
         users[0].createProject(project)
+        users[0].addProjectAdmin(project.projectId, users[1].userName)
         HttpHeaders headers = new HttpHeaders()
-        headers.set(HEADER, users[1].userName)
+        headers.set(HEADER, actingIdentity(users[1]))
         headers.setOrigin('https://untrusted.example')
 
         when:
@@ -932,6 +957,15 @@ class AdminAttributionIT extends DefaultIntSpec {
         anonymousRequestFactory = new HttpComponentsClientHttpRequestFactory(HttpClients.custom()
                 .setConnectionManager(connections).disableCookieManagement().build())
         return new RestTemplateWrapper(new RestTemplate(anonymousRequestFactory), true)
+    }
+
+    private static String actingIdentity(SkillsService actor) {
+        return actor.getUserId(actor.userName)
+    }
+
+    private String requestingSystemIdentity(SkillsService requester) {
+        return isPkiMode ? new X500Principal(requester.getUserId(requester.userName)).getName(X500Principal.RFC2253) :
+                requester.userName.toLowerCase(Locale.ROOT)
     }
 
     private ResponseEntity<Map> attributedRequest(SkillsService requester, String path, HttpMethod method, Object body, String actor) {
