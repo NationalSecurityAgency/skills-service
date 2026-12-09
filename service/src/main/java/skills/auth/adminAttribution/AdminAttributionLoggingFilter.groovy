@@ -24,6 +24,9 @@ import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher
 import org.springframework.security.web.util.matcher.RequestMatcher
 import org.springframework.web.filter.OncePerRequestFilter
+import skills.auth.AuthUtils
+
+import javax.security.auth.x500.X500Principal
 
 @Slf4j
 class AdminAttributionLoggingFilter extends OncePerRequestFilter {
@@ -52,10 +55,13 @@ class AdminAttributionLoggingFilter extends OncePerRequestFilter {
             Authentication authentication = SecurityContextHolder.context.authentication
             String requester = request.getAttribute(AdminAttributionInterceptor.REQUESTER_ATTRIBUTE) as String
             requester = requester ?: (authentication?.authenticated && authentication.name != 'anonymousUser' ? authentication.name : null)
+            String certificateSubject = properties.pkiMode ?
+                    AuthUtils.getClientCertificateSubject(request)?.getName(X500Principal.RFC2253) : null
+            String requestingSystemUserId = certificateSubject ?: attribution?.requestingSystemUserId ?: requester
             int status = failed ? HttpServletResponse.SC_INTERNAL_SERVER_ERROR : response.status
             String outcome = status >= 400 ? 'rejected' : (attribution ? 'applied' : 'ignored_unscoped')
             log.info('Admin attribution request userId=[{}] requestingSystemUserId=[{}] claimedActingUserId=[{}] method=[{}] path=[{}] resource=[{}] attributionStatus=[{}] httpStatus=[{}]',
-                    safe(attribution?.actingUserId ?: requester), safe(attribution?.requestingSystemUserId ?: requester),
+                    safe(attribution?.actingUserId ?: requester), safe(requestingSystemUserId),
                     safe(attribution ? null : request.getHeader(properties.headerName)), safe(request.method), safe(request.requestURI),
                     safe(request.getAttribute(AdminAttributionInterceptor.RESOURCE_ATTRIBUTE)), outcome, status)
         }

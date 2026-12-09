@@ -587,7 +587,10 @@ class AdminAttributionIT extends DefaultIntSpec {
         accepted.statusCode == HttpStatus.OK
         users[0].getGlobalBadge(badge.badgeId).name == 'Unscoped edit'
         messages().size() == 2
+        messages()[0].contains("requestingSystemUserId=[${requestingSystemIdentity(users[1])}]")
+        messages()[0].contains('attributionStatus=[rejected] httpStatus=[403]')
         messages()[1].contains("userId=[${users[0].userName.toLowerCase(Locale.ROOT)}]")
+        messages()[1].contains("requestingSystemUserId=[${requestingSystemIdentity(users[0])}]")
         messages()[1].contains('claimedActingUserId=[unknown-attribution-user]')
         messages()[1].contains('attributionStatus=[ignored_unscoped] httpStatus=[200]')
     }
@@ -780,7 +783,7 @@ class AdminAttributionIT extends DefaultIntSpec {
         response.statusCode == HttpStatus.OK
         users[0].getGlobalBadge(badge.badgeId).name == 'Safely logged edit'
         // Bracket-delimited spoofed fields are confined to the sanitized claim, not trusted log fields.
-        messages() == ["Admin attribution request userId=[${requesterId}] requestingSystemUserId=[${requesterId}] " +
+        messages() == ["Admin attribution request userId=[${requesterId}] requestingSystemUserId=[${requestingSystemIdentity(users[0])}] " +
                 'claimedActingUserId=[fake-user_ httpStatus=_401_ requestingSystemUserId=_forged_ method=_DELETE] ' +
                 "method=[POST] path=[/admin/badges/${badge.badgeId}] resource=[-] attributionStatus=[ignored_unscoped] httpStatus=[200]"]
     }
@@ -801,7 +804,7 @@ class AdminAttributionIT extends DefaultIntSpec {
         response.body.name == badge.name
         // This contains a real tab, not the two literal characters '\\t'. The underscore
         // proves the transport delivered the control character to the logging sanitizer.
-        messages() == ["Admin attribution request userId=[${requesterId}] requestingSystemUserId=[${requesterId}] " +
+        messages() == ["Admin attribution request userId=[${requesterId}] requestingSystemUserId=[${requestingSystemIdentity(users[0])}] " +
                 'claimedActingUserId=[fake-user_requestingSystemUserId=_forged_] ' +
                 "method=[GET] path=[/admin/badges/${badge.badgeId}] resource=[-] attributionStatus=[ignored_unscoped] httpStatus=[200]"]
         !messages()[0].contains('\t')
@@ -829,7 +832,7 @@ class AdminAttributionIT extends DefaultIntSpec {
         } else {
             assert response.body.errorCode == 'BadParam'
             awaitAdminLog()
-            assert messages() == ["Admin attribution request userId=[${requesterId}] requestingSystemUserId=[${requesterId}] " +
+            assert messages() == ["Admin attribution request userId=[${requesterId}] requestingSystemUserId=[${requestingSystemIdentity(requester)}] " +
                     'claimedActingUserId=[first,second] method=[GET] ' +
                     "path=[/admin/${route}/bad${encodedCharacter}forged] resource=[${resourceType}:bad_forged] " +
                     'attributionStatus=[rejected] httpStatus=[400]']
@@ -863,6 +866,9 @@ class AdminAttributionIT extends DefaultIntSpec {
         users[0].getProject(project.projectId).name == project.name
         messages().size() == 1
         messages()[0].contains('attributionStatus=[rejected] httpStatus=[403]')
+        if (isPkiMode) {
+            assert messages()[0].contains("requestingSystemUserId=[${requestingSystemIdentity(users[0])}]")
+        }
     }
 
     def 'header-bearing requests rejected by CSRF are also logged'() {
