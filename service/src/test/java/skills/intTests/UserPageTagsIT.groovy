@@ -15,6 +15,7 @@
  */
 package skills.intTests
 
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.http.HttpStatus
 import skills.SpringBootApp
@@ -23,10 +24,14 @@ import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsFactory
 import skills.intTests.utils.SkillsService
 import skills.storage.model.auth.RoleName
+import skills.storage.repos.ProjectParticipationRepo
 
 @SpringBootTest(properties = ['skills.config.ui.userPageTagsToDisplay=organization/Org|department/Department|organization/Org|missingLabel|emptyLabel/|/emptyKey|extra/label/part| |'],
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, classes = SpringBootApp)
 class UserPageTagsIT extends DefaultIntSpec {
+
+    @Autowired
+    ProjectParticipationRepo projectParticipationRepo
 
     Map project
     Map skill
@@ -74,6 +79,42 @@ class UserPageTagsIT extends DefaultIntSpec {
 
         and: 'root access uses the same disclosure allowlist'
         rootUser.getUserTags(project.projectId, learner.userName).sort { Map tag -> "${tag.key}:${tag.value}" } == tags
+    }
+
+    def "an archived-only account has a display identity for removal but no project user tags"() {
+        String userId = learner.userName.toLowerCase(Locale.ROOT)
+        String displayId = "${userId} for display"
+        Map otherProject = SkillsFactory.createProject(2)
+        skillsService.createProject(otherProject)
+        skillsService.archiveUsers([userId], project.projectId)
+
+        expect:
+        !userPointsRepo.existsByProjectIdAndUserId(project.projectId, userId)
+        !projectParticipationRepo.existsByProjectIdAndUserId(project.projectId, userId)
+        skillsService.getArchivedUsers(project.projectId).data*.userIdForDisplay == [displayId]
+
+        when:
+        Map identity = skillsService.getUserInfoForProject(project.projectId, userId)
+
+        then:
+        identity.userId == userId
+        identity.userIdForDisplay == displayId
+        skillsService.getUserTags(project.projectId, userId) == []
+
+        when:
+        skillsService.getUserInfoForProject(otherProject.projectId, userId)
+
+        then:
+        SkillsClientException noIdentity = thrown()
+        noIdentity.httpStatus == HttpStatus.OK
+        !noIdentity.resBody
+
+        when:
+        Map removal = skillsService.removeUserFromProject(project.projectId, userId)
+
+        then:
+        removal.success
+        skillsService.getArchivedUsers(project.projectId).totalCount == 0
     }
 
     def "an admin of another project cannot retrieve tags for this project's user"() {
