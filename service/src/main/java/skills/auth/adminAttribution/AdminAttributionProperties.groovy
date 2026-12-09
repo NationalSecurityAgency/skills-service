@@ -82,7 +82,7 @@ class AdminAttributionProperties {
             if (!requester?.trim()) {
                 throw new IllegalArgumentException('skills.authorization.adminAttribution.allowedRequesters must not contain blank entries')
             }
-            return pkiMode ? canonicalizeDn(requester.trim()) : requester.trim().toLowerCase(Locale.ROOT)
+            return pkiMode ? canonicalizeDn(requester) : requester.trim().toLowerCase(Locale.ROOT)
         } as Set<String>
     }
 

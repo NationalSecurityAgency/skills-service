@@ -19,6 +19,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.env.YamlPropertySourceLoader
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.boot.test.context.runner.ApplicationContextRunner
+import org.springframework.boot.test.util.TestPropertyValues
 import org.springframework.core.NestedExceptionUtils
 import org.springframework.core.env.SystemEnvironmentPropertySource
 import org.springframework.core.io.ClassPathResource
@@ -70,6 +71,24 @@ class AdminAttributionPropertiesSpec extends Specification {
                     assert !properties.allowsPkiRequester(new X500Principal('CN=Proxy\\, Admin, OU=Other, O=Example'))
                     assert !properties.allowsPkiRequester(new X500Principal('CN=Proxy\\, Admin'))
                     assert !properties.allowsPkiRequester(null)
+                }
+    }
+
+    def 'PKI accepts an indexed subject DN ending in an escaped space'() {
+        given:
+        String subjectDn = 'CN=Proxy, O=Example\\ '
+
+        expect:
+        pkiContext()
+                .withInitializer { context ->
+                    // The string-pair overload trims property values before binding.
+                    TestPropertyValues.of(['skills.authorization.admin-attribution.allowed-requesters[0]': subjectDn])
+                            .applyTo(context.environment)
+                }
+                .run { context ->
+                    assert context.startupFailure == null
+                    AdminAttributionProperties properties = context.getBean(AdminAttributionProperties)
+                    assert properties.allowsPkiRequester(new X500Principal(subjectDn))
                 }
     }
 
