@@ -16,13 +16,19 @@
 package skills.auth.adminAttribution
 
 import org.springframework.boot.context.properties.EnableConfigurationProperties
+import org.springframework.boot.env.YamlPropertySourceLoader
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.boot.test.context.runner.ApplicationContextRunner
+import org.springframework.core.NestedExceptionUtils
+import org.springframework.core.env.SystemEnvironmentPropertySource
+import org.springframework.core.io.ClassPathResource
 import spock.lang.Specification
 
 import javax.security.auth.x500.X500Principal
 
 class AdminAttributionPropertiesSpec extends Specification {
+    private static final String INDEXED_ALLOWLIST_ERROR = 'allowed-requesters must use YAML list items or indexed properties'
+
     def 'attribution is disabled by default with no allowed requesters'() {
         given:
         AdminAttributionProperties properties = new AdminAttributionProperties()
@@ -64,6 +70,63 @@ class AdminAttributionPropertiesSpec extends Specification {
                     assert !properties.allowsPkiRequester(new X500Principal('CN=Proxy\\, Admin, OU=Other, O=Example'))
                     assert !properties.allowsPkiRequester(new X500Principal('CN=Proxy\\, Admin'))
                     assert !properties.allowsPkiRequester(null)
+                }
+    }
+
+    def 'rejects a scalar allowlist in #mode mode at startup'() {
+        expect:
+        attributionContext(mode)
+                .withPropertyValues("skills.authorization.admin-attribution.allowed-requesters=${requesters}")
+                .run { context ->
+                    assert context.startupFailure != null
+                    assert NestedExceptionUtils.getMostSpecificCause(context.startupFailure).message.contains(INDEXED_ALLOWLIST_ERROR)
+                }
+
+        where:
+        mode    | requesters
+        'PKI'   | 'CN=Proxy, OU=Operations, O=Example'
+        'FORM'  | 'proxy@example.org,backup@example.org'
+        'SAML2' | 'proxy@example.org'
+    }
+
+    def 'PKI rejects a scalar subject DN from the environment at startup'() {
+        expect:
+        pkiContext()
+                .withInitializer { context ->
+                    context.environment.propertySources.addFirst(new SystemEnvironmentPropertySource('test-systemEnvironment',
+                            ['SKILLS_AUTHORIZATION_ADMINATTRIBUTION_ALLOWEDREQUESTERS': 'CN=Proxy, OU=Operations, O=Example']))
+                }
+                .run { context ->
+                    assert context.startupFailure != null
+                    assert NestedExceptionUtils.getMostSpecificCause(context.startupFailure).message.contains(INDEXED_ALLOWLIST_ERROR)
+                }
+    }
+
+    def 'PKI binds an indexed subject DN from the environment with commas intact'() {
+        expect:
+        pkiContext()
+                .withInitializer { context ->
+                    context.environment.propertySources.addFirst(new SystemEnvironmentPropertySource('test-systemEnvironment',
+                            ['SKILLS_AUTHORIZATION_ADMINATTRIBUTION_ALLOWEDREQUESTERS_0': 'CN=Proxy, OU=Operations, O=Example']))
+                }
+                .run { context ->
+                    assert context.startupFailure == null
+                    AdminAttributionProperties properties = context.getBean(AdminAttributionProperties)
+                    assert properties.allowedRequesters == ['cn=proxy,ou=operations,o=example'] as Set
+                }
+    }
+
+    def 'the bundled empty YAML allowlist is accepted'() {
+        expect:
+        pkiContext()
+                .withInitializer { context ->
+                    new YamlPropertySourceLoader().load('application', new ClassPathResource('application.yml')).each {
+                        context.environment.propertySources.addLast(it)
+                    }
+                }
+                .run { context ->
+                    assert context.startupFailure == null
+                    assert context.getBean(AdminAttributionProperties).allowedRequesters.empty
                 }
     }
 
@@ -136,8 +199,12 @@ class AdminAttributionPropertiesSpec extends Specification {
     }
 
     private static ApplicationContextRunner pkiContext() {
+        return attributionContext('PKI')
+    }
+
+    private static ApplicationContextRunner attributionContext(String mode) {
         return new ApplicationContextRunner().withUserConfiguration(AttributionConfiguration)
-                .withPropertyValues('skills.authorization.authMode=PKI', 'skills.authorization.admin-attribution.enabled=true')
+                .withPropertyValues("skills.authorization.authMode=${mode}", 'skills.authorization.admin-attribution.enabled=true')
     }
 
     @TestConfiguration

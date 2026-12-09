@@ -16,8 +16,14 @@
 package skills.auth.adminAttribution
 
 import jakarta.annotation.PostConstruct
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.context.properties.ConfigurationProperties
+import org.springframework.boot.context.properties.source.ConfigurationProperty
+import org.springframework.boot.context.properties.source.ConfigurationPropertyName
+import org.springframework.boot.context.properties.source.ConfigurationPropertySource
+import org.springframework.boot.context.properties.source.ConfigurationPropertySources
+import org.springframework.core.env.Environment
 import org.springframework.stereotype.Component
 import skills.auth.AuthMode
 
@@ -26,6 +32,9 @@ import javax.security.auth.x500.X500Principal
 @Component
 @ConfigurationProperties(prefix = 'skills.authorization.admin-attribution')
 class AdminAttributionProperties {
+    private static final ConfigurationPropertyName ALLOWED_REQUESTERS_PROPERTY =
+            ConfigurationPropertyName.of('skills.authorization.admin-attribution.allowed-requesters')
+
     // Credentials, session/CSRF tokens, and authentication challenges are not attribution headers.
     private static final Set<String> RESERVED_HEADER_NAMES = [
             'authorization', 'proxy-authorization', 'cookie', 'set-cookie',
@@ -48,6 +57,17 @@ class AdminAttributionProperties {
 
     boolean allowsPkiRequester(X500Principal subject) {
         return subject != null && allowedRequesters.contains(subject.getName(X500Principal.CANONICAL))
+    }
+
+    @Autowired
+    private void validateAllowedRequestersSource(Environment environment) {
+        // Check before binding splits scalar values on commas. Boot flattens an empty YAML list to an empty string.
+        for (ConfigurationPropertySource source : ConfigurationPropertySources.get(environment)) {
+            ConfigurationProperty property = source.getConfigurationProperty(ALLOWED_REQUESTERS_PROPERTY)
+            if (property != null && !''.equals(property.value)) {
+                throw new IllegalArgumentException("${ALLOWED_REQUESTERS_PROPERTY} must use YAML list items or indexed properties (allowed-requesters[0], etc.)")
+            }
+        }
     }
 
     @PostConstruct

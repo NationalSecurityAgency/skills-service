@@ -157,8 +157,8 @@ skills:
       headerName: X-SkillTree-Acting-User
       # Exact, case-insensitive authenticated requester identities. Root requesters must also be allowlisted.
       # Use application user IDs in FORM/SAML2 mode and full client certificate subject DNs in PKI mode.
-      # Configure PKI DNs as YAML list items or indexed properties (allowed-requesters[0], etc.)
-      # so that commas within a DN are preserved.
+      # Use YAML list items or indexed properties (allowed-requesters[0], etc.) in every auth mode.
+      # Non-empty scalar values are rejected at startup so that commas within an identity are preserved.
       allowedRequesters: []
     # Enable to fully prevent User Enumeration by ensuring unverified email addresses cannot trigger
     # account-dependent behavior that reveals whether an address is registered. Otherwise, an attacker can
