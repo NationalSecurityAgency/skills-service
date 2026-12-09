@@ -26,9 +26,16 @@ import {
     from './openai_helper_commands'
 
 describe('AI Features Tests', () => {
+    let aiLabel;
+
+    before(() => {
+        cy.request('/public/config').then(({ body }) => {
+            aiLabel = body.aiLabel || 'AI';
+        });
+    });
 
     it('handles AI usage limits gracefully and allows a successful retry', () => {
-        const limitMessage = 'AI usage limit reached. Please try again later or contact your administrator.'
+        const limitMessage = `${aiLabel} usage limit reached. Please try again later or contact your administrator.`
         cy.intercept('GET', '/public/config', (req) => {
             req.reply((res) => {
                 res.body.enableOpenAIIntegration = true
@@ -125,7 +132,7 @@ describe('AI Features Tests', () => {
         })
         cy.wait('@openaiStream', { timeout: 40000 })
         cy.get('[data-cy="aiMsg-2"] [data-cy="finalSegment"]')
-            .should('be.visible').and('contain.text', 'The AI provider timed out. Please try again.')
+            .should('be.visible').and('contain.text', `The ${aiLabel} provider timed out. Please try again.`)
         cy.get('[data-cy="useGenValueBtn-2"]').should('not.exist')
         cy.get(`[data-cy="addPrefixBtn"]`).should('not.exist')
         cy.get('[data-cy="instructionsInput"]').should('have.focus')

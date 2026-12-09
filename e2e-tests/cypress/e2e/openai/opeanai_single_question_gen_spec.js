@@ -26,6 +26,13 @@ import {
     from './openai_helper_commands'
 
 describe('Generate Single Question Tests', () => {
+    let aiLabel;
+
+    before(() => {
+        cy.request('/public/config').then(({ body }) => {
+            aiLabel = body.aiLabel || 'AI';
+        });
+    });
 
     const validateAnswers = (expected, matching = false) => {
         expected.forEach((answer, index) => {
@@ -496,7 +503,7 @@ describe('Generate Single Question Tests', () => {
         cy.get('[data-cy="userMsg-1"]').contains('Great rock bands')
         cy.get('[data-cy="aiMsg-2"] [data-cy="origSegment"]').contains(gotStartedMsg)
         cy.get('[data-cy="aiMsg-2"] [data-cy="generatedSegment"]').contains(selectRockBandsQuestion)
-        cy.get('[data-cy="finalSegment"]').should('contain.text', 'The AI returned answers in an invalid format. Please ask it to regenerate the question with a valid JSON array of answers.')
+        cy.get('[data-cy="finalSegment"]').should('contain.text', `The ${aiLabel} returned answers in an invalid format. Please ask it to regenerate the question with a valid JSON array of answers.`)
         cy.get('[data-cy="useGenValueBtn-2"]').should('not.exist')
     });
 
