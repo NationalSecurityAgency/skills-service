@@ -57,7 +57,7 @@ class AdminAttributionProperties {
     }
 
     boolean allowsPkiRequester(X500Principal subject) {
-        return subject != null && allowedRequesters.contains(subject.getName(X500Principal.CANONICAL))
+        return subject != null && allowedRequesters.contains(subject.getName(X500Principal.RFC2253))
     }
 
     @Autowired
@@ -90,13 +90,13 @@ class AdminAttributionProperties {
             if (!requester?.trim()) {
                 throw new IllegalArgumentException('skills.authorization.adminAttribution.allowedRequesters must not contain blank entries')
             }
-            return pkiMode ? canonicalizeDn(requester) : requester.trim().toLowerCase(Locale.ROOT)
+            return pkiMode ? toRfc2253Dn(requester) : requester.trim().toLowerCase(Locale.ROOT)
         } as Set<String>
     }
 
-    private static String canonicalizeDn(String dn) {
+    private static String toRfc2253Dn(String dn) {
         try {
-            return new X500Principal(dn).getName(X500Principal.CANONICAL)
+            return new X500Principal(dn).getName(X500Principal.RFC2253)
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException('skills.authorization.adminAttribution.allowedRequesters must contain valid X.500 subject DNs in PKI mode', e)
         }

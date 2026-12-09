@@ -79,7 +79,7 @@ class AdminAttributionIT extends DefaultIntSpec {
         users = getRandomUsers(3).collect { String userId -> createService(userId) }
         // The test client resolves its user ID to the certificate DN in PKI mode.
         String requesterIdentity = users[0].getUserId(users[0].userName)
-        attributionProperties.allowedRequesters = [requesterIdentity.toUpperCase(Locale.ROOT)] as Set
+        attributionProperties.allowedRequesters = [attributionProperties.pkiMode ? requesterIdentity : requesterIdentity.toUpperCase(Locale.ROOT)] as Set
         attributionProperties.validate()
         attributionLogger = LoggerFactory.getLogger(AdminAttributionLoggingFilter) as Logger
         loggedRequests = new LinkedBlockingQueue<ILoggingEvent>()

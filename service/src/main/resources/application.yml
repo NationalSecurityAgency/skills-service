@@ -155,10 +155,12 @@ skills:
       # The header value is the canonical application user ID, including in PKI mode.
       # Credential/session/CSRF header names (for example Authorization or Cookie) are prohibited.
       headerName: X-SkillTree-Acting-User
-      # Exact, case-insensitive authenticated requester identities. Root requesters must also be allowlisted.
-      # Use application user IDs in FORM/SAML2 mode and full client certificate subject DNs in PKI mode.
-      # The PKI allowlist compares the authenticated client certificate's canonical subject DN against these entries.
-      # Certificates from different trusted issuers with the same canonical subject DN match the same entry,
+      # Root requesters must also be allowlisted.
+      # In FORM/SAML2 mode, use application user IDs (exact, case-insensitive matching).
+      # In PKI mode, copy the full client certificate subject DN from Java's
+      # certificate.getSubjectX500Principal().getName(X500Principal.RFC2253) output.
+      # Configured DNs are parsed and rendered in the same format for exact, case-sensitive comparison.
+      # Certificates from different trusted issuers with the same RFC 2253 subject DN match the same entry,
       # so each allowlisted DN must identify the same requester across all trusted client certificate issuers.
       # Use YAML list items or indexed properties (allowed-requesters[0], etc.) in every auth mode.
       # Startup rejects a non-empty scalar if it supplies the effective allowlist.

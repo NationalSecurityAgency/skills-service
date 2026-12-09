@@ -57,7 +57,7 @@ class AdminAttributionPropertiesSpec extends Specification {
         !properties.allowedRequesters.contains('other@example.org')
     }
 
-    def 'PKI binds each indexed subject DN as one case-insensitive allowlist entry'() {
+    def 'PKI binds each indexed subject DN as one case-sensitive RFC 2253 allowlist entry'() {
         expect:
         pkiContext()
                 .withPropertyValues(
@@ -66,16 +66,18 @@ class AdminAttributionPropertiesSpec extends Specification {
                 .run { context ->
                     assert context.startupFailure == null
                     AdminAttributionProperties properties = context.getBean(AdminAttributionProperties)
-                    assert properties.allowedRequesters.size() == 2
-                    assert properties.allowsPkiRequester(new X500Principal('cn=proxy\\, ADMIN,ou=OPERATIONS,o=example'))
-                    assert properties.allowsPkiRequester(new X500Principal('cn=BACKUP Proxy,ou=operations,o=example'))
+                    assert properties.allowedRequesters == ['CN=Proxy\\, Admin,OU=Operations,O=Example',
+                                                            'CN=Backup Proxy,OU=Operations,O=Example'] as Set
+                    assert properties.allowsPkiRequester(new X500Principal('cn=Proxy\\, Admin,ou=Operations,o=Example'))
+                    assert properties.allowsPkiRequester(new X500Principal('CN=Backup Proxy,OU=Operations,O=Example'))
+                    assert !properties.allowsPkiRequester(new X500Principal('CN=proxy\\, Admin,OU=Operations,O=Example'))
                     assert !properties.allowsPkiRequester(new X500Principal('CN=Proxy\\, Admin, OU=Other, O=Example'))
                     assert !properties.allowsPkiRequester(new X500Principal('CN=Proxy\\, Admin'))
                     assert !properties.allowsPkiRequester(null)
                 }
     }
 
-    def 'PKI accepts an indexed subject DN ending in an escaped space'() {
+    def 'PKI treats an escaped trailing space as significant in an indexed subject DN'() {
         given:
         String subjectDn = 'CN=Proxy, O=Example\\ '
 
@@ -90,6 +92,36 @@ class AdminAttributionPropertiesSpec extends Specification {
                     assert context.startupFailure == null
                     AdminAttributionProperties properties = context.getBean(AdminAttributionProperties)
                     assert properties.allowsPkiRequester(new X500Principal(subjectDn))
+                    assert !properties.allowsPkiRequester(new X500Principal('CN=Proxy, O=Example'))
+                }
+    }
+
+    def 'PKI preserves #distinction in subject DN values'() {
+        expect:
+        pkiContext()
+                .withPropertyValues("skills.authorization.admin-attribution.allowed-requesters[0]=CN=${allowedName},O=Example")
+                .run { context ->
+                    assert context.startupFailure == null
+                    AdminAttributionProperties properties = context.getBean(AdminAttributionProperties)
+                    assert properties.allowsPkiRequester(new X500Principal("CN=${allowedName},O=Example"))
+                    assert !properties.allowsPkiRequester(new X500Principal("CN=${otherName},O=Example"))
+                }
+
+        where:
+        distinction             | allowedName   | otherName
+        'repeated inner spaces' | 'Proxy  Team' | 'Proxy Team'
+        'Unicode composition'   | 'Caf\u00e9'   | 'Cafe\u0301'
+        'Unicode width'         | 'Proxy'       | '\uff30roxy'
+    }
+
+    def 'PKI matches equivalent escape spellings for a subject DN'() {
+        expect:
+        pkiContext()
+                .withPropertyValues('skills.authorization.admin-attribution.allowed-requesters[0]=CN=Proxy\\2C Admin,O=Example')
+                .run { context ->
+                    assert context.startupFailure == null
+                    AdminAttributionProperties properties = context.getBean(AdminAttributionProperties)
+                    assert properties.allowsPkiRequester(new X500Principal('CN=Proxy\\, Admin,O=Example'))
                 }
     }
 
@@ -128,7 +160,7 @@ class AdminAttributionPropertiesSpec extends Specification {
 
         where:
         overrideType | override                   | expectedRequesters
-        'indexed'    | '[0]=CN=Proxy, O=Example'   | ['cn=proxy,o=example']
+        'indexed'    | '[0]=CN=Proxy, O=Example'   | ['CN=Proxy,O=Example']
         'empty'      | '='                        | []
     }
 
@@ -155,7 +187,7 @@ class AdminAttributionPropertiesSpec extends Specification {
                 .run { context ->
                     assert context.startupFailure == null
                     AdminAttributionProperties properties = context.getBean(AdminAttributionProperties)
-                    assert properties.allowedRequesters == ['cn=proxy,ou=operations,o=example'] as Set
+                    assert properties.allowedRequesters == ['CN=Proxy,OU=Operations,O=Example'] as Set
                 }
     }
 
