@@ -20,6 +20,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.test.context.TestPropertySource
 import skills.intTests.utils.MockLlmServer
 import skills.intTests.utils.SkillsClientException
@@ -33,6 +34,9 @@ import static com.github.tomakehurst.wiremock.client.WireMock.*
 ])
 class AiProviderErrorsIT extends DefaultAiIntSpec {
     ChatClient client
+
+    @Value('${skills.config.ui.aiLabel:AI}')
+    String aiLabel
 
     @Autowired
     OpenAIProviderErrors providerErrors
@@ -98,7 +102,7 @@ class AiProviderErrorsIT extends DefaultAiIntSpec {
         response.body.contains('API endpoint or model may be unavailable')
         !response.body.contains('Unknown')
         !response.body.contains('localhost')
-        def diagnostic = appender.list.find { it.formattedMessage.startsWith('AI provider request failed:') }?.formattedMessage
+        def diagnostic = appender.list.find { it.formattedMessage.startsWith("${aiLabel} provider request failed:") }?.formattedMessage
         diagnostic.contains('operation=[chat/completions]')
         diagnostic.contains('localhost:50001/v1')
         diagnostic.contains('model=[model1]')
@@ -134,7 +138,7 @@ class AiProviderErrorsIT extends DefaultAiIntSpec {
         response.headers.getFirst('Retry-After') == '7'
         response.body.contains('usage limit reached')
         !response.body.contains('private-provider-')
-        String diagnostic = appender.list.find { it.formattedMessage.startsWith('AI provider request failed:') }?.formattedMessage
+        String diagnostic = appender.list.find { it.formattedMessage.startsWith("${aiLabel} provider request failed:") }?.formattedMessage
         diagnostic.contains('providerStatus=[429]')
         diagnostic.contains('providerCode=[private-provider-code]') == enabled
         diagnostic.contains('providerType=[private-provider-type]') == enabled
@@ -210,7 +214,7 @@ class AiProviderErrorsIT extends DefaultAiIntSpec {
         exception.httpStatus.value() == 503
         exception.resBody.contains('temporarily unavailable')
         !exception.resBody.contains('private-provider-')
-        String diagnostic = appender.list.find { it.formattedMessage.startsWith('AI provider request failed:') }?.formattedMessage
+        String diagnostic = appender.list.find { it.formattedMessage.startsWith("${aiLabel} provider request failed:") }?.formattedMessage
         diagnostic.contains('operation=[models]')
         diagnostic.contains('providerStatus=[503]')
         !diagnostic.contains('private-provider-')
