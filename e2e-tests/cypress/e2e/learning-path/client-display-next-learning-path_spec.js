@@ -210,6 +210,38 @@ describe('Up Next learning path navigation', () => {
     cy.get('[data-cy="badge_badge1"] [data-cy="badgeTitle"]').should('contain.text', 'Badge 1')
   })
 
+  it('opens an inherited badge in its owning project and hides the link in the embedded client', () => {
+    enableBadge(2, 4)
+    cy.createProject(2)
+    cy.createSubject(2, 1)
+    cy.createSkill(2, 1, 1, { numPerformToCompletion: 1 })
+    cy.createSkill(2, 1, 2, { numPerformToCompletion: 1 })
+    cy.createBadge(2, 1)
+    cy.assignSkillToBadge(2, 1, 1)
+    cy.enableBadge(2, 1)
+    cy.createBadge(2, 2, { name: 'Source project badge' })
+    cy.assignSkillToBadge(2, 2, 2)
+    cy.enableBadge(2, 2, { name: 'Source project badge' })
+    cy.addLearningPathItem(2, 2, 1, true, true)
+    cy.addCrossProjectLearningPathItem(2, 1, 1, 2)
+    cy.addLearningPathItem(1, 1, 2)
+    completeSkill(1)
+
+    const skillPath = '/subjects/subj1/skills/skill1'
+    ;['/progress-and-rankings/projects', '/test-skills-display'].forEach((root) => {
+      cy.visit(`${root}/proj1${skillPath}`)
+      cy.get('[data-cy="nextLearningPathHintItem_badge2"]')
+        .should('have.attr', 'href', `${root}/proj2/badges/badge2`).click()
+      cy.get('[data-cy="badge_badge2"] [data-cy="badgeTitle"]').should('contain.text', 'Source project badge')
+    })
+
+    cy.intercept({ method: 'GET', pathname: '/api/projects/proj1/skills/skill1/learningPath' }).as('embeddedLearningPath')
+    cy.visit(`/test-skills-client/proj1?skillsClientDisplayPath=${encodeURIComponent(skillPath)}`)
+    cy.wait('@embeddedLearningPath').its('response.body.nextAvailableItem.projectId').should('eq', 'proj2')
+    cy.wrapIframe().find('[data-cy="achievementDate"]').should('be.visible')
+    cy.wrapIframe().find('[data-cy="nextLearningPathHint"]').should('not.exist')
+  })
+
   it('does not show Up Next on global badge pages', () => {
     cy.createGlobalBadge(1)
     cy.assignSkillToGlobalBadge(1, 1, 1)

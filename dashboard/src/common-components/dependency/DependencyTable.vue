@@ -143,7 +143,8 @@ const jumpToNode = (value) => {
           <Column field="fromItem" header="From" sortable :class="{'flex': isFlex }">
             <template #body="slotProps">
               <div>
-                <RouterLink :to="getRoute(slotProps.data.fromNode)" :data-cy="`fromNodeLink_${slotProps.data.fromNode.skillId}`">{{ slotProps.data.fromItem }}</RouterLink>
+                 <RouterLink v-if="getRoute(slotProps.data.fromNode)" :to="getRoute(slotProps.data.fromNode)" :data-cy="`fromNodeLink_${slotProps.data.fromNode.skillId}`">{{ slotProps.data.fromItem }}</RouterLink>
+                 <span v-else>{{ slotProps.data.fromItem }}</span>
                 <span v-if="slotProps.data.fromNode.projectId !== projectId" class="block italic text-sm pl-2">shared from {{ slotProps.data.fromNode.projectName }}</span>
               </div>
             </template>
@@ -156,7 +157,8 @@ const jumpToNode = (value) => {
           <Column field="toItem" header="To" sortable :class="{'flex': isFlex }">
             <template #body="slotProps">
               <div>
-                <RouterLink :to="getRoute(slotProps.data.toNode)" :data-cy="`toNodeLink_${slotProps.data.toNode.skillId}`">{{ slotProps.data.toItem }}</RouterLink>
+                 <RouterLink v-if="getRoute(slotProps.data.toNode)" :to="getRoute(slotProps.data.toNode)" :data-cy="`toNodeLink_${slotProps.data.toNode.skillId}`">{{ slotProps.data.toItem }}</RouterLink>
+                 <span v-else>{{ slotProps.data.toItem }}</span>
                 <span v-if="slotProps.data.toNode.projectId !== projectId" class="block italic text-sm pl-2">shared from {{ slotProps.data.toNode.projectName }}</span>
               </div>
             </template>

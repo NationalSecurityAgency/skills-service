@@ -148,10 +148,11 @@ class SkillLearningPathLoader {
     }
 
     private SkillDefGraphRes toGraphItem(SkillDef definition) {
+        String subjectId = definition.type == SkillDef.ContainerType.Badge ? null : skillRelDefRepo.findSubjectSkillIdByChildId(definition.id)
         return new SkillDefGraphRes(projectId: definition.projectId,
                 projectName: InputSanitizer.unsanitizeName(projDefRepo.getProjectName(definition.projectId).projectName),
                 skillId: definition.skillId, name: InputSanitizer.unsanitizeName(definition.name),
-                subjectId: skillRelDefRepo.findSubjectSkillIdByChildId(definition.id), groupId: definition.groupId,
+                subjectId: subjectId, groupId: definition.groupId,
                 type: definition.type, achieved: false)
     }
 

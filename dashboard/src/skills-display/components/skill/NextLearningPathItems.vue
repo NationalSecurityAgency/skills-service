@@ -22,14 +22,15 @@ const props = defineProps({
 })
 const navigation = useDependencyNavigation()
 const nextItem = computed(() => props.nextAvailableItem?.achieved ? null : props.nextAvailableItem)
+const nextRoute = computed(() => nextItem.value ? navigation.getRoute(nextItem.value, true) : null)
 </script>
 
 <template>
-  <nav v-if="nextItem"
+  <nav v-if="nextRoute"
        aria-label="Learning path shortcuts"
        class="min-w-0 text-left"
        data-cy="nextLearningPathHint">
-    <router-link :to="navigation.getRoute(nextItem, true)"
+    <router-link :to="nextRoute"
                  class="flex w-full min-w-0 items-center gap-2 rounded-lg py-1 sd-theme-primary-color no-underline! focus-visible:outline-2 focus-visible:outline-offset-2"
                  :aria-label="`Next in learning path, ${nextItem.type === 'Badge' ? 'badge' : 'skill'}: ${nextItem.name}`"
                  :data-cy="`nextLearningPathHintItem_${nextItem.skillId}`">

@@ -18,6 +18,7 @@ import SkillType from '@/common-components/utilities/SkillType.js'
 import { useSkillOverviewRouteUtil } from '@/components/skills/UseSkillOverviewRouteUtil.js'
 import { useSkillsDisplayInfo } from '@/skills-display/UseSkillsDisplayInfo.js'
 import { useSkillsDisplayAttributesState } from '@/skills-display/stores/UseSkillsDisplayAttributesState.js'
+import SkillsDisplayPathAppendValues from '@/router/SkillsDisplayPathAppendValues.js'
 
 export const useDependencyNavigation = () => {
   const router = useRouter()
@@ -62,17 +63,21 @@ export const useDependencyNavigation = () => {
         },
       }
     }
-    return {
-      name: skillsDisplayInfo.getContextSpecificRouteName('badgeDetails'),
-      params: { projectId: currentProjectId, badgeId: item.skillId },
-    }
+    const badgeProjectId = item.projectId ?? currentProjectId
+    const badgeRoute = skillsDisplayInfo.createToBadgeLink({ badgeId: item.skillId, projectId: badgeProjectId })
+    const canSwitchProjects = [SkillsDisplayPathAppendValues.Local, SkillsDisplayPathAppendValues.LocalTest]
+      .some((context) => badgeRoute.name === `badgeDetails${context}`)
+    return badgeProjectId === currentProjectId || canSwitchProjects ? badgeRoute : null
   }
 
   const getRoute = (item, skillsDisplay = skillsDisplayInfo.isSkillsDisplayPath()) => {
     return skillsDisplay ? getSkillsDisplayRoute(item) : getAdminRoute(item)
   }
 
-  const navigate = (item, skillsDisplay = skillsDisplayInfo.isSkillsDisplayPath()) => router.push(getRoute(item, skillsDisplay))
+  const navigate = (item, skillsDisplay = skillsDisplayInfo.isSkillsDisplayPath()) => {
+    const destination = getRoute(item, skillsDisplay)
+    if (destination) return router.push(destination)
+  }
 
   return { getRoute, navigate }
 }
