@@ -195,7 +195,7 @@ const questionSelected = (selected) => {
             <div class="border rounded-2xl py-1 bg-indigo-600! text-purple-100! w-[2.5rem] text-center">
               <i class="fa-solid fa-robot" aria-hidden="true"></i>
             </div>
-            <span class="" aria-label="This question is graded by AI">Graded via AI</span>
+            <span class="" :aria-label="`This question is graded by ${appConfig.aiLabel}`">Graded via {{ appConfig.aiLabel }}</span>
           </div>
         </div>
         <div v-if="!isTextInputType && !isRatingType && !isMatchingType && !isFillInTheBlankType && !collapsed">
@@ -309,11 +309,11 @@ const questionSelected = (selected) => {
           </router-link>
         </div>
         <div v-if="isTextInputType && appConfig.enableOpenAIIntegration" class="flex justify-end">
-          <router-link :aria-label="`Configure ai grading for question ${question.id}`" :data-cy="`ai-grader-question-${questionNum}`"
+          <router-link :aria-label="`Configure ${appConfig.aiLabel} grading for question ${question.id}`" :data-cy="`ai-grader-question-${questionNum}`"
                        :to="`/administrator/quizzes/${route.params.quizId}/questions/${question.id}/ai-grader`" tabindex="-1">
             <div class="flex gap-1 items-center">
               <Avatar icon="fa-solid fa-wand-magic-sparkles" shape="circle" class="bg-indigo-600! text-purple-100!"/>
-              <div class="underline">AI Grader</div>
+              <div class="underline">{{ appConfig.aiLabel }} Grader</div>
             </div>
           </router-link>
         </div>

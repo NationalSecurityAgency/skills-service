@@ -22,12 +22,16 @@ import jakarta.servlet.ServletInputStream
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletRequestWrapper
 import jakarta.servlet.http.HttpServletResponse
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
 import org.springframework.web.filter.OncePerRequestFilter
 
 /** Bounds allocation before Jackson reads the chat history, including requests without a length header. */
 @Component
 class OpenAIRequestSizeFilter extends OncePerRequestFilter {
+    @Value('${skills.config.ui.aiLabel:AI}')
+    String aiLabel
+
     private final OpenAIUsageLimitsProperties limits
 
     OpenAIRequestSizeFilter(OpenAIUsageLimitsProperties limits) {
@@ -63,7 +67,7 @@ class OpenAIRequestSizeFilter extends OncePerRequestFilter {
     private static void reject(HttpServletResponse response) {
         response.status = 413
         response.contentType = 'application/json'
-        response.writer.write(JsonOutput.toJson([success: false, errorCode: 'BadParam', explanation: 'AI request body exceeds configured byte limit']))
+        response.writer.write(JsonOutput.toJson([success: false, errorCode: 'BadParam', explanation: "${aiLabel} request body exceeds configured byte limit"]))
     }
 
     private static class BufferedRequest extends HttpServletRequestWrapper {

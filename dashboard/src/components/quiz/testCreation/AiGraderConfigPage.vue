@@ -160,7 +160,7 @@ const gradingInstructionsWarningMsg = computed(() => {
 
 <template>
   <div>
-    <SubPageHeader title="Configure AI Grader">
+    <SubPageHeader :title="`Configure ${appConfig.aiLabel} Grader`">
       <router-link :to="{ name: 'Questions' }" v-if="route.params.quizId" tabindex="-1">
         <SkillsButton size="small" icon="fas fa-arrow-alt-circle-left" label="Back" data-cy="backToQuestionsPage"/>
       </router-link>
@@ -169,12 +169,12 @@ const gradingInstructionsWarningMsg = computed(() => {
       <template #content>
         <skills-spinner :is-loading="initDataLoading"/>
         <Message v-if="!appConfig.enableOpenAIIntegration" severity="warn" :closable="false" data-cy="aiNotEnabled">
-          AI Integration is not enabled
+          {{ appConfig.aiLabel }} Integration is not enabled
         </Message>
         <div v-if="!initDataLoading && appConfig.enableOpenAIIntegration">
           <div class="flex items-center gap-2 mb-2">
-            <Checkbox id="enabledCheckbox" v-model="graderEnabled" binary data-cy="aiGraderEnabled" aria-label="AI Grader Enable Control"/>
-            <label for="enabledCheckbox">AI Grader Enabled</label>
+            <Checkbox id="enabledCheckbox" v-model="graderEnabled" binary data-cy="aiGraderEnabled" :aria-label="`${appConfig.aiLabel} Grader Enable Control`"/>
+            <label for="enabledCheckbox">{{ appConfig.aiLabel }} Grader Enabled</label>
           </div>
           <BlockUI :blocked="!graderEnabled" class="p-2 flex flex-col gap-2">
             <div class="flex flex-col gap-4">
@@ -222,7 +222,7 @@ const gradingInstructionsWarningMsg = computed(() => {
                 severity="success"
                 outlined
                 data-cy="saveGraderSettingsBtn"
-                aria-label="Save ai grader settings"
+                :aria-label="`Save ${appConfig.aiLabel} grader settings`"
                 @click="submitSaveSettingsForm"
                 :loading="savingSettings || isSubmitting"
                 :disabled="!meta.valid"
@@ -235,7 +235,7 @@ const gradingInstructionsWarningMsg = computed(() => {
 
           <Card v-if="graderEnabled" class="mt-5">
             <template #header>
-              <SkillsCardHeader title="AI Grading Preview">
+              <SkillsCardHeader :title="`${appConfig.aiLabel} Grading Preview`">
                 <template #headerIcon><i class="fa-solid fa-vial mr-2" aria-hidden="true"/></template>
               </SkillsCardHeader>
             </template>
@@ -243,7 +243,7 @@ const gradingInstructionsWarningMsg = computed(() => {
               <div class="flex flex-col gap-4">
                 <SkillsTextarea
                     label="Answer:"
-                    placeholder="Enter a sample answer to test the AI Grader and refine your grading settings."
+                    :placeholder="`Enter a sample answer to test the ${appConfig.aiLabel} Grader and refine your grading settings.`"
                     aria-label="Answer To test"
                     rows="2"
                     max-rows="6"
@@ -263,12 +263,12 @@ const gradingInstructionsWarningMsg = computed(() => {
                       label="Test Answers"/>
                   <div v-if="loadingTestAnswer" class="flex gap-2 items-center">
                     <skills-spinner :is-loading="true" :size-in-rem="2"/>
-                    <div>Loading AI Grading Results. <thinking-indicator value="This may take a while"/>.</div>
+                    <div>Loading {{ appConfig.aiLabel }} Grading Results. <thinking-indicator value="This may take a while"/>.</div>
                   </div>
                 </div>
               </div>
 
-              <Message v-if="failedToTestAnAnswer" severity="error" data-cy="gradingFailedMsg">The AI grading service is temporarily unavailable. Please try again later.</Message>
+              <Message v-if="failedToTestAnAnswer" severity="error" data-cy="gradingFailedMsg">The {{ appConfig.aiLabel }} grading service is temporarily unavailable. Please try again later.</Message>
               <BlockUI v-if="testAnswerRes" :blocked="loadingTestAnswer">
                 <div class="mt-5 flex flex-col gap-3">
                   <div class="text-xl font-bold mb-1 border-b-2">Results:</div>
@@ -278,7 +278,7 @@ const gradingInstructionsWarningMsg = computed(() => {
                       <Tag v-else severity="warn" data-cy="gradeResWrong">WRONG</Tag>
                     </div>
                     <div>|</div>
-                    <div class="flex gap-2 items-center"><span>AI Confidence Level:</span>
+                    <div class="flex gap-2 items-center"><span>{{ appConfig.aiLabel }} Confidence Level:</span>
                       <div class="flex gap-2 items-center">
                         <span class="font-bold" data-cy="gradeResConfidence">{{ testAnswerRes.confidenceLevel }}%</span>
                         <ai-confidence-tag :confidence-percent="testAnswerRes.confidenceLevel" />
@@ -286,7 +286,7 @@ const gradingInstructionsWarningMsg = computed(() => {
                     </div>
                   </div>
                   <div class="flex flex-col gap-2">
-                    <label>AI Justification: </label>
+                    <label>{{ appConfig.aiLabel }} Justification: </label>
                     <p class="border rounded p-4" data-cy="resJustification">{{ testAnswerRes.gradingDecisionReason }}</p>
                   </div>
                 </div>

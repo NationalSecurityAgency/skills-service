@@ -64,7 +64,7 @@ const checkThatProgressWasMade = () => {
     setTimeout(() => {
       if (props.isGenerating && numAttempts < maxAttempts && props.isGenerateValueEmpty) {
         statusMsg.value = statusMessages.value[numAttempts]
-        announcer.polite(`AI Generation update - ${statusMsg.value}`)
+        announcer.polite(`${appConfig.aiLabel} Generation update - ${statusMsg.value}`)
         currentThinkingWord.value = getThinkingWord(numAttempts)
         numAttempts += 1
         log.debug(`GenerateDescriptionDialog: Checking progress attempt=[${numAttempts}]`)
