@@ -21,12 +21,16 @@ export const useProjectUserState = defineStore('projectUserState', () => {
 
   const numSkills = ref(0)
   const userTotalPoints = ref(0)
+  let latestRequest = 0
 
-  const loadUserDetailsState = (projectId, userId) => {
+  const loadUserDetailsState = (projectId, userId, isCurrent = () => true) => {
+    const request = ++latestRequest
     return UsersService.getUserSkillsMetrics(projectId, userId)
       .then((response) => {
-        numSkills.value = response.numSkills
-        userTotalPoints.value = response.userTotalPoints
+        if (request === latestRequest && isCurrent()) {
+          numSkills.value = response.numSkills
+          userTotalPoints.value = response.userTotalPoints
+        }
       })
   }
 

@@ -14,42 +14,62 @@
  * limitations under the License.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, shallowMount } from '@vue/test-utils'
-import { ref } from 'vue'
+import { flushPromises, mount, shallowMount } from '@vue/test-utils'
+import { reactive, shallowRef } from 'vue'
+import { createPinia } from 'pinia'
 import SkillsDisplayPreview from './SkillsDisplayPreview.vue'
+import UserPage from './UserPage.vue'
 
 const mocks = vi.hoisted(() => ({
   remove: vi.fn(), push: vi.fn(), msgOk: vi.fn(), focus: vi.fn(),
+  getUserInfo: vi.fn(), getUserTags: vi.fn(), isUserArchived: vi.fn(), getUserSkillsMetrics: vi.fn(),
   config: { isReadOnlyProj: false, afterProjConfigStateLoaded: vi.fn() },
   attributes: { loadingConfig: false, loadConfigStateIfNeeded: vi.fn() },
   theme: { theme: {} }
 }))
-vi.mock('./UsersService.js', () => ({ default: { removeUserFromProject: mocks.remove } }))
+vi.mock('./UsersService.js', () => ({
+  default: {
+    removeUserFromProject: mocks.remove,
+    getUserInfo: mocks.getUserInfo,
+    getUserTags: mocks.getUserTags,
+    isUserArchived: mocks.isUserArchived,
+    getUserSkillsMetrics: mocks.getUserSkillsMetrics
+  }
+}))
+const route = reactive({ params: {} })
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ params: { projectId: 'proj1', userId: 'learner' } }),
+  useRoute: () => route,
   useRouter: () => ({ push: mocks.push })
 }))
+vi.mock('@/common-components/stores/UseAppConfig.js', () => ({ useAppConfig: () => ({ userPageTagsToDisplay: 'team/Team' }) }))
 vi.mock('@/stores/UseProjConfig.js', () => ({ useProjConfig: () => mocks.config }))
 vi.mock('@/skills-display/stores/UseSkillsDisplayAttributesState.js', () => ({ useSkillsDisplayAttributesState: () => mocks.attributes }))
 vi.mock('@/skills-display/stores/UseSkillsDisplayThemeState.js', () => ({ useSkillsDisplayThemeState: () => mocks.theme }))
 vi.mock('@/components/utils/modal/UseDialogMessages.js', () => ({ useDialogMessages: () => ({ msgOk: mocks.msgOk }) }))
 vi.mock('@/stores/UseFocusState.js', () => ({ useFocusState: () => ({ setElementId: mocks.focus }) }))
 
+const previewStubs = {
+  SubPageHeader: { template: '<div><slot /></div>' },
+  SkillsButton: { props: ['disabled', 'loading'], template: '<button :disabled="disabled" @click="$emit(\'click\')">Remove User</button>' },
+  Message: { template: '<div><slot /></div>' },
+  SkillsSpinner: true,
+  SkillsDisplayHome: true,
+  RemovalValidation: true
+}
+
 describe('project user removal', () => {
   let wrapper
+  let userIdentity
   beforeEach(async () => {
     vi.clearAllMocks()
+    route.params = { projectId: 'proj1', userId: 'learner' }
+    userIdentity = shallowRef({ ...route.params, userIdForDisplay: 'LearnerDisplayId' })
     mocks.config.afterProjConfigStateLoaded.mockResolvedValue({})
     mocks.push.mockResolvedValue(undefined)
     wrapper = shallowMount(SkillsDisplayPreview, {
       global: {
-        provide: { userIdForDisplay: ref('LearnerDisplayId') },
-        stubs: {
-          SubPageHeader: { template: '<div><slot /></div>' },
-          SkillsButton: { props: ['disabled', 'loading'], template: '<button :disabled="disabled" @click="$emit(\'click\')">Remove User</button>' },
-          Message: { template: '<div><slot /></div>' },
-          SkillsSpinner: true
-        }
+        provide: { userIdentity },
+        stubs: previewStubs
       }
     })
     await flushPromises()
@@ -80,6 +100,28 @@ describe('project user removal', () => {
     expect(wrapper.get('[data-cy="removeProjectUserBtn"]').element.disabled).toBe(false)
   })
 
+  it('invalidates an open confirmation immediately when the route changes', async () => {
+    const removeButton = wrapper.get('[data-cy="removeProjectUserBtn"]')
+    await removeButton.trigger('click')
+    const dialog = wrapper.getComponent({ name: 'RemovalValidation' })
+
+    route.params = { projectId: 'proj1', userId: 'other' }
+    dialog.vm.$emit('do-remove')
+    await flushPromises()
+
+    expect(mocks.remove).not.toHaveBeenCalled()
+    expect(wrapper.findComponent({ name: 'RemovalValidation' }).exists()).toBe(false)
+    expect(removeButton.element.disabled).toBe(true)
+  })
+
+  it('keeps removal disabled when the current user has no display ID', async () => {
+    userIdentity.value = { ...route.params, userIdForDisplay: '' }
+    await flushPromises()
+
+    expect(wrapper.get('[data-cy="removeProjectUserBtn"]').element.disabled).toBe(true)
+    expect(wrapper.findComponent({ name: 'RemovalValidation' }).exists()).toBe(false)
+  })
+
   it.each([
     ['unsuccessful result', { success: false, explanation: 'Finalization is running' }, false, 'Finalization is running'],
     ['HTTP error', { response: { data: { explanation: 'Access denied' } } }, true, 'Access denied'],
@@ -98,5 +140,74 @@ describe('project user removal', () => {
     expect(wrapper.find('[data-cy="removeProjectUserError"]').exists()).toBe(false)
     expect(mocks.remove).toHaveBeenCalledTimes(2)
     expect(mocks.push).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('user details on a reused user page', () => {
+  let wrapper
+
+  afterEach(() => {
+    wrapper?.unmount()
+    wrapper = undefined
+  })
+
+  it.each([
+    ['user', { projectId: 'proj1', userId: 'other' }],
+    ['project', { projectId: 'proj2', userId: 'learner' }]
+  ])('uses the latest identity for removal when only the %s changes', async (_param, nextTarget) => {
+    vi.clearAllMocks()
+    route.params = { projectId: 'proj1', userId: 'learner' }
+    let resolveOldInfo
+    let resolveOldMetrics
+    let resolveCurrentInfo
+    mocks.getUserInfo
+      .mockReturnValueOnce(new Promise((resolve) => { resolveOldInfo = resolve }))
+      .mockReturnValueOnce(new Promise((resolve) => { resolveCurrentInfo = resolve }))
+    mocks.getUserSkillsMetrics
+      .mockReturnValueOnce(new Promise((resolve) => { resolveOldMetrics = resolve }))
+      .mockResolvedValueOnce({ numSkills: 3, userTotalPoints: 10 })
+    mocks.getUserTags.mockResolvedValue([])
+    mocks.isUserArchived.mockResolvedValue(false)
+    mocks.config.afterProjConfigStateLoaded.mockResolvedValue({})
+    mocks.remove.mockResolvedValueOnce({ success: true })
+    mocks.push.mockResolvedValue(undefined)
+
+    wrapper = mount(UserPage, {
+      global: {
+        plugins: [createPinia()],
+        stubs: {
+          ...previewStubs,
+          ProjectPageHeader: true,
+          Navigation: { components: { SkillsDisplayPreview }, template: '<SkillsDisplayPreview />' }
+        }
+      }
+    })
+
+    route.params = nextTarget
+    await flushPromises()
+
+    expect(mocks.getUserInfo).toHaveBeenNthCalledWith(1, 'proj1', 'learner')
+    expect(mocks.getUserInfo).toHaveBeenNthCalledWith(2, nextTarget.projectId, nextTarget.userId)
+    expect(wrapper.find('[data-cy="removeProjectUserBtn"]').exists()).toBe(false)
+
+    resolveCurrentInfo({ userIdForDisplay: 'CurrentDisplayId' })
+    await flushPromises()
+    resolveOldInfo({ userIdForDisplay: 'OldDisplayId' })
+    resolveOldMetrics({ numSkills: 42, userTotalPoints: 100 })
+    await flushPromises()
+
+    const header = wrapper.getComponent({ name: 'ProjectPageHeader' })
+    expect(header.props('options').subTitle).toBe('ID: CurrentDisplayId')
+    expect(header.props('options').stats.map(({ count }) => count)).toEqual([3, 10])
+    const removeButton = wrapper.get('[data-cy="removeProjectUserBtn"]')
+    expect(removeButton.element.disabled).toBe(false)
+    await removeButton.trigger('click')
+    const dialog = wrapper.getComponent({ name: 'RemovalValidation' })
+    expect(dialog.props('itemName')).toBe('CurrentDisplayId')
+    dialog.vm.$emit('do-remove')
+    await flushPromises()
+
+    expect(mocks.remove).toHaveBeenCalledExactlyOnceWith(nextTarget.projectId, nextTarget.userId)
+    expect(mocks.msgOk).toHaveBeenCalledWith({ header: 'User Removed', message: 'User CurrentDisplayId was removed from this project.' })
   })
 })

@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 <script setup>
-import { computed, inject, onMounted, ref } from 'vue'
+import { computed, inject, onMounted, ref, shallowRef, watch } from 'vue'
 import SubPageHeader from '@/components/utils/pages/SubPageHeader.vue'
 import { useProjConfig } from '@/stores/UseProjConfig.js'
 import UsersService from '@/components/users/UsersService.js'
@@ -34,7 +34,7 @@ const route = useRoute()
 const router = useRouter()
 const dialogMessages = useDialogMessages()
 const focusState = useFocusState()
-const userIdForDisplay = inject('userIdForDisplay', null)
+const userIdentity = inject('userIdentity', null)
 
 skillsDisplayAttributes.projectId = route.params.projectId
 skillsDisplayAttributes.userId = route.params.userId
@@ -52,22 +52,40 @@ skillsDisplayAttributes.loadConfigStateIfNeeded()
 const checkingAccess = ref(true)
 const canAccess = ref(true)
 const showRemoveDialog = ref(false)
+const removalTarget = shallowRef(null)
 const removingUser = ref(false)
 const removalError = ref(null)
 
-const confirmRemoval = () => {
+const currentUserIdentity = computed(() => {
+  const identity = userIdentity?.value
+  return identity?.userIdForDisplay && identity.projectId === route.params.projectId && identity.userId === route.params.userId
+    ? identity
+    : null
+})
+const canRemoveUser = computed(() => !!currentUserIdentity.value && !projConfig.isReadOnlyProj && !removingUser.value)
+
+watch(currentUserIdentity, () => {
+  showRemoveDialog.value = false
+  removalTarget.value = null
   removalError.value = null
+}, { flush: 'sync' })
+
+const confirmRemoval = () => {
+  if (!canRemoveUser.value) {
+    return
+  }
+  removalError.value = null
+  removalTarget.value = currentUserIdentity.value
   showRemoveDialog.value = true
 }
 
 const removeUser = async () => {
-  if (removingUser.value) {
+  if (!canRemoveUser.value || removalTarget.value !== currentUserIdentity.value) {
     return
   }
+  const { projectId, userId, userIdForDisplay } = removalTarget.value
   removingUser.value = true
   removalError.value = null
-  const { projectId, userId } = route.params
-  const userLabel = userIdForDisplay?.value ? `User ${userIdForDisplay.value}` : 'The user'
   try {
     const result = await UsersService.removeUserFromProject(projectId, userId)
     if (!result.success) {
@@ -78,7 +96,7 @@ const removeUser = async () => {
     focusState.setElementId('mainContent1')
     dialogMessages.msgOk({
       header: 'User Removed',
-      message: `${userLabel} was removed from this project.`
+      message: `User ${userIdForDisplay} was removed from this project.`
     })
   } catch (error) {
     removalError.value = error.response?.data?.explanation || 'The user could not be removed. Please try again.'
@@ -115,7 +133,7 @@ const isLoading = computed(() => checkingAccess.value || skillsDisplayAttributes
                   severity="danger"
                   size="small"
                   outlined
-                  :disabled="removingUser"
+                  :disabled="!canRemoveUser"
                   :loading="removingUser"
                   :track-for-focus="true"
                   aria-label="Remove this user from the project"
@@ -133,7 +151,7 @@ const isLoading = computed(() => checkingAccess.value || skillsDisplayAttributes
   </div>
   <RemovalValidation v-if="showRemoveDialog"
                      v-model="showRemoveDialog"
-                     :item-name="userIdForDisplay || 'this user'"
+                     :item-name="removalTarget.userIdForDisplay"
                      item-type="from this project"
                      remove-button-label="Yes, Remove User!"
                      focus-on-close-id="removeProjectUserBtn"

@@ -41,7 +41,7 @@ describe('Remove a project user', () => {
         cy.createSkill(1, 1, 1);
     });
 
-    it.only('requires confirmation and removes earned progress, while admin preview does not re-register the trainee', () => {
+    it('requires confirmation and removes earned progress, while admin preview does not re-register the trainee', () => {
         const userIdForDisplay = 'RemovalLearner';
         const userId = userIdForDisplay.toLowerCase();
         const userPage = `/administrator/projects/proj1/users/${userId}`;
