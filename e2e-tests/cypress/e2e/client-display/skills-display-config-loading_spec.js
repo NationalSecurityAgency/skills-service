@@ -50,7 +50,6 @@ describe('Skills Display Config Loading in various scenarios', () => {
 
     afterEach(() => releases.forEach((release) => release()));
 
-  })
     ['navigation from another project', 'direct project URL'].forEach((entry) => {
       it(`${entry} → one indicator until the project overview is ready`, () => {
         const direct = entry === 'direct project URL';
