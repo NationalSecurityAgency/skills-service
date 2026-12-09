@@ -58,23 +58,24 @@ const renderDivWhereBrandResides = computed(() => showBackButton.value || !disab
 const isThemeAligned = computed(() => themeState.theme?.pageTitle?.textAlign)
 
 const isProgressAndRankingProjPage = route.name === `SkillsDisplay${SkillsDisplayPathAppendValues.Local}`
-const isMyProject = ref(false);
+const shouldCheckIfMyProject = isProgressAndRankingProjPage && projectId !== 'Inception'
+const isMyProject = ref(null);
 const showAddedMsg = ref(false);
 
 onMounted(() => {
-  if (isProgressAndRankingProjPage && shouldCheckIfMyProject.value) {
+  if (shouldCheckIfMyProject) {
     loadProjectSavedStatus()
   }
 })
 
 const loadProjectSavedStatus = () => {
-  ProjectService.isMyProject(attributes.projectId).then((res) => {
+  ProjectService.isMyProject(projectId).then((res) => {
     isMyProject.value = res.data?.isInMyProjects;
   });
 }
 
 const addToMyProjects = () => {
-  ProjectService.addToMyProjects(attributes.projectId).then(() => {
+  ProjectService.addToMyProjects(projectId).then(() => {
         loadProjectSavedStatus();
         showAddedMsg.value = true;
         setTimeout(() => {
@@ -83,8 +84,7 @@ const addToMyProjects = () => {
       })
 }
 
-const showAddToMyProjectsBtn = computed(() => isProgressAndRankingProjPage && !isMyProject.value && projectId !== 'Inception')
-const shouldCheckIfMyProject = computed(() => isProgressAndRankingProjPage && projectId !== 'Inception')
+const showAddToMyProjectsBtn = computed(() => shouldCheckIfMyProject && isMyProject.value === false)
 </script>
 
 <template>

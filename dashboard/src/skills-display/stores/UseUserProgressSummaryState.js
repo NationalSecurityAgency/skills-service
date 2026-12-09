@@ -27,9 +27,13 @@ export const useUserProgressSummaryState = defineStore('userProgressSummaryState
   const userProgressSummary = ref({})
   const loadingUserSkillsRanking = ref(true)
   const userRanking = ref({})
+  let summaryRequestId = 0
+  let rankingRequestId = 0
   // The iframe initializer resets its fixed learner's cache explicitly on recovery.
   // These shared stores do not subscribe to live learner/context switching.
   const reset = () => {
+    summaryRequestId += 1
+    rankingRequestId += 1
     userProgressSummary.value = {}
     userRanking.value = {}
     loadingUserProgressSummary.value = true
@@ -37,22 +41,28 @@ export const useUserProgressSummaryState = defineStore('userProgressSummaryState
   }
 
   const loadUserProgressSummary = () => {
-    const isCurrent = parentState.captureAuthGeneration()
+    const isCurrentAuth = parentState.captureAuthGeneration()
+    const requestId = ++summaryRequestId
+    const isCurrent = () => requestId === summaryRequestId && isCurrentAuth()
     loadingUserProgressSummary.value = true
+    userProgressSummary.value = {}
     return skillsDisplayService.loadUserProjectSummary()
       .then((result) => {
-        userProgressSummary.value = result
+        if (isCurrent()) userProgressSummary.value = result
       }).finally(() => {
         if (isCurrent()) loadingUserProgressSummary.value = false
       })
   }
 
   const loadUserSkillsRanking = (subjectId) => {
-    const isCurrent = parentState.captureAuthGeneration()
+    const isCurrentAuth = parentState.captureAuthGeneration()
+    const requestId = ++rankingRequestId
+    const isCurrent = () => requestId === rankingRequestId && isCurrentAuth()
     loadingUserSkillsRanking.value = true
+    userRanking.value = {}
     return skillsDisplayService.loadUserSkillsRanking(subjectId)
       .then((result) => {
-        userRanking.value = result
+        if (isCurrent()) userRanking.value = result
       }).finally(() => {
         if (isCurrent()) loadingUserSkillsRanking.value = false
       })

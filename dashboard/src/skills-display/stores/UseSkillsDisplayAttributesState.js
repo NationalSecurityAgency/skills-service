@@ -144,24 +144,8 @@ export const useSkillsDisplayAttributesState = defineStore('skillsDisplayAttribu
   const compactViewDefault = computed(() => config.value.compactViewDefault === true)
   const compactViewPreference = computed(() => typeof config.value.compactViewPreference === 'boolean' ? config.value.compactViewPreference : null)
 
-  const afterPropsAreSet = () => {
-    return new Promise((resolve) => {
-      const interval = setInterval(() => {
-        const serverUrlCheck = serviceUrl.value !== defaultEmptyValue || !skillsDisplayInfo.isSkillsClientPath()
-        if (projectId.value !== defaultEmptyValue && serverUrlCheck) {
-          clearInterval(interval);
-          resolve();
-        } else {
-          if (log.isTraceEnabled()) {
-            log.trace(`waiting to set: projectId: ${projectId.value}, serviceUrl: ${serviceUrl.value}`)
-          }
-        }
-      }, 100); // Check every 100 milliseconds
-    });
-  }
   return {
     projectId,
-    afterPropsAreSet,
     serviceUrl,
     loadConfigStateIfNeeded,
     invalidateConfig,

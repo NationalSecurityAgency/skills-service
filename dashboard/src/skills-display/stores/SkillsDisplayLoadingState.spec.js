@@ -29,9 +29,12 @@ vi.mock('@/skills-display/services/UseSkillsDisplayService.js', () => ({ useSkil
 vi.mock('vue-router', () => ({ useRoute: () => ({ name: 'SkillsDisplaySubject' }) }))
 vi.mock('@/components/badges/global/GlobalBadgeService.js', () => ({ default: {} }))
 
-const loaders = [
+const projectLoaders = [
   ['project', useUserProgressSummaryState, 'loadUserProgressSummary', 'loadingUserProgressSummary', 'loadUserProjectSummary', 'userProgressSummary'],
   ['rank', useUserProgressSummaryState, 'loadUserSkillsRanking', 'loadingUserSkillsRanking', 'loadUserSkillsRanking', 'userRanking'],
+]
+const loaders = [
+  ...projectLoaders,
   ['subject', useSkillsDisplaySubjectState, 'loadSubjectSummary', 'loadingSubjectSummary', 'loadSubjectSummary', 'subjectSummary'],
   ['skill', useSkillsDisplaySubjectState, 'loadSkillSummary', 'loadingSkillSummary', 'getSkillSummary', 'skillSummary'],
   ['badge', useSkillsDisplaySubjectState, 'loadBadgeSummary', 'loadingBadgeSummary', 'getBadgeSkills', 'subjectSummary'],
@@ -90,6 +93,22 @@ describe('Skills Display loading ownership', () => {
     const failure = new Error('Current request failed')
     service[method].mockRejectedValue(failure)
     await expect(store[action]('id')).rejects.toBe(failure)
+    expect(store[loading]).toBe(false)
+  })
+
+  it.each(projectLoaders)('a late %s response cannot overwrite the next project data', async (name, createStore, action, loading, method, data) => {
+    const store = createStore()
+    let resolvePreviousProject
+    service[method]
+      .mockReturnValueOnce(new Promise((resolve) => { resolvePreviousProject = resolve }))
+      .mockResolvedValueOnce({ points: 200 })
+
+    const previous = store[action]()
+    await store[action]()
+    resolvePreviousProject({ points: 100 })
+    await previous
+
+    expect(store[data]).toEqual({ points: 200 })
     expect(store[loading]).toBe(false)
   })
 })
