@@ -42,9 +42,9 @@ class QuizAiGradingFailedNotificationBuilder implements NotificationEmailBuilder
     @Override
     Res build(Notification notification, Formatting formatting) {
         def parsed = jsonSlurper.parseText(notification.encodedParams)
-        Context context = buildThymeleafContext(parsed, formatting)
+        Context context = buildThymeleafContext(parsed, formatting, aiLabel)
         String htmlBody = thymeleafTemplateEngine.process("quiz_ai_grading_failed.html", context)
-        String plainText = buildPlainText(parsed, formatting)
+        String plainText = buildPlainText(parsed, formatting, aiLabel)
         return new Res(
                 subject: "SkillTree Quiz ${aiLabel} Grading Failed!",
                 html: htmlBody,
@@ -52,8 +52,9 @@ class QuizAiGradingFailedNotificationBuilder implements NotificationEmailBuilder
                 replyToEmail: parsed.replyTo,
         )
     }
-    private static Context buildThymeleafContext(Object parsed, Formatting formatting) {
+    private static Context buildThymeleafContext(Object parsed, Formatting formatting, String aiLabel) {
         Context templateContext = new Context()
+        templateContext.setVariable("aiLabel", aiLabel)
         templateContext.setVariable("userRequesting", parsed.userRequesting)
         templateContext.setVariable("quizId", parsed.quizId)
         templateContext.setVariable("quizName", parsed.quizName)
@@ -65,7 +66,7 @@ class QuizAiGradingFailedNotificationBuilder implements NotificationEmailBuilder
         return templateContext
     }
 
-    private static String buildPlainText(Object parsed, Formatting formatting) {
+    private static String buildPlainText(Object parsed, Formatting formatting, String aiLabel) {
         String pt = "SkillTree Quiz ${aiLabel} Grading Failed!\n\n" +
                 "The automated ${aiLabel} grading system for the [${parsed.quizName}] quiz encountered an error and could not complete the evaluation. This quiz now requires manual grading intervention. As a quiz administrator, please review the submitted responses and determine whether the user should pass or fail this quiz attempt.\n\n" +
                 "Grading URL: ${parsed.gradingUrl}" +

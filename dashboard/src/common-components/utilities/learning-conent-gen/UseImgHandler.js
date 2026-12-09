@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import {useLog} from "@/components/utils/misc/useLog.js";
+import {useAppConfig} from '@/common-components/stores/UseAppConfig.js';
 import Viewer from '@toast-ui/editor/dist/toastui-editor-viewer';
 import {useCommonMarkdownOptions} from '@/common-components/utilities/markdown/UseCommonMarkdownOptions.js';
 import {hasBlockedMarkdownImages, isAllowedInlineMarkdownImage} from '@/common-components/utilities/markdown/MarkdownImagePolicy.js';
@@ -21,6 +22,7 @@ import {hasBlockedMarkdownImages, isAllowedInlineMarkdownImage} from '@/common-c
 
 export const useImgHandler = () => {
 
+    const appConfig = useAppConfig()
     const log = useLog()
 
     /**

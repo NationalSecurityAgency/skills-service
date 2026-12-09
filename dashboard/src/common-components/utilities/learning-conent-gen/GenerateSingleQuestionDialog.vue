@@ -173,7 +173,7 @@ const handleGenerationCompleted = (generated) => {
     const generatedValue = `${questionsTitle}\n\n${question}\n\n${answersTitle}`
     if (QuestionType.isFillInTheBlank(props.questionType.selectedType?.id)) {
       try {
-        validateGeneratedBlanks(question, answers, appConfig.maxAnswersPerQuizQuestion)
+        validateGeneratedBlanks(question, answers, appConfig.maxAnswersPerQuizQuestion, appConfig.aiLabel)
       } catch (error) {
         // These validation messages explain how to correct the generated question.
         error.userMessage = error.message

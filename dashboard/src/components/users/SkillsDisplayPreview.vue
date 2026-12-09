@@ -17,6 +17,7 @@ limitations under the License.
 import { computed, onMounted, ref } from 'vue'
 import SubPageHeader from '@/components/utils/pages/SubPageHeader.vue'
 import { useProjConfig } from '@/stores/UseProjConfig.js'
+import { useAppConfig } from '@/common-components/stores/UseAppConfig.js'
 import UsersService from '@/components/users/UsersService.js'
 import SkillsDisplayHome from '@/skills-display/components/SkillsDisplayHome.vue'
 import { useSkillsDisplayAttributesState } from '@/skills-display/stores/UseSkillsDisplayAttributesState.js'
@@ -26,6 +27,7 @@ import RemovalValidation from '@/components/utils/modal/RemovalValidation.vue'
 import { useDialogMessages } from '@/components/utils/modal/UseDialogMessages.js'
 import { useFocusState } from '@/stores/UseFocusState.js'
 
+const appConfig = useAppConfig()
 const projConfig = useProjConfig()
 
 const skillsDisplayAttributes = useSkillsDisplayAttributesState()

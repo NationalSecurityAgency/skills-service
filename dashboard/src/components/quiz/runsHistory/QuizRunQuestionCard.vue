@@ -95,9 +95,7 @@ const manuallyGradedInfo = computed(() => {
   return props.question.answers[0].gradingResult
 })
 const isAiGraded = computed(() => {
-  const aiAssistant = `${appConfig.aiLabel} Assistant`
-  const gradeInfo = manuallyGradedInfo.value
-  return gradeInfo?.graderUserIdForDisplay === aiAssistant || gradeInfo?.graderUserId === aiAssistant
+  return manuallyGradedInfo.value?.graderUserId === 'ai-grader'
 })
 const showOverrideGradeDialog = ref(false)
 const openOverrideGradeDialog = () => {

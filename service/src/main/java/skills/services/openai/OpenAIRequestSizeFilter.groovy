@@ -48,7 +48,7 @@ class OpenAIRequestSizeFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) {
         int limit = limits.maxRequestBytes
         if (request.contentLengthLong > limit) {
-            reject(response)
+            reject(response, aiLabel)
             return
         }
         ByteArrayOutputStream buffer = new ByteArrayOutputStream(Math.min(limit, 8192))
@@ -56,7 +56,7 @@ class OpenAIRequestSizeFilter extends OncePerRequestFilter {
         int count
         while ((count = request.inputStream.read(chunk, 0, (int) Math.min(chunk.length as long, (long) limit - buffer.size() + 1))) != -1) {
             if ((long) buffer.size() + count > limit) {
-                reject(response)
+                reject(response, aiLabel)
                 return
             }
             buffer.write(chunk, 0, count)
@@ -64,7 +64,7 @@ class OpenAIRequestSizeFilter extends OncePerRequestFilter {
         chain.doFilter(new BufferedRequest(request, buffer.toByteArray()), response)
     }
 
-    private static void reject(HttpServletResponse response) {
+    private static void reject(HttpServletResponse response, String aiLabel) {
         response.status = 413
         response.contentType = 'application/json'
         response.writer.write(JsonOutput.toJson([success: false, errorCode: 'BadParam', explanation: "${aiLabel} request body exceeds configured byte limit"]))
