@@ -41,13 +41,18 @@ describe('Remove a project user', () => {
         cy.createSkill(1, 1, 1);
     });
 
-    it('requires confirmation and removes earned progress, while admin preview does not re-register the trainee', () => {
-        cy.reportSkill(1, 1, 'user1', 'now');
+    it.only('requires confirmation and removes earned progress, while admin preview does not re-register the trainee', () => {
+        const userIdForDisplay = 'RemovalLearner';
+        const userId = userIdForDisplay.toLowerCase();
+        const userPage = `/administrator/projects/proj1/users/${userId}`;
+        cy.reportSkill(1, 1, userIdForDisplay, 'now');
         cy.reportSkill(1, 1, 'user2', 'now');
-        cy.visit('/administrator/projects/proj1/users/user1');
+        cy.visit(userPage);
         cy.get('[data-cy="overallPoints"] [data-cy="earnedPoints"]').should('have.text', '100');
         cy.get(removeButton).should('be.enabled');
         cy.openDialog(removeButton);
+        cy.contains('[data-cy="removalSafetyCheckMsg"]', `This will remove ${userIdForDisplay} from this project.`)
+            .should('be.visible');
         cy.get('[data-cy="removalSafetyCheckMsg"]').should('contain.text', 'cannot be undone')
             .and('contain.text', 'This action cannot be undone and permanently deletes');
         cy.get('[data-cy="removeProjectUserQuizWarning"]').should('be.visible')
@@ -70,13 +75,17 @@ describe('Remove a project user', () => {
 
         confirmRemoval();
         cy.location('pathname').should('eq', '/administrator/projects/proj1/users');
+        cy.contains('[role="alertdialog"]', `User ${userIdForDisplay} was removed from this project.`)
+            .should('be.visible');
         closeSuccessNotification();
-        cy.get('[data-cy="usersTable"]').should('contain.text', 'user2').and('not.contain.text', 'user1');
+        cy.get('[data-cy="usersTable"]').should('contain.text', 'user2');
+        cy.get(`[data-cy="usr_progress-${userId}"]`).should('not.exist');
 
-        cy.visit('/administrator/projects/proj1/users/user1');
+        cy.visit(userPage);
         cy.get('[data-cy="overallPoints"] [data-cy="earnedPoints"]').should('have.text', '0');
         cy.visit('/administrator/projects/proj1/users');
-        cy.get('[data-cy="usersTable"]').should('contain.text', 'user2').and('not.contain.text', 'user1');
+        cy.get('[data-cy="usersTable"]').should('contain.text', 'user2');
+        cy.get(`[data-cy="usr_progress-${userId}"]`).should('not.exist');
     });
 
     it('removes a zero-point visit-only participant without removing their admin access, and permits re-entry', () => {

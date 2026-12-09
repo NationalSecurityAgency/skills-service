@@ -15,6 +15,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, shallowMount } from '@vue/test-utils'
+import { ref } from 'vue'
 import SkillsDisplayPreview from './SkillsDisplayPreview.vue'
 
 const mocks = vi.hoisted(() => ({
@@ -41,12 +42,15 @@ describe('project user removal', () => {
     mocks.config.afterProjConfigStateLoaded.mockResolvedValue({})
     mocks.push.mockResolvedValue(undefined)
     wrapper = shallowMount(SkillsDisplayPreview, {
-      global: { stubs: {
-        SubPageHeader: { template: '<div><slot /></div>' },
-        SkillsButton: { props: ['disabled', 'loading'], template: '<button :disabled="disabled" @click="$emit(\'click\')">Remove User</button>' },
-        Message: { template: '<div><slot /></div>' },
-        SkillsSpinner: true
-      } }
+      global: {
+        provide: { userIdForDisplay: ref('LearnerDisplayId') },
+        stubs: {
+          SubPageHeader: { template: '<div><slot /></div>' },
+          SkillsButton: { props: ['disabled', 'loading'], template: '<button :disabled="disabled" @click="$emit(\'click\')">Remove User</button>' },
+          Message: { template: '<div><slot /></div>' },
+          SkillsSpinner: true
+        }
+      }
     })
     await flushPromises()
   })
@@ -62,6 +66,7 @@ describe('project user removal', () => {
     let resolve
     mocks.remove.mockReturnValue(new Promise((done) => { resolve = done }))
     await submit()
+    expect(wrapper.getComponent({ name: 'RemovalValidation' }).props('itemName')).toBe('LearnerDisplayId')
     expect(wrapper.get('[data-cy="removeProjectUserBtn"]').element.disabled).toBe(true)
     wrapper.getComponent({ name: 'RemovalValidation' }).vm.$emit('do-remove')
     await flushPromises()
@@ -70,7 +75,7 @@ describe('project user removal', () => {
     resolve({ success: true })
     await flushPromises()
     expect(mocks.push).toHaveBeenCalledWith({ name: 'ProjectUsers', params: { projectId: 'proj1' } })
-    expect(mocks.msgOk).toHaveBeenCalledWith({ header: 'User Removed', message: 'User learner was removed from this project.' })
+    expect(mocks.msgOk).toHaveBeenCalledWith({ header: 'User Removed', message: 'User LearnerDisplayId was removed from this project.' })
     expect(mocks.focus).toHaveBeenCalledWith('mainContent1')
     expect(wrapper.get('[data-cy="removeProjectUserBtn"]').element.disabled).toBe(false)
   })

@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, inject, onMounted, ref } from 'vue'
 import SubPageHeader from '@/components/utils/pages/SubPageHeader.vue'
 import { useProjConfig } from '@/stores/UseProjConfig.js'
 import UsersService from '@/components/users/UsersService.js'
@@ -34,6 +34,7 @@ const route = useRoute()
 const router = useRouter()
 const dialogMessages = useDialogMessages()
 const focusState = useFocusState()
+const userIdForDisplay = inject('userIdForDisplay', null)
 
 skillsDisplayAttributes.projectId = route.params.projectId
 skillsDisplayAttributes.userId = route.params.userId
@@ -66,6 +67,7 @@ const removeUser = async () => {
   removingUser.value = true
   removalError.value = null
   const { projectId, userId } = route.params
+  const userLabel = userIdForDisplay?.value ? `User ${userIdForDisplay.value}` : 'The user'
   try {
     const result = await UsersService.removeUserFromProject(projectId, userId)
     if (!result.success) {
@@ -76,7 +78,7 @@ const removeUser = async () => {
     focusState.setElementId('mainContent1')
     dialogMessages.msgOk({
       header: 'User Removed',
-      message: `User ${userId} was removed from this project.`
+      message: `${userLabel} was removed from this project.`
     })
   } catch (error) {
     removalError.value = error.response?.data?.explanation || 'The user could not be removed. Please try again.'
@@ -131,7 +133,7 @@ const isLoading = computed(() => checkingAccess.value || skillsDisplayAttributes
   </div>
   <RemovalValidation v-if="showRemoveDialog"
                      v-model="showRemoveDialog"
-                     :item-name="route.params.userId"
+                     :item-name="userIdForDisplay || 'this user'"
                      item-type="from this project"
                      remove-button-label="Yes, Remove User!"
                      focus-on-close-id="removeProjectUserBtn"

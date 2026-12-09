@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, provide } from 'vue'
 import ProjectPageHeader from "@/components/utils/pages/ProjectPageHeader.vue";
 import Navigation from '@/components/utils/Navigation.vue'
 import { useRoute } from 'vue-router'
@@ -29,14 +29,16 @@ const appConfig = useAppConfig()
 const isLoading = ref(true)
 const isUserArchived = ref(false)
 const userTitle = ref( '')
-const userIdForDisplay = ref( '')
+const userIdForDisplay = ref('')
 const tags = ref( '')
+
+provide('userIdForDisplay', userIdForDisplay)
 
 const headerOptions = computed(() => {
   return {
     icon: 'fas fa-user skills-color-users',
     title: `USER: ${userTitle.value}`,
-    subTitle: `ID: ${userIdForDisplay.value}`,
+    subTitle: `ID: ${userIdForDisplay.value || route.params.userId}`,
     stats: [{
       label: 'Skills',
       count: projectUserState.numSkills,
@@ -64,7 +66,6 @@ onMounted(() => {
 
 const loadUserInfo = () => {
   userTitle.value = route.params.userId;
-  userIdForDisplay.value =route.params.userId;
   let userTags = Promise.resolve();
 
   if (appConfig.userPageTagsToDisplay) {
