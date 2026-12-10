@@ -32,23 +32,41 @@ const toastUiHtmlComment = /<! ---->|<!--(?:-?[^>-])(?:-?[^-])*-->/;
 const isConvertibleHtmlBlock = (html) => toastUiHtmlTag.test(html) || toastUiHtmlComment.test(html);
 const escapeTagText = (text) => text.replace(/<(?=\/?[a-z])/gi, '&lt;');
 
-const escapeUnfinishedMarkdownBlocks = (editor, markdown) => {
+// Match complete markup and Markdown autolinks before looking for unfinished tags.
+const markdownMarkup = new RegExp([
+  String.raw`<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>`,
+  toastUiHtmlTag.source.slice(1),
+  String.raw`<[a-z][a-z0-9.+-]{1,31}:[^<>\x00-\x20]*>|<[^<>\s@]+@[a-z0-9.-]+>`,
+  String.raw`(?<!\\)\\*<(?=\/?[a-z])`,
+].join('|'), 'gi');
+
+const escapeUnfinishedTags = (text) => text.replace(markdownMarkup, (markup) => {
+  if (!markup.endsWith('<')) return markup;
+
+  const backslashes = markup.slice(0, -1);
+  // An odd trailing backslash already escapes '<' in Markdown. Don't let it escape '&' instead.
+  return backslashes.slice(backslashes.length % 2) + '&lt;';
+});
+
+const escapeUnfinishedMarkdownTags = (editor, markdown) => {
   if (!markdown.includes('<')) return markdown;
 
-  // Use parsed blocks so saving directly from Markdown doesn't change HTML examples in code fences.
-  const lines = markdown.split('\n');
+  const lineOffsets = [0, ...Array.from(markdown.matchAll(/\n/g), (newline) => newline.index + 1)];
   const walker = editor.toastMark.getRootNode().walker();
+  let start = 0;
+  let result = '';
+  // Scan the source between parsed code ranges, regardless of how the other text was parsed.
   for (let event = walker.next(); event; event = walker.next()) {
     const { node } = event;
-    if (node.type !== 'htmlBlock' || !node.literal || isConvertibleHtmlBlock(node.literal)) continue;
+    if (node.type !== 'code' && node.type !== 'codeBlock') continue;
 
-    const [[startLine, startColumn], [endLine]] = node.sourcepos;
-    for (let line = startLine - 1; line < endLine; line++) {
-      const offset = line === startLine - 1 ? startColumn - 1 : 0;
-      lines[line] = lines[line].slice(0, offset) + escapeTagText(lines[line].slice(offset));
-    }
+    const [[startLine, startColumn], [endLine, endColumn]] = node.sourcepos;
+    const codeStart = lineOffsets[startLine - 1] + startColumn - 1;
+    const codeEnd = lineOffsets[endLine - 1] + endColumn;
+    result += escapeUnfinishedTags(markdown.slice(start, codeStart)) + markdown.slice(codeStart, codeEnd);
+    start = codeEnd;
   }
-  return lines.join('\n');
+  return result + escapeUnfinishedTags(markdown.slice(start));
 };
 
 const isParagraph = (node) => node?.type.name === 'paragraph';
@@ -183,7 +201,7 @@ function invoke(methodName, ...args) {
   if (editor[methodName]) {
     result = editor[methodName](...args);
     if (methodName === 'getMarkdown' && editor.isMarkdownMode()) {
-      result = escapeUnfinishedMarkdownBlocks(editor, result);
+      result = escapeUnfinishedMarkdownTags(editor, result);
     }
   }
 

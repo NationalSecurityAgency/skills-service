@@ -102,9 +102,19 @@ describe('Switching HTML blocks to WYSIWYG', () => {
     expect(wrapper.vm.invoke('getMarkdown')).toBe(initialValue)
   })
 
-  it('leaves literal examples in Markdown code blocks unchanged', () => {
-    const initialValue = '```html\n<div\n```\n\n<div\n\nAfter'
+  it.each([
+    ['paragraph text', 'One <div\n\nAfter', 'One &lt;div\n\nAfter'],
+    ['an HTML block', '<p>One</p>\n <div\n\nAfter', '<p>One</p>\n &lt;div\n\nAfter'],
+    ['Markdown-escaped text', 'One \\<div\n\nAfter', 'One &lt;div\n\nAfter'],
+  ])('escapes an unfinished tag in %s before saving Markdown', (_, initialValue, expectedMarkdown) => {
     mountEditor({ initialEditType: 'markdown', initialValue })
-    expect(wrapper.vm.invoke('getMarkdown')).toBe('```html\n<div\n```\n\n&lt;div\n\nAfter')
+    expect(wrapper.vm.invoke('getMarkdown')).toBe(expectedMarkdown)
+  })
+
+  it('preserves code examples, complete tags, and autolinks when saving Markdown', () => {
+    const before = '<https://example.com> <user@example.com> <span title="<div">example</span> `<div` then '
+    const after = '\n\n```html\n<div\n```\n\nAfter'
+    mountEditor({ initialEditType: 'markdown', initialValue: `${before}<div${after}` })
+    expect(wrapper.vm.invoke('getMarkdown')).toBe(`${before}&lt;div${after}`)
   })
 })
