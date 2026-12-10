@@ -77,7 +77,7 @@ class InheritedSkillReadAccessSpec extends DefaultIntSpec {
     }
 
     @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
-    def "project-scoped proxy tokens only receive learner progress from their own project"() {
+    def "project-scoped proxy tokens receive learner progress for their own project and directly shared prerequisites"() {
         Map fixture = createFixture()
         SkillsService learner = fixture.learner
         String viewingProjectId = fixture.view.projectId
@@ -107,6 +107,30 @@ class InheritedSkillReadAccessSpec extends DefaultIntSpec {
         local.points == 100
         local.todaysPoints == 100
         local.achievedOn
+
+        when:
+        fixture.sourceOwner.shareSkill(fixture.source.projectId, fixture.sourceSkill.skillId, viewingProjectId)
+        ResponseEntity<String> sharedResponse = bearerGet(token, "api${summaryPath(fixture)}")
+
+        then:
+        sharedResponse.statusCode == HttpStatus.OK
+        Map shared = new JsonSlurper().parseText(sharedResponse.body) as Map
+        shared.readOnly
+        shared.points == null
+        shared.todaysPoints == null
+        shared.achievedOn == null
+
+        when:
+        skillsService.addLearningPathPrerequisite(viewingProjectId, fixture.viewSkill.skillId, fixture.source.projectId, fixture.sourceSkill.skillId)
+        ResponseEntity<String> directResponse = bearerGet(token, "api${summaryPath(fixture)}")
+
+        then:
+        directResponse.statusCode == HttpStatus.OK
+        Map direct = new JsonSlurper().parseText(directResponse.body) as Map
+        !direct.readOnly
+        direct.points == 100
+        direct.todaysPoints == 100
+        direct.achievedOn
     }
 
     def "inherited quiz content does not expose attempt identifiers or quiz learner state"() {

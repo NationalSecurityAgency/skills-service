@@ -45,17 +45,27 @@ class SharedSkillAccessService {
     @Autowired
     SkillRelDefRepo skillRelDefRepo
 
-    /** Returns true when access is limited to content and progress. */
+    enum ReadAccess {
+        ExplicitShare, AssociatedGlobalBadge, Inherited
+    }
+
     @Transactional(readOnly = true)
     boolean validateReadAccess(String projectId, String sourceProjectId, String skillId) {
+        return resolveReadAccess(projectId, sourceProjectId, skillId) == ReadAccess.Inherited
+    }
+
+    @Transactional(readOnly = true)
+    ReadAccess resolveReadAccess(String projectId, String sourceProjectId, String skillId) {
         skillsDepsService.validateProjectAccess(projectId)
         skillsDepsService.validateProjectAccess(sourceProjectId)
         SkillDef skill = skillDefRepo.findByProjectIdAndSkillIdIgnoreCaseAndTypeIn(sourceProjectId, skillId,
                 [SkillDef.ContainerType.Skill, SkillDef.ContainerType.SkillsGroup])
         SkillsValidator.isTrue(skill != null,
                 'The shared skill must be associated with this project through a Learning Path or Global Badge', projectId, skillId)
-        if (dependencyValidator.isExplicitlyShared(projectId, skill) ||
-                globalBadgesService.checkIfSkillBelongsToBadgeThatThisProjectIsPartOf(projectId, sourceProjectId, skill.skillId)) return false
+        if (dependencyValidator.isExplicitlyShared(projectId, skill)) return ReadAccess.ExplicitShare
+        if (globalBadgesService.checkIfSkillBelongsToBadgeThatThisProjectIsPartOf(projectId, sourceProjectId, skill.skillId)) {
+            return ReadAccess.AssociatedGlobalBadge
+        }
 
         // A stale direct relationship must not override revocation of explicit sharing.
         boolean direct = skillsDepsService.checkIfSkillInAnotherProjectPartOfLearningPath(projectId, sourceProjectId, skill.skillId)
@@ -64,7 +74,7 @@ class SharedSkillAccessService {
                 (!direct && isVisibleInheritedPrerequisite(projectId, sourceProjectId, skillId))
         SkillsValidator.isTrue(inherited,
                 'The shared skill must be associated with this project through a Learning Path or Global Badge', projectId, skillId)
-        return true
+        return ReadAccess.Inherited
     }
 
     private boolean isVisibleInheritedPrerequisite(String projectId, String sourceProjectId, String skillId) {

@@ -210,25 +210,26 @@ describe('Up Next learning path navigation', () => {
     cy.get('[data-cy="badge_badge1"] [data-cy="badgeTitle"]').should('contain.text', 'Badge 1')
   })
 
-  it('opens a recommended skills group on its group details page', () => {
+  it('navigates to a member skill from Up Next and from the prerequisites table', () => {
     cy.createSkillsGroup(1, 1, 1)
     cy.addSkillToGroup(1, 1, 1, 5, { numPerformToCompletion: 1 })
     cy.createSkillsGroup(1, 1, 1, { enabled: true })
-    cy.request('POST', '/admin/projects/proj1/group1/prerequisite/proj1/skill1')
+    cy.addLearningPathItem(1, 1, 5)
     completeSkill(1)
 
     cy.cdVisit('/subjects/subj1/skills/skill1')
-    cy.get('[data-cy="nextLearningPathHintItem_group1"]')
-      .should('have.attr', 'href', '/test-skills-display/proj1/subjects/subj1/groups/group1').click()
-    cy.get('[data-cy="skillsGroupName"]').should('contain.text', 'Awesome Group 1')
+    cy.get('[data-cy="nextLearningPathHintItem_skill5"]')
+      .should('have.attr', 'href', '/test-skills-display/proj1/subjects/subj1/groups/group1/skills/skill5').click()
+    cy.get('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 5')
 
-    cy.request('POST', '/admin/projects/proj1/skill2/prerequisite/proj1/group1')
+    cy.addLearningPathItem(1, 5, 2)
     cy.cdVisit('/subjects/subj1/skills/skill2')
-    cy.get('[data-cy="prereqTable"] [data-cy="skillLink-proj1-group1"]').click()
-    cy.get('[data-cy="skillsGroupName"]').should('contain.text', 'Awesome Group 1')
+    cy.get('[data-cy="prereqTable"] [data-cy="skillLink-proj1-skill5"]').click()
+    cy.location('pathname').should('eq', '/test-skills-display/proj1/subjects/subj1/groups/group1/skills/skill5')
+    cy.get('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 5')
   })
 
-  it('opens an inherited badge in its owning project and hides the link in the embedded client', () => {
+  it('opens an inherited badge in its owning project and omits the recommendation in the embedded client', () => {
     enableBadge(2, 4)
     cy.createProject(2)
     cy.createSubject(2, 1)
@@ -260,7 +261,10 @@ describe('Up Next learning path navigation', () => {
 
     cy.intercept({ method: 'GET', pathname: '/api/projects/proj1/skills/skill1/learningPath' }).as('embeddedLearningPath')
     cy.visit(`/test-skills-client/proj1?skillsClientDisplayPath=${encodeURIComponent(skillPath)}`)
-    cy.wait('@embeddedLearningPath').its('response.body.nextAvailableItem.projectId').should('eq', 'proj2')
+    cy.wait('@embeddedLearningPath').its('response').should(({ statusCode, body }) => {
+      expect(statusCode).to.eq(200)
+      expect(body.nextAvailableItem).not.to.exist
+    })
     cy.wrapIframe().find('[data-cy="achievementDate"]').should('be.visible')
     cy.wrapIframe().find('[data-cy="nextLearningPathHint"]').should('not.exist')
 

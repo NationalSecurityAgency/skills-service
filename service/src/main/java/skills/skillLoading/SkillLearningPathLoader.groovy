@@ -19,10 +19,12 @@ import org.apache.commons.lang3.StringUtils
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
+import skills.auth.UserInfoService
 import skills.controller.result.model.SkillDefGraphRes
 import skills.controller.result.model.SkillsGraphRes
 import skills.services.BadgeUtils
 import skills.services.admin.SkillsDepsService
+import skills.skillLoading.SharedSkillAccessService.ReadAccess
 import skills.skillLoading.model.SkillDependencyInfo
 import skills.skillLoading.model.SkillDependencyInfo.SkillRelationship
 import skills.skillLoading.model.SkillSummary
@@ -51,6 +53,9 @@ class SkillLearningPathLoader {
     SharedSkillAccessService sharedSkillAccessService
 
     @Autowired
+    UserInfoService userInfoService
+
+    @Autowired
     SkillRelDefRepo skillRelDefRepo
 
     @Autowired
@@ -61,10 +66,15 @@ class SkillLearningPathLoader {
 
     @Transactional(readOnly = true)
     SkillSummary loadSharedSkillSummary(String projectId, String userId, String crossProjectId, String skillId, String subjectId) {
-        boolean inheritedPrerequisite = sharedSkillAccessService.validateReadAccess(projectId, crossProjectId, skillId)
+        ReadAccess access = sharedSkillAccessService.resolveReadAccess(projectId, crossProjectId, skillId)
         boolean includeProgress = skillsDepsService.canReadProjectProgress(crossProjectId, userId)
+        // An explicit share on this project's learning path authorizes the embedded client for this skill only.
+        if (!includeProgress && access == ReadAccess.ExplicitShare && userInfoService.currentUser?.proxied &&
+                userInfoService.canReadProjectProgress(projectId, userId)) {
+            includeProgress = skillsDepsService.checkIfSkillInAnotherProjectPartOfLearningPath(projectId, crossProjectId, skillId)
+        }
         // The summary loader keeps its normal eligibility check for full-access reads.
-        return skillsLoader.loadSkillSummary(projectId, userId, crossProjectId, skillId, subjectId, inheritedPrerequisite, includeProgress)
+        return skillsLoader.loadSkillSummary(projectId, userId, crossProjectId, skillId, subjectId, access == ReadAccess.Inherited, includeProgress)
     }
 
     @Transactional(readOnly = true)
