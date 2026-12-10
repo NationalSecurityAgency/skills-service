@@ -16,6 +16,7 @@
 import {useLog} from "@/components/utils/misc/useLog.js";
 import Viewer from '@toast-ui/editor/dist/toastui-editor-viewer';
 import {useCommonMarkdownOptions} from '@/common-components/utilities/markdown/UseCommonMarkdownOptions.js';
+import {recoverUnfinishedHtmlBlock} from '@/common-components/utilities/markdown/MarkdownHtmlBlock.js';
 import {hasBlockedMarkdownImages, isAllowedInlineMarkdownImage} from '@/common-components/utilities/markdown/MarkdownImagePolicy.js';
 
 
@@ -158,14 +159,14 @@ export const useImgHandler = () => {
             viewer.setMarkdown(markdown);
             return {
                 html: renderedHtml.join(''),
-                blockedNodes: inspectMarkdownNodes && hasBlockedEditorNodes(viewer.toastMark.getRootNode())
+                blockedNodes: inspectMarkdownNodes && hasBlockedEditorNodes(viewer.toastMark)
             };
         } finally {
             viewer.destroy();
         }
     }
 
-    const hasBlockedEditorNodes = (root) => {
+    const hasBlockedEditorNodes = (toastMark, root = toastMark.getRootNode()) => {
         // Toast UI's viewer and editor use the same Markdown parser. WYSIWYG
         // consumes image destinations directly and sanitizes raw HTML nodes
         // separately, so the combined preview HTML cannot cover those inputs.
@@ -177,8 +178,13 @@ export const useImgHandler = () => {
                 if (!isAllowedInlineMarkdownImage(node.destination)) return true;
                 // Both converters treat image children as alt text.
                 walker.resumeAt(node, false);
-            } else if ((node.type === 'htmlInline' || node.type === 'htmlBlock') && hasBlockedMarkdownImages(node.literal)) {
-                return true;
+            } else if (node.type === 'htmlBlock' || node.type === 'htmlInline') {
+                if (hasBlockedMarkdownImages(node.literal)) return true;
+                if (node.type === 'htmlBlock') {
+                    // WYSIWYG also converts Markdown recovered from unfinished HTML blocks.
+                    const recovered = recoverUnfinishedHtmlBlock(toastMark, node.literal);
+                    if (recovered && hasBlockedEditorNodes(toastMark, recovered)) return true;
+                }
             }
         }
         return false;

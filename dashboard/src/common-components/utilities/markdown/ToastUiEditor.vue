@@ -25,12 +25,17 @@ const editorEvents = [
 <script setup>
 import Editor from '@toast-ui/editor';
 import { onMounted } from 'vue';
+import {
+  nonElementHtmlOpener,
+  nonElementTerminators,
+  normalizeHtmlBlock,
+  recoverUnfinishedHtmlBlock,
+  toastUiHtmlComment,
+} from '@/common-components/utilities/markdown/MarkdownHtmlBlock.js';
 
 // Match the tags and comments that Toast UI's HTML block converter accepts.
 const toastUiHtmlTag = /^(?:<\/[a-z][a-z0-9-]*\s*>|<[a-z][a-z0-9-]*(?:\s+[a-z_:][a-z0-9:._-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^"'=<>`\x00-\x20]+))?)*\s*\/?>)/i;
-const toastUiHtmlComment = /<! ---->|<!--(?:-?[^>-])(?:-?[^-])*-->/;
 const isConvertibleHtmlBlock = (html) => toastUiHtmlTag.test(html) || toastUiHtmlComment.test(html);
-const nonElementHtmlOpener = String.raw`(?:!--|!\[CDATA\[|\?|!(?=[a-z]))`;
 const htmlOpenerAfterAngle = String.raw`(?:\/?[a-z]|${nonElementHtmlOpener})`;
 const htmlOpener = new RegExp(`<(?=${htmlOpenerAfterAngle})`, 'gi');
 const escapeTagText = (text) => text.replace(htmlOpener, '&lt;');
@@ -39,17 +44,6 @@ const escapeTagText = (text) => text.replace(htmlOpener, '&lt;');
 // converter doesn't recognize its attributes.
 const completeHtmlTag = String.raw`</?[a-z](?:[^<>"']|"[^"]*"|'[^']*')*>`;
 const startsWithCompleteHtmlTag = new RegExp(`^${completeHtmlTag}`, 'i');
-const nonElementTerminators = {
-  '<!--': '-->',
-  '<![cdata[': ']]>',
-  '<?': '?>',
-  '<!': '>',
-};
-const startsWithNonElementHtml = new RegExp(`^<${nonElementHtmlOpener}`, 'i');
-const isUnfinishedNonElementHtmlBlock = (html) => {
-  const opener = html.match(startsWithNonElementHtml)?.[0];
-  return !!opener && !html.includes(nonElementTerminators[opener.toLowerCase()], opener.length);
-};
 const markdownNonElementOpener = new RegExp(`<${nonElementHtmlOpener}`, 'iy');
 // Match complete tags and autolinks before falling back to a bare '<' and any preceding backslashes.
 // Comment, CDATA, and processing-instruction terminators are handled separately to avoid repeated scans.
@@ -149,14 +143,9 @@ const configureEditorConversion = (editor) => {
     const blocks = state.top().content;
     const firstHtmlBlock = blocks.length;
     const paragraph = state.schema.nodes.paragraph;
-    const unfinishedBlock = isUnfinishedNonElementHtmlBlock(node.literal);
-    if (unfinishedBlock) {
-      // ToastMark may have swallowed later Markdown into this block. Escape the opener and
-      // reparse the fragment so the remaining lines go through the normal Markdown converters.
-      const { toastMark } = editor;
-      const markdown = `&lt;${node.literal.slice(1)}`;
-      const recovered = new toastMark.constructor(markdown, { ...toastMark.parser.options, frontMatter: false });
-      state.convert(recovered.getRootNode());
+    const recovered = recoverUnfinishedHtmlBlock(editor.toastMark, node.literal);
+    if (recovered) {
+      state.convert(recovered);
     } else if (isConvertibleHtmlBlock(node.literal)) {
       convertHtmlBlock(state, node);
     } else if (startsWithCompleteHtmlTag.test(node.literal)) {
@@ -168,7 +157,7 @@ const configureEditorConversion = (editor) => {
     }
 
     // Reparsed Markdown already has its own spacing; only separate it from preceding content.
-    const lastParagraphToSeparate = unfinishedBlock ? firstHtmlBlock : blocks.length - 1;
+    const lastParagraphToSeparate = recovered ? firstHtmlBlock : blocks.length - 1;
     for (let index = lastParagraphToSeparate; index >= Math.max(firstHtmlBlock, 1); index--) {
       if (isNonEmptyParagraph(blocks[index - 1]) && isNonEmptyParagraph(blocks[index])) {
         blocks.splice(index, 0, createParagraphSpacer(paragraph));
@@ -213,14 +202,7 @@ const normalizeHtmlBlocks = ({ instance }) => ({
       // The initial WYSIWYG model is converted before the editor emits 'load'.
       configureEditorConversion(instance);
     },
-    htmlBlock(node) {
-      if (node.literal) {
-        const html = node.literal.trimStart();
-        // Give unsupported non-element blocks a tag so Toast UI can sanitize and parse the fragment.
-        const needsElement = /^<[!?]/.test(html) && !isUnfinishedNonElementHtmlBlock(html) && !toastUiHtmlComment.test(html);
-        node.literal = needsElement ? `<div>${html}</div>` : html;
-      }
-    },
+    htmlBlock: normalizeHtmlBlock,
   },
 });
 
