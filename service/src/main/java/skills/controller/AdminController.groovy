@@ -1254,7 +1254,7 @@ class AdminController {
     UserInfoRes getUserInfo(
             @PathVariable("projectId") String projectId,
             @PathVariable("userId") String userId) {
-        return adminUsersService.getUserForProject(projectId, userId?.toLowerCase())
+        return adminUsersService.getUserForProject(projectId, userId?.toLowerCase(Locale.ROOT))
     }
 
     @GetMapping(value = "/projects/{projectId}/users/{userId}/tags", produces = MediaType.APPLICATION_JSON_VALUE)

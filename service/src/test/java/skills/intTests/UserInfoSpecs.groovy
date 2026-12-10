@@ -20,9 +20,10 @@ import skills.intTests.utils.SkillsFactory
 
 class UserInfoSpecs extends DefaultIntSpec {
 
-    def "get user info"() {
+    def "look up and remove the same project user by mixed-case ID under locale #locale"() {
         String user = "UserInfoSpecsUserA"
-        String userIdForDisplay = "${isPkiMode ? user.toLowerCase() : user} for display"
+        String canonicalUserId = user.toLowerCase(Locale.ROOT)
+        String userIdForDisplay = "${isPkiMode ? canonicalUserId : user} for display"
         createService(user)
 
         def proj1 = SkillsFactory.createProject(1)
@@ -35,12 +36,29 @@ class UserInfoSpecs extends DefaultIntSpec {
 
         skillsService.addSkill([projectId: proj1.projectId, skillId: proj1_skills.get(0).skillId], user, new Date())
 
+        expect:
+        skillsService.getProjectUsers(proj1.projectId).count == 1
+
         when:
-        def userInfo = skillsService.getUserInfoForProject(proj1.projectId, user)
+        Map userInfo
+        Map removal
+        Locale previousLocale = Locale.getDefault()
+        try {
+            Locale.setDefault(locale)
+            userInfo = skillsService.getUserInfoForProject(proj1.projectId, user)
+            removal = skillsService.removeUserFromProject(proj1.projectId, user)
+        } finally {
+            Locale.setDefault(previousLocale)
+        }
+
         then:
-        userInfo
-        userInfo.userId == user.toLowerCase()
-        userInfo.userIdForDisplay == userIdForDisplay
+        userInfo?.userId == canonicalUserId
+        userInfo?.userIdForDisplay == userIdForDisplay
+        removal.success
+        skillsService.getProjectUsers(proj1.projectId).count == 0
+
+        where:
+        locale << [Locale.ENGLISH, Locale.forLanguageTag('tr-TR')]
     }
 
 }

@@ -58,7 +58,7 @@ const removalError = ref(null)
 
 const currentUserIdentity = computed(() => {
   const identity = userIdentity?.value
-  return identity?.userIdForDisplay && identity.projectId === route.params.projectId && identity.userId === route.params.userId
+  return identity?.userId && identity.userIdForDisplay && identity.projectId === route.params.projectId && identity.routeUserId === route.params.userId
     ? identity
     : null
 })

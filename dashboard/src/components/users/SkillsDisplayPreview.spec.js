@@ -63,7 +63,7 @@ describe('project user removal', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
     route.params = { projectId: 'proj1', userId: 'learner' }
-    userIdentity = shallowRef({ ...route.params, userIdForDisplay: 'LearnerDisplayId' })
+    userIdentity = shallowRef({ ...route.params, routeUserId: route.params.userId, userIdForDisplay: 'LearnerDisplayId' })
     mocks.config.afterProjConfigStateLoaded.mockResolvedValue({})
     mocks.push.mockResolvedValue(undefined)
     wrapper = shallowMount(SkillsDisplayPreview, {
@@ -114,8 +114,8 @@ describe('project user removal', () => {
     expect(removeButton.element.disabled).toBe(true)
   })
 
-  it('keeps removal disabled when the current user has no display ID', async () => {
-    userIdentity.value = { ...route.params, userIdForDisplay: '' }
+  it.each(['userId', 'userIdForDisplay'])('keeps removal disabled when the current user has no %s', async (field) => {
+    userIdentity.value = { ...userIdentity.value, [field]: '' }
     await flushPromises()
 
     expect(wrapper.get('[data-cy="removeProjectUserBtn"]').element.disabled).toBe(true)
@@ -152,11 +152,11 @@ describe('user details on a reused user page', () => {
   })
 
   it.each([
-    ['user', { projectId: 'proj1', userId: 'other' }],
-    ['project', { projectId: 'proj2', userId: 'learner' }]
-  ])('uses the latest identity for removal when only the %s changes', async (_param, nextTarget) => {
+    ['user', { projectId: 'proj1', userId: 'OtherID' }, 'canonical-otherid'],
+    ['project', { projectId: 'proj2', userId: 'LearnerID' }, 'learnerid']
+  ])('uses the latest canonical identity for removal when only the %s changes', async (_param, nextTarget, canonicalUserId) => {
     vi.clearAllMocks()
-    route.params = { projectId: 'proj1', userId: 'learner' }
+    route.params = { projectId: 'proj1', userId: 'LearnerID' }
     let resolveOldInfo
     let resolveOldMetrics
     let resolveCurrentInfo
@@ -186,13 +186,13 @@ describe('user details on a reused user page', () => {
     route.params = nextTarget
     await flushPromises()
 
-    expect(mocks.getUserInfo).toHaveBeenNthCalledWith(1, 'proj1', 'learner')
+    expect(mocks.getUserInfo).toHaveBeenNthCalledWith(1, 'proj1', 'LearnerID')
     expect(mocks.getUserInfo).toHaveBeenNthCalledWith(2, nextTarget.projectId, nextTarget.userId)
     expect(wrapper.find('[data-cy="removeProjectUserBtn"]').exists()).toBe(false)
 
-    resolveCurrentInfo({ userIdForDisplay: 'CurrentDisplayId' })
+    resolveCurrentInfo({ userId: canonicalUserId, userIdForDisplay: 'CurrentDisplayId' })
     await flushPromises()
-    resolveOldInfo({ userIdForDisplay: 'OldDisplayId' })
+    resolveOldInfo({ userId: 'learnerid', userIdForDisplay: 'OldDisplayId' })
     resolveOldMetrics({ numSkills: 42, userTotalPoints: 100 })
     await flushPromises()
 
@@ -207,7 +207,7 @@ describe('user details on a reused user page', () => {
     dialog.vm.$emit('do-remove')
     await flushPromises()
 
-    expect(mocks.remove).toHaveBeenCalledExactlyOnceWith(nextTarget.projectId, nextTarget.userId)
+    expect(mocks.remove).toHaveBeenCalledExactlyOnceWith(nextTarget.projectId, canonicalUserId)
     expect(mocks.msgOk).toHaveBeenCalledWith({ header: 'User Removed', message: 'User CurrentDisplayId was removed from this project.' })
   })
 })

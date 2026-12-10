@@ -100,7 +100,7 @@ watch([() => route.params.projectId, () => route.params.userId], async ([project
 
   const userDetails = UsersService.getUserInfo(projectId, userId).then((result) => {
     if (isCurrent()) {
-      userIdentity.value = { projectId, userId, userIdForDisplay: result.userIdForDisplay }
+      userIdentity.value = { projectId, routeUserId: userId, userId: result.userId, userIdForDisplay: result.userIdForDisplay }
       userTitle.value = result.first && result.last ? `${result.first} ${result.last}` : result.userIdForDisplay
     }
   })
