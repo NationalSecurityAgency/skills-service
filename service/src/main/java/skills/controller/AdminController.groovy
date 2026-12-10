@@ -987,7 +987,7 @@ class AdminController {
     RequestResult deleteAllSkillEventsForUser(@PathVariable("projectId") String projectId,
                                               @PathVariable("userId") String userId) {
 
-        return skillEventService.bulkDeleteSkillEventsForUser(projectId, userId?.toLowerCase(Locale.ROOT))
+        return skillEventService.bulkDeleteSkillEventsForUser(projectId, userId?.toLowerCase())
     }
 
     @RequestMapping(value = "/projects/{projectId}/users/{userId}/events/bulkDelete", method = RequestMethod.DELETE, produces = MediaType.APPLICATION_JSON_VALUE)
@@ -996,7 +996,7 @@ class AdminController {
                                                @PathVariable("userId") String userId,
                                                @RequestBody List<Integer> ids) {
 
-        return skillEventService.deleteSkillEventBatch(projectId, userId?.toLowerCase(Locale.ROOT), ids)
+        return skillEventService.deleteSkillEventBatch(projectId, userId?.toLowerCase(), ids)
     }
 
     @RequestMapping(value = "/projects/{projectId}/skills/{skillId}/users/{userId}/events/{timestamp}", method = RequestMethod.DELETE, produces = MediaType.APPLICATION_JSON_VALUE)
@@ -1010,7 +1010,7 @@ class AdminController {
         SkillsValidator.isNotNull(userId, "User Id", projectId)
         SkillsValidator.isNotNull(timestamp, "Timestamp", projectId)
 
-        return skillEventService.deleteSkillEvent(projectId, skillId, userId?.toLowerCase(Locale.ROOT), timestamp)
+        return skillEventService.deleteSkillEvent(projectId, skillId, userId?.toLowerCase(), timestamp)
     }
 
     @RequestMapping(value = "/projects/{projectId}/skills", method = RequestMethod.GET, produces = MediaType.APPLICATION_JSON_VALUE)
@@ -1148,7 +1148,7 @@ class AdminController {
         SkillsValidator.isNotBlank(userId, "User Id", projectId)
 
         PageRequest pageRequest = TablePageUtil.createPagingRequestWithLowerBoundValidation(projectId, limit, page, orderBy, ascending)
-        return userAdminService.loadUserPerformedSkillsPage(projectId, userId?.toLowerCase(Locale.ROOT), query, pageRequest)
+        return userAdminService.loadUserPerformedSkillsPage(projectId, userId?.toLowerCase(), query, pageRequest)
     }
 
     @GetMapping(value = '/projects/{projectId}/users/{userId}/stats', produces = 'application/json')
@@ -1159,7 +1159,7 @@ class AdminController {
         SkillsValidator.isNotBlank(projectId, "Project Id")
         SkillsValidator.isNotBlank(userId, "User Id", projectId)
 
-        return userAdminService.getUserSkillsStats(projectId, userId?.toLowerCase(Locale.ROOT))
+        return userAdminService.getUserSkillsStats(projectId, userId?.toLowerCase())
     }
 
     @GetMapping(value = "/projects/{projectId}/users", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -1254,7 +1254,7 @@ class AdminController {
     UserInfoRes getUserInfo(
             @PathVariable("projectId") String projectId,
             @PathVariable("userId") String userId) {
-        return adminUsersService.getUserForProject(projectId, userId?.toLowerCase(Locale.ROOT))
+        return adminUsersService.getUserForProject(projectId, userId?.toLowerCase())
     }
 
     @GetMapping(value = "/projects/{projectId}/users/{userId}/tags", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -1262,7 +1262,7 @@ class AdminController {
                                   @PathVariable("userId") String userId) {
         SkillsValidator.isNotBlank(projectId, "Project Id")
         SkillsValidator.isNotBlank(userId, "User ID", projectId)
-        return adminUsersService.getUserTagsForProject(projectId, userId.toLowerCase(Locale.ROOT))
+        return adminUsersService.getUserTagsForProject(projectId, userId.toLowerCase())
     }
 
     @GetMapping(value = "/projects/{projectId}/subjects/{subjectId}/users", produces = MediaType.APPLICATION_JSON_VALUE)

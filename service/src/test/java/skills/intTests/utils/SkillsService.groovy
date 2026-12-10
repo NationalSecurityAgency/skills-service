@@ -1222,10 +1222,7 @@ class SkillsService {
     }
 
     def getPerformedSkills(String userId, String project, String query = '', String orderBy = "performedOn", int limit = 10, int page = 1) {
-        return getPerformedSkillsForUserId(getUsername(userId), project, query, orderBy, limit, page)
-    }
-
-    Map getPerformedSkillsForUserId(String userId, String project, String query = '', String orderBy = "performedOn", int limit = 10, int page = 1) {
+        userId = getUsername(userId)
         return wsHelper.adminGet("${getProjectUrl(project)}/performedSkills/${userId}?query=${query}&limit=${limit}&ascending=0&page=${page}&byColumn=0&orderBy=${orderBy}".toString())
     }
 
