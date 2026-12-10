@@ -228,7 +228,9 @@ const onGradeOverridden = (res) => {
 
             <div class="flex gap-4">
               <div class="flex-1" data-cy="grader">Grader:
-                {{ manuallyGradedInfo.graderUserIdForDisplay || manuallyGradedInfo.graderUserId }}
+                {{ isAiGraded
+                  ? `${appConfig.aiLabel} Assistant`
+                  : (manuallyGradedInfo.graderUserIdForDisplay || manuallyGradedInfo.graderUserId) }}
               </div>
               <div>On: {{ timeUtils.formatDate(manuallyGradedInfo.gradedOn) }}</div>
             </div>
