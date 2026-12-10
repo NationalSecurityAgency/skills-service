@@ -15,7 +15,6 @@
  */
 describe('Badges Tests', () => {
 
-    const makdownDivSelector = '#markdown-editor div.toastui-editor-main.toastui-editor-ww-mode > div > div.toastui-editor-ww-container > div > div'
     beforeEach(() => {
         cy.request('POST', '/app/projects/proj1', {
             projectId: 'proj1',
@@ -338,24 +337,20 @@ describe('Badges Tests', () => {
 
         cy.visit('/administrator/projects/proj1/badges');
         cy.wait('@getConfig');
-        // // // cy.get('[data-cy="inception-button"]').contains('Level');
         cy.get('[data-cy="btn_Badges"]').click();
         cy.contains('New Badge');
-        // max description
-        const msg = 'Badge Description must be at most 2000 characters';
-        const invalidDescription = Array(2000)
-            .fill('a')
-            .join('');
-        // it takes way too long using .type method
-        cy.get(makdownDivSelector)
-            .invoke('text', invalidDescription);
-        cy.get('#markdown-editor')
-            .type('a', 0);
+        const editor = '[data-cy="markdownEditorInput"] .toastui-editor-ww-container [contenteditable="true"]';
+        cy.get(editor).should('be.visible').click().then(($editor) => {
+            const win = $editor[0].ownerDocument.defaultView;
+            const clipboardData = new win.DataTransfer();
+            clipboardData.setData('text/plain', 'a'.repeat(2001));
+            $editor[0].dispatchEvent(new win.ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+        });
         cy.get('[data-cy=descriptionError]')
-            .contains(msg)
+            .contains('Badge Description must be at most 2000 characters')
             .scrollIntoView()
             .should('be.visible');
-        cy.get('#markdown-editor')
+        cy.get(editor)
             .type('{backspace}');
         cy.get('[data-cy=descriptionError]')
             .should('not.be.visible');
