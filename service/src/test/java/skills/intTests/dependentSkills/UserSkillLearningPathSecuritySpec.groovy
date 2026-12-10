@@ -257,6 +257,41 @@ class UserSkillLearningPathSecuritySpec extends DefaultIntSpec {
         endpoint << ['learningPath', 'dependencies']
     }
 
+    def "#endpoint does not expose native prerequisites enabled only through a hidden project"() {
+        Map fixture = createNestedBadgeFixture()
+        String viewingProjectId = fixture.projects[0].projectId
+        String intermediateProjectId = fixture.projects[1].projectId
+        String sourceProjectId = fixture.projects[2].projectId
+        String rootSkillId = fixture.skills[0][1].skillId
+        String sharedSkillId = fixture.skills[2][1].skillId
+        String nativeSkillId = fixture.skills[2][2].skillId
+        skillsService.shareSkill(sourceProjectId, sharedSkillId, viewingProjectId)
+        skillsService.addLearningPathPrerequisite(viewingProjectId, rootSkillId, sourceProjectId, sharedSkillId)
+        skillsService.addLearningPathPrerequisite(sourceProjectId, sharedSkillId, nativeSkillId)
+        protectProject(intermediateProjectId, 'invite-only')
+        SkillsService learner = createService(getRandomUsers(1)[0])
+        String path = "/projects/${viewingProjectId}/skills/${rootSkillId}/${endpoint}"
+
+        when:
+        Map restricted = learner.wsHelper.apiGet(path)
+
+        then:
+        restricted.dependencies.any { Map edge -> edge.dependsOn.projectId == sourceProjectId && edge.dependsOn.skillId == sharedSkillId }
+        !restricted.dependencies.any { Map edge -> edge.dependsOn.projectId == sourceProjectId && edge.dependsOn.skillId == nativeSkillId }
+        !restricted.dependencies.any { Map edge -> edge.containsKey('requiresNative') }
+
+        when:
+        grantSourceRole(learner, intermediateProjectId, RoleName.ROLE_PRIVATE_PROJECT_USER)
+
+        then:
+        learner.wsHelper.apiGet(path).dependencies.any { Map edge ->
+            edge.skill.projectId == sourceProjectId && edge.skill.skillId == sharedSkillId && edge.dependsOn.skillId == nativeSkillId
+        }
+
+        where:
+        endpoint << ['learningPath', 'dependencies']
+    }
+
     def "#endpoint removes orphan branches through a #protection intermediate project"() {
         Map fixture = createNestedBadgeFixture()
         SkillsService learner = createService(getRandomUsers(1)[0])

@@ -108,7 +108,8 @@ class PostgresQlNativeRepo {
               join skill_definition parent on parent.id = req.parent_id
               join skill_definition child on child.id = req.child_id
             ), edges AS (
-              select req.parent_id, req.child_id, bool_or(current_node.native_path and req.requires_native) as native_path
+              select req.parent_id, req.child_id, bool_or(current_node.native_path and req.requires_native) as native_path,
+                     bool_and(req.requires_native) as requires_native
               from reachable current_node
               join requirements req on req.parent_id = current_node.skill_ref_id and (current_node.follow_native or not req.requires_native)
               group by req.parent_id, req.child_id
@@ -119,7 +120,7 @@ class PostgresQlNativeRepo {
                    CAST(pd1.project_id as TEXT) as childProjectId, CAST(pd1.name as TEXT) as childProjectName,
                    child.id as childId, CAST(child.skill_id as TEXT) as childSkillId, CAST(child.group_id as TEXT) as childSkillGroupId,
                    CAST(child.name as TEXT) as childName, CAST(child.type as TEXT) as childType,
-                   ua.id as achievementId
+                   ua.id as achievementId, edges.requires_native
             from edges
                join skill_definition parent on parent.id = edges.parent_id
                join skill_definition child on child.id = edges.child_id
@@ -149,7 +150,8 @@ class PostgresQlNativeRepo {
                     childSkillGroupId: it[10],
                     childName: it[11],
                     childType: it[12],
-                    achievementId: it[13]
+                    achievementId: it[13],
+                    requiresNative: it[14]
             )
         }
         return resList

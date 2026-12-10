@@ -1000,6 +1000,7 @@ class SkillsLoader {
                             subjectId: subjectIdLookupByProjectIdThenBySkillId[it.parentProjectId][it.parentSkillId]),
                     dependsOn: new SkillDependencyInfo.SkillRelationshipItem(projectId: it.childProjectId, subjectId: childSubjectId, projectName: InputSanitizer.unsanitizeName(it.childProjectName), skillId: it.childSkillId, groupId: it.childSkillGroupId, skillName: InputSanitizer.unsanitizeName(it.childName), type: it.childType),
                     achieved: it.achievementId != null,
+                    requiresNative: it.requiresNative,
                     crossProject: projectId != it.childProjectId
             )
         }

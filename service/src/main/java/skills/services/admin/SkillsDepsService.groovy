@@ -224,21 +224,25 @@ class SkillsDepsService {
         Map<List<String>, List<SkillRelationship>> byParent = visibleRelationships.groupBy { SkillRelationship relationship ->
             dependencyKey(relationship.skill)
         }
-        Set<List<String>> reachable = []
-        Deque<List<String>> pending = new ArrayDeque<>()
-        pending.add([projectId, skillId.toLowerCase()])
+        Set<DependencyVisit> visited = []
+        Set<SkillRelationship> reachableRelationships = []
+        Deque<DependencyVisit> pending = new ArrayDeque<>()
+        pending.add(new DependencyVisit([projectId, skillId.toLowerCase()], true))
         while (!pending.isEmpty()) {
-            List<String> parentKey = pending.removeFirst()
-            if (reachable.add(parentKey)) {
-                byParent.getOrDefault(parentKey, []).each { SkillRelationship relationship ->
-                    pending.add(dependencyKey(relationship.dependsOn))
+            DependencyVisit visit = pending.removeFirst()
+            if (!visited.add(visit)) continue
+            byParent.getOrDefault(visit.key, []).each { SkillRelationship relationship ->
+                if (visit.followNative || !relationship.requiresNative) {
+                    reachableRelationships.add(relationship)
+                    pending.add(new DependencyVisit(dependencyKey(relationship.dependsOn),
+                            relationship.skill.projectId == relationship.dependsOn.projectId))
                 }
             }
         }
-        // Filtering a private intermediate node must also remove its now-disconnected descendants.
+        // Only a visible path can enable native traversal; a cross-project hop allows badge requirements only.
         Map<String, Boolean> readableProgress = [:]
         return visibleRelationships.findAll { SkillRelationship relationship ->
-            reachable.contains(dependencyKey(relationship.skill))
+            reachableRelationships.contains(relationship)
         }.collect { SkillRelationship relationship ->
             // Badge expansion can load relationships in other projects; flags must use the viewing project.
             String sourceProjectId = relationship.dependsOn.projectId
@@ -247,6 +251,8 @@ class SkillsDepsService {
                     achieved: includeProgress ? relationship.achieved : null, crossProject: sourceProjectId != projectId)
         }
     }
+
+    private static record DependencyVisit(List<String> key, boolean followNative) {}
 
     private static List<String> dependencyKey(SkillRelationshipItem item) {
         return [item.projectId, item.skillId.toLowerCase()]
