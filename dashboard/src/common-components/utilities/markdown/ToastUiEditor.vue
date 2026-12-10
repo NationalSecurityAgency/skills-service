@@ -41,20 +41,55 @@ const escapeTagText = (text) => text.replace(htmlOpener, '&lt;');
 // converter doesn't recognize its attributes.
 const completeHtmlTag = String.raw`</?[a-z](?:[^<>"']|"[^"]*"|'[^']*')*>`;
 const startsWithCompleteHtmlTag = new RegExp(`^${completeHtmlTag}`, 'i');
+const nonElementTerminators = {
+  '<!--': '-->',
+  '<![cdata[': ']]>',
+  '<?': '?>',
+};
+const markdownNonElementOpener = new RegExp(`<${nonElementHtmlOpener}`, 'iy');
+// Match complete tags and autolinks before falling back to a bare '<' and any preceding backslashes.
+// Comment, CDATA, and processing-instruction terminators are handled separately to avoid repeated scans.
 const markdownMarkup = new RegExp([
-  completeNonElementHtml,
   completeHtmlTag,
   String.raw`<[a-z][a-z0-9.+-]{1,31}:[^<>\x00-\x20]*>|<[^<>\s@]+@[a-z0-9.-]+>`,
   String.raw`(?<!\\)\\*<(?=${htmlOpenerAfterAngle})`,
 ].join('|'), 'gi');
 
-const escapeUnfinishedTags = (text) => text.replace(markdownMarkup, (markup) => {
-  if (!markup.endsWith('<')) return markup;
+// Escape unfinished markup so literal text survives server-side HTML sanitization.
+// The caller passes only Markdown outside parsed code spans and blocks.
+const escapeUnfinishedTags = (text) => {
+  if (!text.includes('<')) return text;
 
-  const backslashes = markup.slice(0, -1);
-  // An odd trailing backslash already escapes '<' in Markdown. Don't let it escape '&' instead.
-  return backslashes.slice(backslashes.length % 2) + '&lt;';
-});
+  const markupMatcher = new RegExp(markdownMarkup);
+  const openerMatcher = new RegExp(markdownNonElementOpener);
+  const missingTerminators = new Set();
+  let start = 0;
+  let result = '';
+  for (let match = markupMatcher.exec(text); match; match = markupMatcher.exec(text)) {
+    const [markup] = match;
+    // Complete non-element markup takes precedence over an autolink at the same position.
+    openerMatcher.lastIndex = match.index;
+    const nonElementOpener = openerMatcher.exec(text);
+    if (nonElementOpener) {
+      const terminator = nonElementTerminators[nonElementOpener[0].toLowerCase()];
+      // A successful search advances past the terminator. A failed search proves that no later
+      // opener of this type in the same text segment can close, so only search that suffix once.
+      const terminatorIndex = missingTerminators.has(terminator) ? -1 : text.indexOf(terminator, openerMatcher.lastIndex);
+      if (terminatorIndex !== -1) {
+        markupMatcher.lastIndex = terminatorIndex + terminator.length;
+        continue;
+      }
+      missingTerminators.add(terminator);
+    }
+    if (markup.endsWith('<')) {
+      const backslashes = markup.slice(0, -1);
+      // An odd trailing backslash already escapes '<' in Markdown. Don't let it escape '&' instead.
+      result += text.slice(start, match.index) + backslashes.slice(backslashes.length % 2) + '&lt;';
+      start = markupMatcher.lastIndex;
+    }
+  }
+  return result + text.slice(start);
+};
 
 const escapeUnfinishedMarkdownTags = (editor, markdown) => {
   if (!markdown.includes('<')) return markdown;
