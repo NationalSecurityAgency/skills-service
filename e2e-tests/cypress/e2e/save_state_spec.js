@@ -394,6 +394,19 @@ describe('Save State Tests', () => {
     cy.get('[data-cy="projectName"]').type('Test Project')
     cy.get(descriptionInput).type('test description');
     cy.get(descriptionInput).should('have.text', 'test description');
+    // The editor can render the text before its change handler persists the draft.
+    cy.window().then((win) => {
+      cy.waitUntil(() => new Cypress.Promise((resolve, reject) => {
+        const open = win.indexedDB.open('keyval-store');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const read = db.transaction('keyval').objectStore('keyval').get('newProjectDialog');
+          read.onerror = () => { db.close(); reject(read.error); };
+          read.onsuccess = () => { db.close(); resolve(read.result?.description === 'test description'); };
+        };
+      }), { errorMsg: 'Expected the complete project description to be saved before navigating' });
+    });
 
     cy.visit('/administrator/');
     cy.wait('@loadProjects');
