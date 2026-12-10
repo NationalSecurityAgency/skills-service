@@ -46,6 +46,7 @@ import skills.storage.repos.SkillDefRepo
 import skills.storage.repos.SkillEventsSupportRepo
 import skills.storage.repos.SkillRelDefRepo
 import skills.storage.repos.SkillShareDefRepo
+import skills.storage.repos.UserAchievedLevelRepo
 import skills.utils.InputSanitizer
 import skills.utils.Props
 
@@ -95,6 +96,9 @@ class SkillsDepsService {
 
     @Autowired
     SkillEventsSupportRepo skillEventsSupportRepo
+
+    @Autowired
+    UserAchievedLevelRepo userAchievedLevelRepo
 
     @Autowired
     InviteOnlyProjectService inviteOnlyProjectService
@@ -209,7 +213,9 @@ class SkillsDepsService {
             accessibleProjectIds.contains(row[5]) && accessibleProjectIds.contains(row[15])
         }
         Set<String> progressProjects = accessibleProjectIds.findAll { String id -> canReadProjectProgress(id, userId) }
-        return convertToSkillsGraphRes(mapGraphEdges(visibleRows, userId, version, progressProjects))
+        Set<Integer> readableShared = visibleRows.any { it[15] != projectId } ?
+                dependencyValidator.readableSharedPrerequisiteIds(projectId, userId) : Collections.emptySet()
+        return convertToSkillsGraphRes(mapGraphEdges(visibleRows, userId, version, progressProjects, readableShared))
     }
 
     @Transactional(readOnly = true)
@@ -241,12 +247,15 @@ class SkillsDepsService {
         }
         // Only a visible path can enable native traversal; a cross-project hop allows badge requirements only.
         Map<String, Boolean> readableProgress = [:]
+        Set<Integer> readableShared = reachableRelationships.any { it.dependsOn.projectId != projectId } ?
+                dependencyValidator.readableSharedPrerequisiteIds(projectId, userId) : Collections.emptySet()
         return visibleRelationships.findAll { SkillRelationship relationship ->
             reachableRelationships.contains(relationship)
         }.collect { SkillRelationship relationship ->
             // Badge expansion can load relationships in other projects; flags must use the viewing project.
             String sourceProjectId = relationship.dependsOn.projectId
-            boolean includeProgress = readableProgress.computeIfAbsent(sourceProjectId) { String id -> canReadProjectProgress(id, userId) }
+            boolean includeProgress = readableShared.contains(relationship.dependsOn.skillRefId) ||
+                    readableProgress.computeIfAbsent(sourceProjectId) { String id -> canReadProjectProgress(id, userId) }
             new SkillRelationship(skill: relationship.skill, dependsOn: relationship.dependsOn,
                     achieved: includeProgress ? relationship.achieved : null, crossProject: sourceProjectId != projectId)
         }
@@ -378,7 +387,8 @@ class SkillsDepsService {
         return mapGraphEdges(edges, userId, version)
     }
 
-    private List<GraphSkillDefEdge> mapGraphEdges(List<Object[]> edges, String userId, Integer version, Set<String> progressProjects = null) {
+    private List<GraphSkillDefEdge> mapGraphEdges(List<Object[]> edges, String userId, Integer version,
+                                                 Set<String> progressProjects = null, Set<Integer> readableShared = []) {
         if (!edges) {
             return []
         }
@@ -389,6 +399,10 @@ class SkillsDepsService {
             achievedSkillsAndBadges = skillEventsSupportRepo.findTinyUserAchievementsForSkillsAndBadgesByUserIdAndProjectIds(userId, projectIds)
         }
         Set<Integer> achievedSkillRefIds = achievedSkillsAndBadges.collect { it.skillRefId }.toSet()
+        Set<Integer> sharedNodes = edges.collectMany { row -> [row[0], row[10]] }.toSet().intersect(readableShared)
+        sharedNodes.toList().collate(500).each { List<Integer> ids ->
+            achievedSkillRefIds.addAll(userAchievedLevelRepo.findAchievedSkillRefIds(userId, ids))
+        }
         Map<Integer, List<SkillDefGraphRes>> badgeSkillsById = [:]
 
         return edges.collect({ row ->
@@ -406,7 +420,7 @@ class SkillsDepsService {
                     totalPoints: row[8],
                     type: row[9],
                     containedSkills: null,
-                    achieved: projectIds.contains(row[5]) ? achievedSkillRefIds.contains(row[0]) : null
+                    achieved: (projectIds.contains(row[5]) || sharedNodes.contains(row[0])) ? achievedSkillRefIds.contains(row[0]) : null
             )
 
             if(row[9] == SkillDef.ContainerType.Badge) {
@@ -428,7 +442,7 @@ class SkillsDepsService {
                     totalPoints: row[18],
                     type: row[19],
                     containedSkills: null,
-                    achieved: projectIds.contains(row[15]) ? achievedSkillRefIds.contains(row[10]) : null
+                    achieved: (projectIds.contains(row[15]) || sharedNodes.contains(row[10])) ? achievedSkillRefIds.contains(row[10]) : null
             )
 
             if(row[19] == SkillDef.ContainerType.Badge) {

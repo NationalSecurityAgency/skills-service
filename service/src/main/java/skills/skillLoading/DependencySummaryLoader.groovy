@@ -21,6 +21,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import skills.auth.UserInfoService
+import skills.services.DependencyValidator
 import skills.skillLoading.model.SkillDependencySummary
 import skills.storage.model.SkillRelDef
 import skills.storage.repos.UserPointsRepo
@@ -36,20 +37,27 @@ class DependencySummaryLoader {
     @Autowired
     UserInfoService userInfoService
 
+    @Autowired
+    DependencyValidator dependencyValidator
+
     @Transactional(readOnly = true)
     @Profile
     SkillDependencySummary loadDependencySummary(String userId, String projectId, String skillId) {
         List<PrerequisiteAchievement> prerequisites = userPointsRepo.findChildrenAndTheirAchievements(
                 userId, projectId, skillId, SkillRelDef.RelationshipType.Dependence, Integer.MAX_VALUE)
-        return summarizePrerequisites(userId, prerequisites, [:])
+        Set<Integer> readableShared = prerequisites.any { it.projectId != projectId } ?
+                dependencyValidator.readableSharedPrerequisiteIds(projectId, userId) : Collections.emptySet()
+        return summarizePrerequisites(userId, prerequisites, [:], readableShared)
     }
 
     SkillDependencySummary summarizePrerequisites(String userId, List<? extends PrerequisiteAchievement> prerequisites,
-                                                   Map<String, Boolean> readableProgress) {
+                                                   Map<String, Boolean> readableProgress, Set<Integer> readableShared) {
         if (!prerequisites) return null
 
-        boolean canReadAllProgress = prerequisites*.projectId.toSet().every { String sourceProjectId ->
-            readableProgress.computeIfAbsent(sourceProjectId) { String id -> userInfoService.canReadProjectProgress(id, userId) }
+        boolean canReadAllProgress = prerequisites.every { PrerequisiteAchievement prerequisite ->
+            readableShared.contains(prerequisite.childId) || readableProgress.computeIfAbsent(prerequisite.projectId) { String id ->
+                userInfoService.canReadProjectProgress(id, userId)
+            }
         }
         return new SkillDependencySummary(numDirectDependents: prerequisites.size(),
                 achieved: canReadAllProgress ? prerequisites.every { PrerequisiteAchievement prerequisite -> prerequisite.achievementId != null } : null)

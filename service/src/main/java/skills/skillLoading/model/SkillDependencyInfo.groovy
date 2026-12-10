@@ -25,6 +25,8 @@ class SkillDependencyInfo {
     SkillDefGraphRes nextAvailableItem
 
     static class SkillRelationshipItem {
+        @JsonIgnore
+        Integer skillRefId
         String projectId
         String projectName
         String skillId

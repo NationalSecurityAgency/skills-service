@@ -121,8 +121,13 @@ class InheritedSkillReadAccessSpec extends DefaultIntSpec {
         shared.achievedOn == null
 
         when:
-        skillsService.addLearningPathPrerequisite(viewingProjectId, fixture.viewSkill.skillId, fixture.source.projectId, fixture.sourceSkill.skillId)
+        Map successor = SkillsFactory.createSkill(1, 1, 3)
+        skillsService.createSkill(successor)
+        skillsService.addLearningPathPrerequisite(viewingProjectId, successor.skillId, fixture.source.projectId, fixture.sourceSkill.skillId)
         ResponseEntity<String> directResponse = bearerGet(token, "api${summaryPath(fixture)}")
+        ResponseEntity<String> successorSummary = bearerGet(token, "api/projects/${viewingProjectId}/skills/${successor.skillId}/summary")
+        ResponseEntity<String> successorPath = bearerGet(token, "api/projects/${viewingProjectId}/skills/${successor.skillId}/learningPath")
+        ResponseEntity<String> directPath = bearerGet(token, "api/projects/${viewingProjectId}/skills/${fixture.sourceSkill.skillId}/learningPath?crossProjectId=${fixture.source.projectId}")
 
         then:
         directResponse.statusCode == HttpStatus.OK
@@ -131,6 +136,58 @@ class InheritedSkillReadAccessSpec extends DefaultIntSpec {
         direct.points == 100
         direct.todaysPoints == 100
         direct.achievedOn
+        successorSummary.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(successorSummary.body).dependencyInfo.achieved == true
+        successorPath.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(successorPath.body).dependencies.first().achieved == true
+        directPath.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(directPath.body).nextAvailableItem.skillId == successor.skillId
+    }
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def "proxy learner records are available only through an enabled global badge associated with the viewing project"() {
+        Map fixture = createFixture()
+        String viewingProjectId = fixture.view.projectId
+        SkillsService sourceOwner = fixture.sourceOwner
+        sourceOwner.addSkill(fixture.sourceSkill, fixture.learner.userName, new Date())
+        Map unrelatedBadge = [badgeId: 'globalBadge1', name: 'Unrelated Global Badge']
+        sourceOwner.createGlobalBadge(unrelatedBadge)
+        sourceOwner.assignSkillToGlobalBadge(fixture.source.projectId, unrelatedBadge.badgeId, fixture.sourceSkill.skillId)
+        unrelatedBadge.enabled = true
+        sourceOwner.updateGlobalBadge(unrelatedBadge)
+        skillsService.setProxyCredentials(viewingProjectId, skillsService.getClientSecret(viewingProjectId))
+        String token = skillsService.wsHelper.getTokenForUser(fixture.learner.userName)
+
+        when:
+        ResponseEntity<String> unrelated = bearerGet(token, "api${summaryPath(fixture)}")
+
+        then:
+        unrelated.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(unrelated.body).points == null
+
+        when:
+        Map badge = [badgeId: 'globalBadge2', name: 'Shared Global Badge']
+        sourceOwner.createGlobalBadge(badge)
+        sourceOwner.assignSkillToGlobalBadge(fixture.source.projectId, badge.badgeId, fixture.sourceSkill.skillId)
+        sourceOwner.grantGlobalBadgeAdminRole(badge.badgeId, skillsService.userName)
+        skillsService.assignSkillToGlobalBadge(projectId: viewingProjectId, badgeId: badge.badgeId, skillId: fixture.viewSkill.skillId)
+        ResponseEntity<String> disabled = bearerGet(token, "api${summaryPath(fixture)}")
+
+        then:
+        disabled.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(disabled.body).points == null
+
+        when:
+        badge.enabled = true
+        skillsService.updateGlobalBadge(badge)
+        ResponseEntity<String> associated = bearerGet(token, "api${summaryPath(fixture)}")
+
+        then:
+        associated.statusCode == HttpStatus.OK
+        Map summary = new JsonSlurper().parseText(associated.body) as Map
+        !summary.readOnly
+        summary.points == 100
+        summary.achievedOn
     }
 
     def "inherited quiz content does not expose attempt identifiers or quiz learner state"() {

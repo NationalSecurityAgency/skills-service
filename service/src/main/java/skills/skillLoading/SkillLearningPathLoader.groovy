@@ -19,11 +19,12 @@ import org.apache.commons.lang3.StringUtils
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
-import skills.auth.UserInfoService
 import skills.controller.result.model.SkillDefGraphRes
 import skills.controller.result.model.SkillsGraphRes
 import skills.services.BadgeUtils
+import skills.services.DependencyValidator
 import skills.services.admin.SkillsDepsService
+import skills.services.admin.UserCommunityService
 import skills.skillLoading.SharedSkillAccessService.ReadAccess
 import skills.skillLoading.model.SkillDependencyInfo
 import skills.skillLoading.model.SkillDependencyInfo.SkillRelationship
@@ -53,7 +54,10 @@ class SkillLearningPathLoader {
     SharedSkillAccessService sharedSkillAccessService
 
     @Autowired
-    UserInfoService userInfoService
+    DependencyValidator dependencyValidator
+
+    @Autowired
+    UserCommunityService userCommunityService
 
     @Autowired
     SkillRelDefRepo skillRelDefRepo
@@ -68,10 +72,12 @@ class SkillLearningPathLoader {
     SkillSummary loadSharedSkillSummary(String projectId, String userId, String crossProjectId, String skillId, String subjectId) {
         ReadAccess access = sharedSkillAccessService.resolveReadAccess(projectId, crossProjectId, skillId)
         boolean includeProgress = skillsDepsService.canReadProjectProgress(crossProjectId, userId)
-        // An explicit share on this project's learning path authorizes the embedded client for this skill only.
-        if (!includeProgress && access == ReadAccess.ExplicitShare && userInfoService.currentUser?.proxied &&
-                userInfoService.canReadProjectProgress(projectId, userId)) {
-            includeProgress = skillsDepsService.checkIfSkillInAnotherProjectPartOfLearningPath(projectId, crossProjectId, skillId)
+        if (!includeProgress && access != ReadAccess.Inherited && dependencyValidator.isScopedProxyForLearner(projectId, userId)) {
+            boolean directShare = access == ReadAccess.ExplicitShare &&
+                    skillsDepsService.checkIfSkillInAnotherProjectPartOfLearningPath(projectId, crossProjectId, skillId)
+            includeProgress = directShare || skillRelDefRepo.findEnabledGlobalBadgeIdsForSharedSkill(projectId, crossProjectId, skillId).any { Integer badgeId ->
+                !userCommunityService.isUserCommunityOnlyGlobalBadge(badgeId) || userCommunityService.isUserCommunityMember(userId)
+            }
         }
         // The summary loader keeps its normal eligibility check for full-access reads.
         return skillsLoader.loadSkillSummary(projectId, userId, crossProjectId, skillId, subjectId, access == ReadAccess.Inherited, includeProgress)
@@ -90,7 +96,7 @@ class SkillLearningPathLoader {
         SkillsGraphRes graph = skillsDepsService.getUserDependentSkillsGraph(projectId, userId, version,
                 sharedSkill ? crossProjectId : projectId, skillId)
         Set<Integer> successorIds = graph.edges.collect { SkillsGraphRes.Edge edge -> edge.fromId }.toSet()
-        result.nextItems = graph.nodes.findAll { SkillDefGraphRes node -> successorIds.contains(node.id) }
+        result.nextItems = graph.nodes.findAll { SkillDefGraphRes node -> successorIds.contains(node.id) && node.type != SkillDef.ContainerType.SkillsGroup }
         Set<Integer> currentIds = graph.edges.collect { SkillsGraphRes.Edge edge -> edge.toId }.toSet()
         if (graph.nodes.any { SkillDefGraphRes node -> currentIds.contains(node.id) && node.achieved }) {
             result.nextAvailableItem = resolveNextAvailableItem(projectId, userId, version,
@@ -108,7 +114,8 @@ class SkillLearningPathLoader {
                                                       List<SkillDefGraphRes> successors) {
         Map<Integer, Requirements> requirementsBySkill = [:]
         Map<Integer, Boolean> achievementBySkill = [:]
-        Map<String, Boolean> readableProgressProjects = [(projectId): true]
+        Map<String, Boolean> readableProgressProjects = [:]
+        Set<Integer> readableShared = dependencyValidator.readableSharedPrerequisiteIds(projectId, userId)
         Set<Candidate> visited = []
         for (SkillDefGraphRes successor : successors.findAll { SkillDefGraphRes node -> node.achieved == false }) {
             SkillDef root = skillDefRepo.findByProjectIdAndSkillIdIgnoreCaseAndType(successor.projectId, successor.skillId, successor.type)
@@ -119,7 +126,8 @@ class SkillLearningPathLoader {
                 Candidate candidate = pending.removeFirst()
                 if (!visited.add(candidate)) continue
                 SkillDef definition = skillDefRepo.findById(candidate.skillRefId).orElse(null)
-                if (!definition || (definition.projectId == currentProjectId && definition.skillId.equalsIgnoreCase(currentSkillId)) ||
+                if (!definition || definition.type == SkillDef.ContainerType.SkillsGroup ||
+                        (definition.projectId == currentProjectId && definition.skillId.equalsIgnoreCase(currentSkillId)) ||
                         definition.enabled == 'false' ||
                         (definition.type == SkillDef.ContainerType.Badge && !BadgeUtils.withinActiveTimeframe(definition)) ||
                         (version != null && version != -1 && definition.version > version)) continue
@@ -133,7 +141,7 @@ class SkillLearningPathLoader {
                 List<AccessNode> visibleInContext = candidate.includeNativeRequirements ?
                         requirements.nativeRequirements + requirements.badgeRequirements : requirements.badgeRequirements
                 visibleInContext.each { AccessNode requirement ->
-                    if (readableProgressProjects.computeIfAbsent(requirement.projectId) { String id ->
+                    if (readableShared.contains(requirement.id) || readableProgressProjects.computeIfAbsent(requirement.projectId) { String id ->
                         skillsDepsService.canAccessProject(id) && skillsDepsService.canReadProjectProgress(id, userId)
                     }) {
                         visible.putIfAbsent(requirement.id, requirement)

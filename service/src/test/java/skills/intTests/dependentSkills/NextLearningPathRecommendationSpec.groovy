@@ -22,6 +22,9 @@ import skills.intTests.utils.SkillsService
 import skills.storage.model.auth.RoleName
 import skills.storage.model.auth.UserRole
 import skills.storage.model.SkillDef
+import skills.storage.model.SkillRelDef
+import skills.storage.repos.SkillDefRepo
+import skills.storage.repos.SkillRelDefRepo
 import skills.storage.repos.UserRepo
 import skills.storage.repos.UserRoleRepo
 
@@ -32,6 +35,35 @@ class NextLearningPathRecommendationSpec extends DefaultIntSpec {
 
     @Autowired
     UserRoleRepo userRoleRepo
+
+    @Autowired
+    SkillDefRepo skillDefRepo
+
+    @Autowired
+    SkillRelDefRepo skillRelDefRepo
+
+    def "a legacy skills group cannot replace a supported successor recommendation"() {
+        Map fixture = createFixture(1)
+        String projectId = fixture.project.projectId
+        Map current = fixture.skills.first()
+        Map group = SkillsFactory.createSkillsGroup(1, 1, 10)
+        skillsService.createSkill(group)
+        skillsService.assignSkillToSkillsGroup(group.skillId, SkillsFactory.createSkill(1, 1, 3))
+        group.enabled = true
+        skillsService.createSkill(group)
+        // Insert the kind of relationship older deployments could create through the admin API.
+        SkillDef groupDef = skillDefRepo.findByProjectIdAndSkillIdIgnoreCaseAndType(projectId, group.skillId, SkillDef.ContainerType.SkillsGroup)
+        SkillDef currentDef = skillDefRepo.findByProjectIdAndSkillIdIgnoreCaseAndType(projectId, current.skillId, SkillDef.ContainerType.Skill)
+        skillRelDefRepo.save(new SkillRelDef(parent: groupDef, child: currentDef, type: SkillRelDef.RelationshipType.Dependence))
+        Map successor = SkillsFactory.createSkill(1, 1, 2)
+        skillsService.createSkill(successor)
+        skillsService.addLearningPathPrerequisite(projectId, successor.skillId, current.skillId)
+        complete(fixture, current)
+
+        expect:
+        path(fixture).nextItems*.skillId == [successor.skillId]
+        path(fixture).nextAvailableItem.skillId == successor.skillId
+    }
 
     def "recommend the next available prerequisite and advance through the chain"() {
         Map fixture = createFixture(5)

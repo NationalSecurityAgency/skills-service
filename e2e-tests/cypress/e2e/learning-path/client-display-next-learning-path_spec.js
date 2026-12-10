@@ -147,6 +147,22 @@ describe('Up Next learning path navigation', () => {
     cy.wrapIframe().find('[data-cy="crossProjAlert"]').should('not.exist')
   })
 
+  it('unlocks a local successor after claiming a directly shared prerequisite in the embedded Skills Client', () => {
+    cy.createProject(2)
+    cy.createSubject(2, 1)
+    cy.createSkill(2, 1, 1, { numPerformToCompletion: 1, selfReportingType: 'HonorSystem' })
+    cy.addCrossProjectLearningPathItem(2, 1, 1, 2)
+
+    const skillPath = '/subjects/subj1/skills/skill2'
+    cy.visit(`/test-skills-client/proj1?skillsClientDisplayPath=${encodeURIComponent(skillPath)}`)
+    cy.wrapIframe().find('[data-cy="skillLink-proj2-skill1"]').click()
+    cy.wrapIframe().find('[data-cy="claimPointsBtn"]').should('be.enabled').click()
+    cy.wrapIframe().find('[data-cy="achievementDate"]').should('be.visible')
+    cy.wrapIframe().find('[data-cy="nextLearningPathHintItem_skill2"]').should('be.visible').click()
+    cy.wrapIframe().find('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 2')
+    cy.wrapIframe().find('[data-cy="claimPointsBtn"]').should('be.enabled')
+  })
+
   ;['/test-skills-display/proj1', '/progress-and-rankings/projects/proj1'].forEach((projectPath) => {
     it(`returns from an achieved shared prerequisite to a local successor in ${projectPath}`, () => {
       cy.createProject(2)

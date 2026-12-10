@@ -18,11 +18,15 @@ package skills.services
 import groovy.transform.CompileStatic
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
+import skills.auth.UserInfoService
 import skills.controller.exceptions.SkillException
+import skills.services.admin.InviteOnlyProjectService
+import skills.services.admin.UserCommunityService
 import skills.storage.model.SkillDef
 import skills.storage.model.SkillDefParent
 import skills.storage.model.SkillShareDef
 import skills.storage.repos.SkillRelDefRepo
+import skills.storage.repos.SkillRelDefRepo.AccessNode
 import skills.storage.repos.SkillShareDefRepo
 
 @Component
@@ -37,6 +41,32 @@ class DependencyValidator {
 
     @Autowired
     GlobalBadgesService globalBadgesService
+
+    @Autowired
+    UserInfoService userInfoService
+
+    @Autowired
+    InviteOnlyProjectService inviteOnlyProjectService
+
+    @Autowired
+    UserCommunityService userCommunityService
+
+    boolean isScopedProxyForLearner(String projectId, String userId) {
+        return projectId && userInfoService.currentUser?.proxied && userInfoService.canReadProjectProgress(projectId, userId)
+    }
+
+    Set<Integer> readableSharedPrerequisiteIds(String projectId, String userId) {
+        if (!isScopedProxyForLearner(projectId, userId)) return Collections.emptySet()
+
+        boolean communityMember = userCommunityService.isUserCommunityMember(userInfoService.currentUserId)
+        Map<String, Boolean> visibleProjects = [:]
+        return skillRelDefRepo.findExplicitlySharedPrerequisites(projectId).findAll { AccessNode skill ->
+            visibleProjects.computeIfAbsent(skill.projectId) { String sourceProjectId ->
+                !inviteOnlyProjectService.isInviteOnlyProject(sourceProjectId) &&
+                        (communityMember || !userCommunityService.isUserCommunityOnlyProject(sourceProjectId))
+            }
+        }.collect { AccessNode skill -> skill.id }.toSet()
+    }
 
     void validateDependencyEligibility(String projectId, SkillDefParent skill) {
         if (!isDependencyEligible(projectId, skill)) {

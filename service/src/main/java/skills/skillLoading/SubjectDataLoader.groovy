@@ -21,6 +21,7 @@ import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
 import skills.controller.result.model.SkillTagRes
+import skills.services.DependencyValidator
 import skills.services.admin.skillReuse.SkillReuseIdUtil
 import skills.services.settings.ClientPrefKey
 import skills.services.settings.ClientPrefService
@@ -50,6 +51,9 @@ class SubjectDataLoader {
 
     @Autowired
     DependencySummaryLoader dependencySummaryLoader
+
+    @Autowired
+    DependencyValidator dependencyValidator
 
     @Autowired
     UserPerformedSkillRepo userPerformedSkillRepo
@@ -123,6 +127,8 @@ class SubjectDataLoader {
         List<UserPointsRepo.SkillWithChildAndAchievementIndicator> allProjectDepsAndAchievements = loadAllDepsWithAchievementIndicator(userId, projectId, version)
         Map<Integer, List<UserPointsRepo.SkillWithChildAndAchievementIndicator>> byParentId = allProjectDepsAndAchievements.groupBy { it.parentId }
         Map<String, Boolean> readableProgress = [:]
+        Set<Integer> readableShared = allProjectDepsAndAchievements.any { it.projectId != projectId } ?
+                dependencyValidator.readableSharedPrerequisiteIds(projectId, userId) : Collections.emptySet()
 
         List<SkillsAndPoints> skillsAndPoints = childrenWithUserPoints.collect { SkillDefAndUserPoints skillDefAndUserPoints ->
             UserPointsRepo.SkillRefIdWithPoints todaysPoints = todaysUserPoints.find({
@@ -144,7 +150,7 @@ class SubjectDataLoader {
             }
 
             SkillDependencySummary dependencyInfo = dependencySummaryLoader.summarizePrerequisites(
-                    userId, byParentId[skillDefAndUserPoints.skillDef.id], readableProgress)
+                    userId, byParentId[skillDefAndUserPoints.skillDef.id], readableProgress, readableShared)
             new SkillsAndPoints(skillDef: skillDefAndUserPoints.skillDef, points: points, todaysPoints: todayPoints, dependencyInfo: dependencyInfo,
                     copiedFromProjectName: skillDefAndUserPoints.copiedFromProjectName, approval: skillDefAndUserPoints.approval, attributes: skillDefAndUserPoints.attributes,
                     approverUserIdForDisplay: skillDefAndUserPoints.approverUserIdForDisplay)
