@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed } from 'vue'
 import VerticalProgressBar from '@/skills-display/components/progress/VerticalProgressBar.vue'
 
 const props = defineProps({
@@ -24,43 +24,37 @@ const props = defineProps({
   }
 })
 
-const numDependencies = ref(0)
-const percentComplete = ref(0)
-onMounted(() => {
-  numDependencies.value = 0;
-  let numCompleted = 0;
-  const alreadyCountedIds = [];
-  props.dependencies.forEach((dependency) => {
-    const { dependsOn } = dependency;
-    if (dependsOn) {
-      const lookup = `${dependsOn.projectId}-${dependsOn.skillId}`;
-      if (!alreadyCountedIds.includes(lookup)) {
-        numDependencies.value += 1;
-        if (dependency.achieved) {
-          numCompleted += 1;
-        }
-        alreadyCountedIds.push(lookup);
-      }
-    }
-  });
-  if (numDependencies.value > 0 && numCompleted > 0) {
-    percentComplete.value = Math.floor((numCompleted / numDependencies.value) * 100);
+const prerequisiteStatuses = computed(() => {
+  const statuses = new Map()
+  for (const { dependsOn, achieved } of props.dependencies) {
+    if (!dependsOn) continue
+    const key = JSON.stringify([dependsOn.projectId, dependsOn.skillId])
+    if (!statuses.has(key)) statuses.set(key, achieved)
   }
+  return [...statuses.values()]
 })
+const knownStatuses = computed(() => prerequisiteStatuses.value.filter((status) => status != null))
+const unavailable = computed(() => prerequisiteStatuses.value.length - knownStatuses.value.length)
+const percentComplete = computed(() => knownStatuses.value.length
+  ? Math.floor(knownStatuses.value.filter((status) => status === true).length / knownStatuses.value.length * 100)
+  : null)
 </script>
 
 <template>
   <div class="" data-cy="depsProgress">
     <div class="flex text-sm w-min-14rem items-center pb-1">
       <div class="flex-1">
-        <Tag data-cy="numDeps" severity="info">{{ numDependencies }}</Tag>
+        <Tag data-cy="numDeps" severity="info">{{ prerequisiteStatuses.length }}</Tag>
         Prerequisites
       </div>
-      <div data-cy="depsPercentComplete">
+      <div v-if="percentComplete !== null" data-cy="depsPercentComplete">
         {{ percentComplete }}%
       </div>
     </div>
-    <vertical-progress-bar :total-progress="percentComplete" :bar-size="5" />
+    <vertical-progress-bar v-if="percentComplete !== null" :total-progress="percentComplete" :bar-size="5" />
+    <p v-if="unavailable" class="mt-1 text-sm sd-theme-primary-color" data-cy="depsProgressUnavailable">
+      Progress unavailable for {{ unavailable }} {{ unavailable === 1 ? 'prerequisite' : 'prerequisites' }}.
+    </p>
   </div>
 </template>
 

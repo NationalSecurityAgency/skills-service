@@ -107,6 +107,19 @@ describe('Project learning path in skills display', () => {
     })
     cy.get('[data-cy="toNodeLink_skill3"]').click()
     cy.get('[data-cy="achievedCellUnavailable"]').should('have.text', 'Progress unavailable')
+    cy.get('[data-cy="numDeps"]').should('have.text', '2')
+    cy.get('[data-cy="depsPercentComplete"]').should('contain.text', '100%')
+    cy.get('[data-cy="depsProgressUnavailable"]').should('contain.text', 'Progress unavailable for 1 prerequisite')
+
+    cy.intercept({ method: 'GET', pathname: '/api/projects/proj1/skills/skill2/learningPath' }, (request) => {
+      request.continue((response) => {
+        response.body.dependencies.forEach((edge) => { edge.achieved = null })
+      })
+    })
+    cy.cdVisit('/subjects/subj1/skills/skill2')
+    cy.get('[data-cy="depsProgressUnavailable"]').should('contain.text', 'Progress unavailable for 1 prerequisite')
+    cy.get('[data-cy="depsPercentComplete"]').should('not.exist')
+    cy.get('[data-cy="depsProgress"] [role="progressbar"]').should('not.exist')
   })
 
   it('reflects completed and incomplete learning path skills in the progress summary', () => {
