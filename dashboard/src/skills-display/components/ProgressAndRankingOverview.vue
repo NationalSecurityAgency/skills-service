@@ -81,7 +81,12 @@ onMounted(() => {
     displayService.getSkillDependenciesGraphForProject().then((graph) => {
       if (graph?.edges?.length > 0) {
         const nodes = graph.nodes || []
-        learningPathProgress.value = { achieved: nodes.filter((node) => node.achieved).length, total: nodes.length }
+        const knownNodes = nodes.filter((node) => node.achieved != null)
+        learningPathProgress.value = {
+          achieved: knownNodes.filter((node) => node.achieved).length,
+          total: knownNodes.length,
+          unavailable: nodes.length - knownNodes.length,
+        }
       }
     })
   }

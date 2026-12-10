@@ -55,7 +55,7 @@ const learningPathProgress = computed(() => props.learningPathProgress)
 const totalSkills = computed(() => userProgress.value?.totalSkills || 0)
 const skillsAchieved = computed(() => userProgress.value?.skillsAchieved || 0)
 const skillsPercentAchieved = computed(() => calculateSkillsCompletionPercent(skillsAchieved.value, totalSkills.value))
-const hasLearningPath = computed(() => learningPathProgress.value.total > 0)
+const hasLearningPath = computed(() => learningPathProgress.value.total > 0 || learningPathProgress.value.unavailable > 0)
 const learningPathPercent = computed(() => Math.round((learningPathProgress.value.achieved / learningPathProgress.value.total) * 100))
 const viewLearningPath = () => router.push({ name: skillsDisplayInfo.getContextSpecificRouteName('projectLearningPathPage'), params: { projectId: attributes.projectId } })
 
@@ -126,6 +126,7 @@ const levelStats = computed(() => {
             v-if="hasLearningPath"
             class="rounded-lg border border-surface-50 dark:border-surface-800 px-4 py-2 flex items-center gap-3 md:w-96 text-left shadow-sm">
             <circle-progress
+              v-if="learningPathProgress.total"
               class="shrink-0"
               aria-hidden="true"
               :diameter="48"
@@ -142,9 +143,12 @@ const levelStats = computed(() => {
                 </span>
                 <span>Learning Path</span>
               </div>
-              <div class="text-sm whitespace-nowrap">
+              <div v-if="learningPathProgress.total" class="text-sm whitespace-nowrap">
                 <span class="text-orange-700 dark:text-orange-400 sd-theme-primary-color" data-cy="numAchievedLearningPathItems">{{ learningPathProgress.achieved }}</span> of <span data-cy="numTotalLearningPathItems">{{ learningPathProgress.total }}</span> <span class="ml-0">{{ pluralize.plural("item", learningPathProgress.total) }} achieved</span>
               </div>
+              <p v-if="learningPathProgress.unavailable" class="text-sm" data-cy="learningPathOverviewProgressUnavailable">
+                Progress unavailable for {{ learningPathProgress.unavailable }} {{ pluralize.plural('item', learningPathProgress.unavailable) }}.
+              </p>
             </div>
             <SkillsButton
               @click="viewLearningPath"
