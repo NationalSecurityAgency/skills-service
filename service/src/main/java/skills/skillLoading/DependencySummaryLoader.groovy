@@ -41,10 +41,15 @@ class DependencySummaryLoader {
     SkillDependencySummary loadDependencySummary(String userId, String projectId, String skillId) {
         List<PrerequisiteAchievement> prerequisites = userPointsRepo.findChildrenAndTheirAchievements(
                 userId, projectId, skillId, SkillRelDef.RelationshipType.Dependence, Integer.MAX_VALUE)
+        return summarizePrerequisites(userId, prerequisites, [:])
+    }
+
+    SkillDependencySummary summarizePrerequisites(String userId, List<? extends PrerequisiteAchievement> prerequisites,
+                                                   Map<String, Boolean> readableProgress) {
         if (!prerequisites) return null
 
         boolean canReadAllProgress = prerequisites*.projectId.toSet().every { String sourceProjectId ->
-            userInfoService.canReadProjectProgress(sourceProjectId, userId)
+            readableProgress.computeIfAbsent(sourceProjectId) { String id -> userInfoService.canReadProjectProgress(id, userId) }
         }
         return new SkillDependencySummary(numDirectDependents: prerequisites.size(),
                 achieved: canReadAllProgress ? prerequisites.every { PrerequisiteAchievement prerequisite -> prerequisite.achievementId != null } : null)

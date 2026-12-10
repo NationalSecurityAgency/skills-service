@@ -913,24 +913,22 @@ interface UserPointsRepo extends CrudRepository<UserPoints, Integer> {
         Integer getAchievementId()
     }
 
-    @Query('''select sdParent.id as parentId, sdChild.id as childId, achievement.id as achievementId
+    @Query('''select sdParent.id as parentId, sdChild.id as childId, sdChild.projectId as projectId, achievement.id as achievementId
     from SkillDef sdParent, SkillRelDef srd, SkillDef sdChild
     left join UserAchievement achievement on sdChild.projectId = achievement.projectId and sdChild.skillId = achievement.skillId and achievement.userId=?1
       where srd.parent=sdParent and  srd.child=sdChild and
       sdParent.projectId=?2 and srd.type=?3 and sdChild.version<=?4''')
     List<SkillWithChildAndAchievementIndicator> findAllChildrenAndTheirAchievementsForProject(String userId, String projectId, SkillRelDef.RelationshipType type, Integer version)
 
-    @Query('''select sdParent.id as parentId, sdChild.id as childId, achievement.id as achievementId
+    @Query('''select sdParent.id as parentId, sdChild.id as childId, sdChild.projectId as projectId, achievement.id as achievementId
     from SkillDef sdParent, SkillRelDef srd, SkillDef sdChild
     left join UserAchievement achievement on sdChild.projectId = achievement.projectId and sdChild.skillId = achievement.skillId and achievement.userId=?1
       where srd.parent=sdParent and  srd.child=sdChild and srd.type=?2 and sdChild.version<=?3''')
     List<SkillWithChildAndAchievementIndicator> findAllChildrenAndTheirAchievementsForGlobal(String userId, SkillRelDef.RelationshipType type, Integer version)
 
-    static interface SkillWithChildAndAchievementIndicator {
+    static interface SkillWithChildAndAchievementIndicator extends PrerequisiteAchievement {
         Integer getParentId()
         Integer getChildId()
-        @Nullable
-        Integer getAchievementId()
     }
     @Query(value = '''SELECT COUNT(distinct up.user_id) 
         from user_points up

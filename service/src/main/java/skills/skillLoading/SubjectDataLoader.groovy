@@ -122,6 +122,7 @@ class SubjectDataLoader {
 
         List<UserPointsRepo.SkillWithChildAndAchievementIndicator> allProjectDepsAndAchievements = loadAllDepsWithAchievementIndicator(userId, projectId, version)
         Map<Integer, List<UserPointsRepo.SkillWithChildAndAchievementIndicator>> byParentId = allProjectDepsAndAchievements.groupBy { it.parentId }
+        Map<String, Boolean> readableProgress = [:]
 
         List<SkillsAndPoints> skillsAndPoints = childrenWithUserPoints.collect { SkillDefAndUserPoints skillDefAndUserPoints ->
             UserPointsRepo.SkillRefIdWithPoints todaysPoints = todaysUserPoints.find({
@@ -142,14 +143,8 @@ class SubjectDataLoader {
                 }
             }
 
-            List<UserPointsRepo.SkillWithChildAndAchievementIndicator> dependents = byParentId[skillDefAndUserPoints.skillDef.id]
-            SkillDependencySummary dependencyInfo
-            if (dependents) {
-                dependencyInfo = dependents ? new SkillDependencySummary(
-                        numDirectDependents: dependents.size(),
-                        achieved: !dependents.find { it.getAchievementId() == null }
-                ) : null
-            }
+            SkillDependencySummary dependencyInfo = dependencySummaryLoader.summarizePrerequisites(
+                    userId, byParentId[skillDefAndUserPoints.skillDef.id], readableProgress)
             new SkillsAndPoints(skillDef: skillDefAndUserPoints.skillDef, points: points, todaysPoints: todayPoints, dependencyInfo: dependencyInfo,
                     copiedFromProjectName: skillDefAndUserPoints.copiedFromProjectName, approval: skillDefAndUserPoints.approval, attributes: skillDefAndUserPoints.attributes,
                     approverUserIdForDisplay: skillDefAndUserPoints.approverUserIdForDisplay)

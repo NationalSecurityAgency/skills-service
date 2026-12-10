@@ -495,22 +495,30 @@ class UserSkillLearningPathSecuritySpec extends DefaultIntSpec {
         grantSourceRole(viewer, sourceProjectId, RoleName.ROLE_PRIVATE_PROJECT_USER)
         grantSourceRole(learner, sourceProjectId, RoleName.ROLE_PRIVATE_PROJECT_USER)
         String summaryPath = "/projects/${projectId}/skills/${fixture.skills[1].skillId}/summary"
+        String subjectPath = "/projects/${projectId}/subjects/${fixture.skills[1].subjectId}/summary"
         Map query = [userId: learner.getUsername(learner.userName), idType: 'ID']
 
         when:
         Map preview = viewer.wsHelper.apiGet(summaryPath, query)
         Map own = learner.wsHelper.apiGet(summaryPath)
+        Map bulkPreview = viewer.wsHelper.apiGet(subjectPath, query).skills.find { Map skill -> skill.skillId == fixture.skills[1].skillId }
+        Map bulkOwn = learner.wsHelper.apiGet(subjectPath).skills.find { Map skill -> skill.skillId == fixture.skills[1].skillId }
 
         then:
         preview.dependencyInfo.numDirectDependents == 2
         preview.dependencyInfo.achieved == null
         own.dependencyInfo.achieved == true
+        bulkPreview.dependencyInfo == preview.dependencyInfo
+        bulkOwn.dependencyInfo == own.dependencyInfo
 
         when:
         grantSourceRole(viewer, sourceProjectId, RoleName.ROLE_PROJECT_APPROVER)
 
         then:
         viewer.wsHelper.apiGet(summaryPath, query).dependencyInfo.achieved == true
+        viewer.wsHelper.apiGet(subjectPath, query).skills.find { Map skill ->
+            skill.skillId == fixture.skills[1].skillId
+        }.dependencyInfo.achieved == true
     }
 
     private static ResponseEntity<String> loadIndirectSummary(SkillsService learner, Map fixture, int skillIndex, boolean withSubject) {
