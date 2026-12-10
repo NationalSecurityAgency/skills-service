@@ -220,6 +220,26 @@ class AdminAttributionIT extends DefaultIntSpec {
     }
 
     @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] != 'pki' })
+    def 'PKI rejects a valid acting-user DN that exceeds the header length limit'() {
+        given:
+        Map project = createProject()
+        users[0].createProject(project)
+        String actorDn = 'CN=Oversized Actor' + (',OU=' + ('x' * 60)) * 16
+        assert new X500Principal(actorDn).getName(X500Principal.RFC2253) == actorDn
+
+        when:
+        ResponseEntity<Map> response = attributedRequest(users[0], "/admin/projects/${project.projectId}",
+                HttpMethod.POST, project + [name: 'Must not change'], actorDn)
+
+        then:
+        response.statusCode == HttpStatus.BAD_REQUEST
+        response.body.errorCode == 'BadParam'
+        response.body.explanation == 'Admin attribution header must contain an X.500 DN of at most 1024 characters'
+        users[0].getProject(project.projectId).name == project.name
+        users[0].getUserActionsForProject(project.projectId).count == 1
+    }
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] != 'pki' })
     def 'PKI rejects the application user ID of an existing acting administrator'() {
         given:
         Map project = createProject()

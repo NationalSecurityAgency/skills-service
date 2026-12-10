@@ -45,6 +45,7 @@ class AdminAttributionInterceptor implements HandlerInterceptor, WebMvcConfigure
     static final String RESOURCE_ATTRIBUTE = 'adminAttributionResource'
     static final String REQUESTER_ATTRIBUTE = 'adminAttributionRequester'
     static final int MAX_USER_ID_LENGTH = 255
+    private static final int MAX_ACTING_USER_DN_LENGTH = 1024
 
     private final RequestMatcher scopedRoutes = new OrRequestMatcher([
             '/admin/projects/{projectId}/**',
@@ -143,6 +144,8 @@ class AdminAttributionInterceptor implements HandlerInterceptor, WebMvcConfigure
     }
 
     private static void validateActingUserDn(String dn, String projectId) {
+        SkillsValidator.isTrue(dn.length() <= MAX_ACTING_USER_DN_LENGTH,
+                "Admin attribution header must contain an X.500 DN of at most ${MAX_ACTING_USER_DN_LENGTH} characters", projectId)
         String message = 'Admin attribution header must contain a valid X.500 DN'
         SkillsValidator.isTrue(dn.trim() && !(dn =~ /[\p{Cntrl}]/), message, projectId)
         try {
