@@ -107,8 +107,8 @@ class UserInfoService {
     boolean canReadProjectProgress(String projectId, String userId) {
         UserInfo caller = getCurrentUser()
         if (!caller?.username || !userId) return false
+        if (caller.proxied) return caller.proxyingSystemId == projectId && caller.username.equalsIgnoreCase(userId)
         if (caller.username.equalsIgnoreCase(userId)) return true
-        if (caller.proxied) return false
 
         boolean root = caller.authorities?.any { authority ->
             authority instanceof UserSkillsGrantedAuthority && authority.role?.roleName == RoleName.ROLE_SUPER_DUPER_USER

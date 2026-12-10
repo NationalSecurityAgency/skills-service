@@ -76,6 +76,39 @@ class InheritedSkillReadAccessSpec extends DefaultIntSpec {
         !response.body.contains('Secret source approval request')
     }
 
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def "project-scoped proxy tokens only receive learner progress from their own project"() {
+        Map fixture = createFixture()
+        SkillsService learner = fixture.learner
+        String viewingProjectId = fixture.view.projectId
+        skillsService.addSkill(fixture.viewSkill, learner.userName, new Date())
+        fixture.sourceOwner.addSkill(fixture.sourceSkill, learner.userName, new Date())
+        skillsService.setProxyCredentials(viewingProjectId, skillsService.getClientSecret(viewingProjectId))
+        String token = skillsService.wsHelper.getTokenForUser(learner.userName)
+
+        when:
+        Map ownSourceSummary = learner.wsHelper.apiGet(summaryPath(fixture))
+        ResponseEntity<String> sourceResponse = bearerGet(token, "api${summaryPath(fixture)}")
+        ResponseEntity<String> localResponse = bearerGet(token, "api/projects/${viewingProjectId}/skills/${fixture.viewSkill.skillId}/summary")
+
+        then:
+        ownSourceSummary.points == 100
+        ownSourceSummary.todaysPoints == 100
+        ownSourceSummary.achievedOn
+        sourceResponse.statusCode == HttpStatus.OK
+        Map inherited = new JsonSlurper().parseText(sourceResponse.body) as Map
+        inherited.skill == fixture.sourceSkill.name
+        inherited.readOnly
+        inherited.points == null
+        inherited.todaysPoints == null
+        inherited.achievedOn == null
+        localResponse.statusCode == HttpStatus.OK
+        Map local = new JsonSlurper().parseText(localResponse.body) as Map
+        local.points == 100
+        local.todaysPoints == 100
+        local.achievedOn
+    }
+
     def "inherited quiz content does not expose attempt identifiers or quiz learner state"() {
         Map fixture = createFixture(SkillDef.SelfReportingType.Quiz)
         SkillsService learner = fixture.learner
@@ -179,7 +212,7 @@ class InheritedSkillReadAccessSpec extends DefaultIntSpec {
         sourceOwner.addLearningPathPrerequisite(intermediate.projectId, badge.badgeId, source.projectId, sourceSkills[0].skillId)
         sourceOwner.shareSkill(intermediate.projectId, intermediateSkills[0].skillId, view.projectId)
         skillsService.addLearningPathPrerequisite(view.projectId, viewSkills[1].skillId, intermediate.projectId, intermediateSkills[0].skillId)
-        return [view: view, intermediate: intermediate, source: source, sourceSkill: sourceSkills[0],
+        return [view: view, viewSkill: viewSkills[0], intermediate: intermediate, source: source, sourceSkill: sourceSkills[0],
                 sourceOwner: sourceOwner, learner: learner, quiz: quiz]
     }
 
