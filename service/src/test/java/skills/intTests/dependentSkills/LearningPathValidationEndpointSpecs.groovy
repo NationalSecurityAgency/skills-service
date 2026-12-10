@@ -24,6 +24,54 @@ import static skills.intTests.utils.SkillsFactory.*
 
 class LearningPathValidationEndpointSpecs extends DefaultIntSpec {
 
+    def "skills groups cannot be learning-path dependencies but their member skills can"() {
+        Map project = createProject(1)
+        Map subject = createSubject(1, 1)
+        Map group = createSkillsGroup(1, 1, 10)
+        List<Map> skills = createSkills(3, 1, 1)
+        skillsService.createProjectAndSubjectAndSkills(project, subject, [skills[0], skills[1], group])
+        skillsService.assignSkillToSkillsGroup(group.skillId, skills[2])
+        String projectId = project.projectId
+        String skillId = skills[0].skillId
+        String groupId = group.skillId
+        String memberId = skills[2].skillId
+        String reason = 'Skills groups cannot be added to a learning path. Only skills and badges are supported.'
+
+        when:
+        Map groupAsPrerequisite = skillsService.vadlidateLearningPathPrerequisite(projectId, skillId, projectId, groupId)
+        Map groupAsDependent = skillsService.vadlidateLearningPathPrerequisite(projectId, groupId, projectId, skillId)
+
+        then:
+        [groupAsPrerequisite, groupAsDependent].every { Map result ->
+            !result.possible && result.failureType == DependencyCheckResult.FailureType.NotEligible.toString() && result.reason == reason
+        }
+
+        when:
+        skillsService.addLearningPathPrerequisite(projectId, skillId, groupId)
+
+        then:
+        SkillsClientException prerequisiteError = thrown(SkillsClientException)
+        prerequisiteError.message.contains(reason)
+
+        when:
+        skillsService.addLearningPathPrerequisite(projectId, groupId, skillId)
+
+        then:
+        SkillsClientException dependentError = thrown(SkillsClientException)
+        dependentError.message.contains(reason)
+
+        when:
+        Map memberAsPrerequisite = skillsService.vadlidateLearningPathPrerequisite(projectId, skillId, projectId, memberId)
+        skillsService.addLearningPathPrerequisite(projectId, skillId, memberId)
+        String otherSkillId = skills[1].skillId
+        Map memberAsDependent = skillsService.vadlidateLearningPathPrerequisite(projectId, memberId, projectId, otherSkillId)
+        skillsService.addLearningPathPrerequisite(projectId, memberId, otherSkillId)
+
+        then:
+        memberAsPrerequisite.possible
+        memberAsDependent.possible
+    }
+
     def "skill1 -> skill2 -> skill1 circular dep"() {
         def p1 = createProject(1)
         def p1subj1 = createSubject(1, 1)

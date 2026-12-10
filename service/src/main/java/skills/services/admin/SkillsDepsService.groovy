@@ -483,6 +483,12 @@ class SkillsDepsService {
 
     @Profile
     DependencyCheckResult validateLearningPathItem(SkillDef skillDef, SkillDef prereqSkillDef) {
+        if (skillDef.type == SkillDef.ContainerType.SkillsGroup || prereqSkillDef.type == SkillDef.ContainerType.SkillsGroup) {
+            return new DependencyCheckResult(possible: false,
+                    failureType: DependencyCheckResult.FailureType.NotEligible,
+                    reason: 'Skills groups cannot be added to a learning path. Only skills and badges are supported.')
+        }
+
         assert skillDef.skillId != prereqSkillDef.skillId || skillDef.projectId != prereqSkillDef.projectId
 
         if ("false" == skillDef.enabled) {
