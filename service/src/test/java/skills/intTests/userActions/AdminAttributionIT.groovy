@@ -65,7 +65,7 @@ import static skills.intTests.utils.SkillsFactory.createSubject
         'skills.authorization.corsAdminEndpointsCredentialedAllowedOriginPatterns=https://trusted.example'
 ])
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
-class AdminAttributionIT extends DefaultIntSpec {
+class AdminAttriExclude cross-quiz question copies and preflight validation from admin attribution.butionIT extends DefaultIntSpec {
     static final String HEADER = 'X-Test-Admin-User'
 
     @Autowired
@@ -385,6 +385,54 @@ class AdminAttributionIT extends DefaultIntSpec {
 
         where:
         [copyType, rootActor, method] << [['quiz', 'project', 'cross-project'], [false, true], [HttpMethod.POST, HttpMethod.PUT]].combinations()
+    }
+
+    def 'cross-quiz question copies and validation ignore attribution regardless of acting-user permissions'() {
+        given:
+        SkillsService requester = users[0]
+        SkillsService actor = users[1]
+        Map source = QuizDefFactory.createQuiz(1)
+        Map destination = QuizDefFactory.createQuiz(2)
+        requester.createQuizDef(source)
+        requester.createQuizDef(destination)
+        if (actorIsSourceAdmin) {
+            requester.addQuizUserRole(source.quizId, actor.userName, RoleName.ROLE_QUIZ_ADMIN.name())
+        }
+        Map question = requester.createQuizQuestionDef(QuizDefFactory.createChoiceQuestion(1, 1, 2)).body
+        String claim = actingIdentity(actor)
+        String questionsPath = "/admin/quiz-definitions/${source.quizId}/questions"
+        String validationPath = "${questionsPath}/validateCopy"
+        String copyPath = "${questionsPath}/copy/${destination.quizId}"
+
+        when:
+        ResponseEntity<Map> validation = attributedRequest(requester, validationPath, HttpMethod.POST,
+                [destinationQuizId: destination.quizId, numberOfQuestions: 1], claim)
+        ResponseEntity<Map> copy = attributedRequest(requester, copyPath, method, [question.id], claim)
+        List<Map> questionActions = requester.getUserActionsForQuiz(destination.quizId).data.findAll { Map row ->
+            row.item == 'Question'
+        }
+
+        then:
+        validation.statusCode == HttpStatus.OK
+        validation.body.isAllowed
+        copy.statusCode == HttpStatus.OK
+        requester.getQuizQuestionDefs(destination.quizId).questions*.question == [question.question]
+        questionActions.size() == 1
+        questionActions[0].action == 'Create'
+        questionActions[0].userId == requester.userName.toLowerCase(Locale.ROOT)
+        !requester.getQuizUserActionAttributes(destination.quizId, questionActions[0].id as Long)
+                .containsKey('requestingSystemUserId')
+        messages().size() == 2
+        messages().every { String message ->
+            message.contains("userId=[${requester.userName.toLowerCase(Locale.ROOT)}]") &&
+                    message.contains("claimedActingUserId=[${claim}]") &&
+                    message.contains('resource=[-] attributionStatus=[ignored_unscoped] httpStatus=[200]')
+        }
+        messages()[0].contains("method=[POST] path=[${validationPath}]")
+        messages()[1].contains("method=[${method}] path=[${copyPath}]")
+
+        where:
+        [actorIsSourceAdmin, method] << [[true, false], [HttpMethod.POST, HttpMethod.PUT]].combinations()
     }
 
     def 'subject bean attributes survive attributed history serialization'() {

@@ -56,6 +56,8 @@ class AdminAttributionInterceptor implements HandlerInterceptor, WebMvcConfigure
             '/admin/projects/{projectId}/copy',
             '/admin/projects/{projectId}/copy/projects/{otherProjectId}/**',
             '/admin/quiz-definitions/{quizId}/copy',
+            '/admin/quiz-definitions/{quizId}/questions/copy/{toQuizId}',
+            '/admin/quiz-definitions/{quizId}/questions/validateCopy',
     ].collect { String pattern -> (RequestMatcher) PathPatternRequestMatcher.pathPattern(pattern) })
 
     @Autowired
