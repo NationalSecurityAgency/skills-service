@@ -1,0 +1,63 @@
+/*
+ * Copyright 2026 SkillTree
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import { afterEach, describe, expect, it } from 'vitest'
+import { mount } from '@vue/test-utils'
+import ToastUiEditor from './ToastUiEditor.vue'
+
+describe('Switching HTML blocks to WYSIWYG', () => {
+  let wrapper
+
+  afterEach(() => {
+    wrapper?.vm.invoke('destroy')
+    wrapper?.unmount()
+  })
+
+  it.each([
+    ['a declaration', '<!DOCTYPE html>'],
+    ['a CDATA section', '<![CDATA[Example]]>'],
+    ['a processing instruction', '<?xml version="1.0"?>'],
+    ['an empty comment', '<!---->'],
+  ])('preserves visible content when a Markdown description contains %s', (_, block) => {
+    const description = `First paragraph\n\n${block}<p>Second paragraph</p>`
+    wrapper = mount(ToastUiEditor, {
+      attachTo: document.body,
+      props: {
+        initialEditType: 'markdown',
+        options: { autofocus: false, usageStatistics: false },
+      },
+    })
+
+    wrapper.vm.invoke('setMarkdown', description, false)
+    expect(wrapper.vm.invoke('getMarkdown')).toBe(description)
+
+    wrapper.vm.invoke('changeMode', 'wysiwyg', true)
+    const paragraphs = wrapper.findAll('.toastui-editor-ww-container [contenteditable="true"] p')
+    expect(paragraphs.map((paragraph) => paragraph.text()).filter(Boolean)).toEqual(['First paragraph', 'Second paragraph'])
+  })
+
+  it('preserves paragraph breaks when opening and switching a mixed description back to Markdown', () => {
+    wrapper = mount(ToastUiEditor, {
+      attachTo: document.body,
+      props: {
+        initialValue: 'First paragraph\n\n  <p>Second paragraph</p><p>Third paragraph</p>\n\nFourth paragraph',
+        options: { autofocus: false, usageStatistics: false },
+      },
+    })
+
+    wrapper.vm.invoke('changeMode', 'markdown', true)
+    expect(wrapper.vm.invoke('getMarkdown')).toBe('First paragraph\n\nSecond paragraph\n\nThird paragraph\n\nFourth paragraph')
+  })
+})

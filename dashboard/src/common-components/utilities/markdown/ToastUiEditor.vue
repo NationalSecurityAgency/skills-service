@@ -26,17 +26,52 @@ const editorEvents = [
 import Editor from '@toast-ui/editor';
 import { onMounted } from 'vue';
 
-const normalizeHtmlBlocks = () => ({
-  markdownParsers: {
-    htmlBlock(node) {
-      // Toast UI's WYSIWYG converter expects an HTML block to start with its tag.
-      // Normalize the parsed block without changing the Markdown source or code blocks.
-      if (node.literal) {
-        node.literal = node.literal.trimStart();
+// Match the comments that Toast UI can already convert to its WYSIWYG comment node.
+const toastUiHtmlComment = /<! ---->|<!--(?:-?[^>-])(?:-?[^-])*-->/;
+
+const isNonEmptyParagraph = (node) => node?.type.name === 'paragraph' && node.childCount > 0;
+
+const preserveHtmlParagraphBreaks = (editor) => {
+  const convertors = editor.convertor.toWwConvertors;
+  const convertHtmlBlock = convertors.htmlBlock;
+  // Toast UI uses an empty paragraph to represent a Markdown paragraph break, but
+  // its HTML block converter doesn't insert one between adjacent paragraphs.
+  convertors.htmlBlock = (state, node) => {
+    const blocks = state.top().content;
+    const firstHtmlBlock = blocks.length;
+    convertHtmlBlock(state, node);
+
+    const paragraph = state.schema.nodes.paragraph;
+    for (let index = blocks.length - 1; index >= Math.max(firstHtmlBlock, 1); index--) {
+      if (isNonEmptyParagraph(blocks[index - 1]) && isNonEmptyParagraph(blocks[index])) {
+        blocks.splice(index, 0, paragraph.create());
       }
+    }
+    if (blocks.length > firstHtmlBlock && isNonEmptyParagraph(blocks.at(-1)) && node.next?.type === 'paragraph') {
+      blocks.push(paragraph.create());
+    }
+  };
+};
+
+const normalizeHtmlBlocks = ({ instance }) => {
+  let preservesParagraphBreaks = false;
+  return {
+    markdownParsers: {
+      htmlBlock(node) {
+        if (!preservesParagraphBreaks) {
+          preserveHtmlParagraphBreaks(instance);
+          preservesParagraphBreaks = true;
+        }
+        if (node.literal) {
+          const html = node.literal.trimStart();
+          // Give unsupported non-element blocks a tag so Toast UI can sanitize and parse the fragment.
+          const needsElement = /^<[!?]/.test(html) && !toastUiHtmlComment.test(html);
+          node.literal = needsElement ? `<div>${html}</div>` : html;
+        }
+      },
     },
-  },
-});
+  };
+};
 
 const props = defineProps({
   id: {

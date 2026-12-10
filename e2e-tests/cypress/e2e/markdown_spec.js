@@ -198,9 +198,10 @@ describe('Markdown Tests', () => {
     describe('HTML in Markdown descriptions', () => {
         const editor = '[data-cy="markdownEditorInput"]';
         const modeSwitch = `${editor} .toastui-editor-mode-switch`;
+        const plainParagraph = 'Skill description';
         const htmlParagraph = 'HTML paragraph';
         // Indent the HTML block after a plain paragraph so trimming the description preserves the indentation.
-        const description = `Skill description\n\n  <p>${htmlParagraph}</p>`;
+        const description = `${plainParagraph}\n\n  <p>${htmlParagraph}</p>`;
 
         beforeEach(() => {
             cy.createSkill();
@@ -211,12 +212,22 @@ describe('Markdown Tests', () => {
                 .should('be.visible').type(description);
         });
 
-        it('switches back to WYSIWYG after previewing HTML in Markdown', () => {
+        it('keeps two distinct paragraphs after switching editor modes and saving', () => {
             cy.get(`${editor} .toastui-editor-tabs`).contains('Preview').click();
             cy.get(`${editor} .toastui-editor-md-preview`).contains('p', htmlParagraph).should('be.visible');
 
             cy.get(modeSwitch).contains('WYSIWYG').click();
             cy.get(markdownInput).should('be.visible').and('contain.text', htmlParagraph);
+
+            cy.get(modeSwitch).contains('Markdown').click();
+            cy.get(markdownInput).should('not.be.visible');
+            cy.clickSaveDialogBtn();
+
+            cy.get('[data-cy="skillOverviewDescription"]').within(() => {
+                cy.get('p').should('have.length', 2);
+                cy.get('p').eq(0).should('be.visible').and('have.text', plainParagraph);
+                cy.get('p').eq(1).should('be.visible').and('have.text', htmlParagraph);
+            });
         });
 
         it('opens the editor after saving a Markdown description containing HTML', () => {
