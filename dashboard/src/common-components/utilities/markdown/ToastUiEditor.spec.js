@@ -52,6 +52,72 @@ describe('Switching HTML blocks to WYSIWYG', () => {
     expect(paragraphs.map((paragraph) => paragraph.text()).filter(Boolean)).toEqual(['First paragraph', 'Second paragraph'])
   })
 
+  it.each([
+    ['HTML comment', '<!-- first line\nsecond line -->'],
+    ['CDATA section', '<![CDATA[first line\nsecond line]]>'],
+    ['processing instruction', '<?example first line\nsecond line?>'],
+  ])('recognizes the closing delimiter on a later line of a %s', (_, block) => {
+    const description = `${block}\n\n<p>After the delimiter</p>`
+    mountEditor({ initialEditType: 'markdown', initialValue: description })
+    expect(wrapper.vm.invoke('getMarkdown')).toBe(description)
+
+    wrapper.vm.invoke('changeMode', 'wysiwyg', true)
+    const paragraphs = wrapper.findAll('.toastui-editor-ww-container [contenteditable="true"] p')
+    expect(paragraphs.map((paragraph) => paragraph.text()).filter(Boolean)).toEqual(['After the delimiter'])
+  })
+
+  it.each([
+    ['HTML comment', '<!-- unfinished'],
+    ['CDATA section', '<![CDATA[unfinished'],
+    ['processing instruction', '<?example unfinished'],
+  ])('keeps the rest of the description when switching modes with unfinished %s', (_, block) => {
+    const initialValue = `Before\n\n${block}\n\nAfter\n\nLast paragraph`
+    const escapedMarkdown = `Before\n\n&lt;${block.slice(1)}\n\nAfter\n\nLast paragraph`
+    mountEditor({ initialEditType: 'markdown', initialValue })
+    expect(wrapper.vm.invoke('getMarkdown')).toBe(escapedMarkdown)
+
+    wrapper.vm.invoke('changeMode', 'wysiwyg', true)
+    const paragraphs = wrapper.findAll('.toastui-editor-ww-container [contenteditable="true"] p')
+    const expectedText = ['Before', block, 'After', 'Last paragraph']
+    expect(paragraphs.map((paragraph) => paragraph.text()).filter(Boolean)).toEqual(expectedText)
+    expect(wrapper.vm.invoke('getMarkdown')).toBe(escapedMarkdown)
+
+    wrapper.vm.invoke('changeMode', 'markdown', true)
+    const preview = wrapper.findAll('.toastui-editor-md-preview p')
+    expect(preview.map((paragraph) => paragraph.text())).toEqual(expectedText)
+  })
+
+  it.each([
+    ['comment', '<!--', '&lt;!--'],
+    ['CDATA', '<![CDATA[', '&lt;![CDATA['],
+    ['processing instruction', '<?', '&lt;?'],
+  ])('opens a bare %s opener at the end of an existing description in WYSIWYG', (_, opener, escapedOpener) => {
+    mountEditor({ initialValue: `Before\n\n${opener}` })
+    const wysiwyg = '.toastui-editor-ww-container [contenteditable="true"]'
+    expect(wrapper.get(wysiwyg).text()).toContain(opener)
+    expect(wrapper.vm.invoke('getMarkdown')).toBe(`Before\n\n${escapedOpener}`)
+
+    wrapper.vm.invoke('changeMode', 'markdown', true)
+    wrapper.vm.invoke('changeMode', 'wysiwyg', true)
+
+    expect(wrapper.get(wysiwyg).text()).toContain(opener)
+    expect(wrapper.vm.invoke('getMarkdown')).toBe(`Before\n\n${escapedOpener}`)
+  })
+
+  it.each([
+    ['a comment with two trailing hyphens', '<!-- unfinished--'],
+    ['a CDATA section with a single closing bracket', '<![CDATA[unfinished]>'],
+    ['a processing instruction with a bare closing angle bracket', '<?example unfinished>'],
+  ])('preserves the following lines after %s', (_, block) => {
+    const description = `${block}\nContinuation\n\nAfter`
+    mountEditor({ initialEditType: 'markdown', initialValue: description })
+
+    wrapper.vm.invoke('changeMode', 'wysiwyg', true)
+    const paragraphs = wrapper.findAll('.toastui-editor-ww-container [contenteditable="true"] p')
+    expect(paragraphs.map((paragraph) => paragraph.text())).toEqual([block, 'Continuation', '', 'After'])
+    expect(wrapper.vm.invoke('getMarkdown')).toBe(`&lt;${description.slice(1)}`)
+  })
+
   it('preserves paragraph breaks when opening and switching a mixed description back to Markdown', () => {
     mountEditor({
       initialValue: 'First paragraph\n\n  <p>Second paragraph</p><p>Third paragraph</p>\n\nFourth paragraph',
@@ -77,6 +143,79 @@ describe('Switching HTML blocks to WYSIWYG', () => {
     const selector = `.toastui-editor-md-preview ${tag}`
     expect(wrapper.findAll(`${selector} > p`).map((paragraph) => paragraph.text())).toEqual(['First & second', 'Third'])
     expect(wrapper.get(`${selector} > p > strong`).text()).toBe('Third')
+  })
+
+  it.each(['*', '1.', '7.'])('preserves paragraph breaks inside a Markdown %s list item without adding line breaks', (marker) => {
+    mountEditor({
+      initialEditType: 'markdown',
+      initialValue: `${marker} First paragraph\n\n    <p>Second paragraph</p><p>Third paragraph</p>\n\n    Fourth paragraph`,
+    })
+
+    wrapper.vm.invoke('changeMode', 'wysiwyg', true)
+    wrapper.vm.invoke('changeMode', 'markdown', true)
+
+    expect(wrapper.vm.invoke('getMarkdown')).toBe(`${marker} First paragraph\n\n    Second paragraph\n\n    Third paragraph\n\n    Fourth paragraph`)
+    const preview = wrapper.get('.toastui-editor-md-preview')
+    expect(preview.findAll('li > p').map((paragraph) => paragraph.text())).toEqual([
+      'First paragraph', 'Second paragraph', 'Third paragraph', 'Fourth paragraph',
+    ])
+    if (marker === '7.') {
+      expect(preview.get('ol').attributes('start')).toBe('7')
+    }
+    expect(preview.find('br').exists()).toBe(false)
+  })
+
+  it('keeps mixed paragraphs in their nested list item without changing sibling items', () => {
+    mountEditor({
+      initialEditType: 'markdown',
+      initialValue: [
+        '* Parent item',
+        '    * First nested paragraph',
+        '',
+        '        <p><strong>Second nested paragraph</strong></p>',
+        '',
+        '        Third nested paragraph',
+        '',
+        '    * Nested sibling',
+        '',
+        '* Top-level sibling',
+        '',
+        'Outside the list',
+      ].join('\n'),
+    })
+
+    wrapper.vm.invoke('changeMode', 'wysiwyg', true)
+    wrapper.vm.invoke('changeMode', 'markdown', true)
+
+    const preview = wrapper.get('.toastui-editor-md-preview .toastui-editor-contents')
+    const nestedItem = 'ul > li:first-child > ul > li:first-child'
+    expect(preview.findAll(`${nestedItem} > p`).map((paragraph) => paragraph.text())).toEqual([
+      'First nested paragraph', 'Second nested paragraph', 'Third nested paragraph',
+    ])
+    expect(preview.get(`${nestedItem} strong`).text()).toBe('Second nested paragraph')
+    expect(preview.get('ul > li:first-child > ul > li:nth-child(2)').text()).toBe('Nested sibling')
+    expect(preview.get(':scope > ul > li:nth-child(2)').text()).toBe('Top-level sibling')
+    expect(preview.get(':scope > p').text()).toBe('Outside the list')
+    expect(preview.find('br').exists()).toBe(false)
+  })
+
+  it('keeps ordinary Markdown list paragraphs separate across repeated mode switches', () => {
+    const description = '* First paragraph\n\n    **Second paragraph**\n* Next item'
+    mountEditor({ initialEditType: 'markdown', initialValue: description })
+
+    for (let roundTrip = 0; roundTrip < 2; roundTrip++) {
+      wrapper.vm.invoke('changeMode', 'wysiwyg', true)
+      wrapper.vm.invoke('changeMode', 'markdown', true)
+      expect(wrapper.vm.invoke('getMarkdown')).toBe(description)
+    }
+
+    const preview = wrapper.get('.toastui-editor-md-preview')
+    expect(preview.findAll('li:first-child > p').map((paragraph) => paragraph.text())).toEqual([
+      'First paragraph', 'Second paragraph',
+    ])
+    expect(preview.get('li:first-child strong').text()).toBe('Second paragraph')
+    expect(preview.get('li:nth-child(2)').text()).toBe('Next item')
+    expect(preview.find('br').exists()).toBe(false)
   })
 
   it('serializes an unfinished tag as text without swallowing the following paragraph', () => {
@@ -136,5 +275,25 @@ describe('Switching HTML blocks to WYSIWYG', () => {
     const after = '\n\n```html\n<div\n```\n\nAfter'
     mountEditor({ initialEditType: 'markdown', initialValue: `${before}<div${after}` })
     expect(wrapper.vm.invoke('getMarkdown')).toBe(`${before}&lt;div${after}`)
+  })
+
+  it.each([
+    ['HTML comment', '<!-- unfinished'],
+    ['CDATA section', '<![CDATA[unfinished'],
+    ['processing instruction', '<?example unfinished'],
+  ])('escapes an unfinished %s in prose while preserving it in code examples', (_, block) => {
+    const codeExamples = [
+      `Inline: \`${block}\``,
+      '',
+      '```html',
+      block,
+      '```',
+      '',
+      `    ${block}`,
+      '',
+    ].join('\n')
+    mountEditor({ initialEditType: 'markdown', initialValue: `${codeExamples}\nProse: ${block}` })
+
+    expect(wrapper.vm.invoke('getMarkdown')).toBe(`${codeExamples}\nProse: &lt;${block.slice(1)}`)
   })
 })
