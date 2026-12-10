@@ -138,6 +138,46 @@ describe('Skills Display Config Loading in various scenarios', () => {
         cy.get(addButton).should('not.exist');
       });
     });
+
+    it('keeps the Contact dialog and its draft open while progress refreshes', () => {
+      const contactButton = '[data-cy="contactOwnerBtn"]';
+      const contactDialog = '[data-cy="contactProjectOwnerDialog"]';
+      const messageInput = '[data-cy="contactOwnersMsgInput"]';
+      const draft = 'I have a question about this training.';
+      const summaryPath = '/api/projects/proj2/summary';
+      let backfillPending = true;
+
+      cy.intercept('POST', '/api/projects/proj2/progress/initialize', (req) => {
+        req.continue((res) => {
+          if (res.statusCode === 200 && backfillPending) {
+            res.body = { ready: false, backfillStatus: 'PENDING' };
+          }
+        });
+      });
+      const initialSummary = holdResponse('initialSummary', 'GET', summaryPath);
+
+      cy.visit('/progress-and-rankings/projects/proj2');
+      waitForHeldResponse(initialSummary, 'initial summary response held');
+      cy.get(loading).should('be.visible');
+      cy.get(contactButton).should('not.exist');
+      cy.then(() => initialSummary.release());
+
+      cy.get(contactButton).should('be.visible').click();
+      cy.get(messageInput).should('be.visible').fill(draft);
+
+      // Let the next progress check finish only after the draft is in the dialog.
+      const refreshedSummary = holdResponse('refreshedSummary', 'GET', summaryPath);
+      cy.then(() => { backfillPending = false; });
+      waitForHeldResponse(refreshedSummary, 'refreshed summary response held');
+      cy.get(loading).should('exist');
+      cy.get(contactDialog).should('be.visible');
+      cy.get(messageInput).should('have.value', draft);
+
+      cy.then(() => refreshedSummary.release());
+      cy.get(loading).should('not.exist');
+      cy.get(contactDialog).should('be.visible');
+      cy.get(messageInput).should('have.value', draft);
+    });
   });
 
   it('project settings are loaded when navigating through multiple projects via p&r pages', () => {
