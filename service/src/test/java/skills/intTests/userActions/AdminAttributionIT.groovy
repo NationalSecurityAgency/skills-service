@@ -65,7 +65,7 @@ import static skills.intTests.utils.SkillsFactory.createSubject
         'skills.authorization.corsAdminEndpointsCredentialedAllowedOriginPatterns=https://trusted.example'
 ])
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
-class AdminAttriExclude cross-quiz question copies and preflight validation from admin attribution.butionIT extends DefaultIntSpec {
+class AdminAttributionIT extends DefaultIntSpec {
     static final String HEADER = 'X-Test-Admin-User'
 
     @Autowired
