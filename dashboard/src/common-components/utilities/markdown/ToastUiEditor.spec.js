@@ -67,6 +67,7 @@ describe('Switching HTML blocks to WYSIWYG', () => {
   })
 
   it.each([
+    ['HTML declaration', '<!DOCTYPE html'],
     ['HTML comment', '<!-- unfinished'],
     ['CDATA section', '<![CDATA[unfinished'],
     ['processing instruction', '<?example unfinished'],
@@ -85,6 +86,26 @@ describe('Switching HTML blocks to WYSIWYG', () => {
     wrapper.vm.invoke('changeMode', 'markdown', true)
     const preview = wrapper.findAll('.toastui-editor-md-preview p')
     expect(preview.map((paragraph) => paragraph.text())).toEqual(expectedText)
+  })
+
+  it('keeps Markdown formatting after an unfinished comment through a mode switch', () => {
+    const followingMarkdown = '**After**\n\n## Heading\n\n[Link](https://example.com)\n\n* List item'
+    const initialValue = `<!-- unfinished\n\n${followingMarkdown}`
+    const expectedMarkdown = `&lt;!-- unfinished\n\n${followingMarkdown}`
+    mountEditor({ initialEditType: 'markdown', initialValue })
+    expect(wrapper.vm.invoke('getMarkdown')).toBe(expectedMarkdown)
+
+    wrapper.vm.invoke('changeMode', 'wysiwyg', true)
+    const wysiwyg = wrapper.get('.toastui-editor-ww-container [contenteditable="true"]')
+    expect(wysiwyg.get('p').text()).toBe('<!-- unfinished')
+    expect(wysiwyg.get('strong').text()).toBe('After')
+    expect(wysiwyg.get('h2').text()).toBe('Heading')
+    expect(wysiwyg.get('a').attributes('href')).toBe('https://example.com')
+    expect(wysiwyg.get('ul > li').text()).toBe('List item')
+    expect(wrapper.vm.invoke('getMarkdown')).toBe(expectedMarkdown)
+
+    wrapper.vm.invoke('changeMode', 'markdown', true)
+    expect(wrapper.get('.toastui-editor-md-preview strong').text()).toBe('After')
   })
 
   it.each([
@@ -218,6 +239,25 @@ describe('Switching HTML blocks to WYSIWYG', () => {
     expect(preview.find('br').exists()).toBe(false)
   })
 
+  it.each(['markdown', 'wysiwyg'])('keeps an explicit list line break and paragraph break when opening in %s', (initialEditType) => {
+    const initialValue = '* First line\n    <br>\n    Second line\n\n    Separate paragraph'
+    mountEditor({ initialEditType, initialValue })
+
+    for (let roundTrip = 0; roundTrip < 2; roundTrip++) {
+      wrapper.vm.invoke('changeMode', 'wysiwyg', true)
+      expect(wrapper.vm.invoke('getMarkdown')).toBe(initialValue)
+      wrapper.vm.invoke('changeMode', 'markdown', true)
+
+      const item = wrapper.get('.toastui-editor-md-preview li')
+      const paragraphs = item.findAll('p')
+      expect(paragraphs).toHaveLength(2)
+      // Toast UI renders the newline before the explicit <br> as a soft break in the preview.
+      expect(paragraphs[0].findAll('br')).toHaveLength(2)
+      expect(paragraphs[0].text()).toMatch(/First line\s*Second line/)
+      expect(paragraphs[1].text()).toBe('Separate paragraph')
+    }
+  })
+
   it('serializes an unfinished tag as text without swallowing the following paragraph', () => {
     const initialValue = 'One\n\n  <div\n\nAfter'
     mountEditor({ initialEditType: 'markdown', initialValue })
@@ -278,6 +318,7 @@ describe('Switching HTML blocks to WYSIWYG', () => {
   })
 
   it.each([
+    ['HTML declaration', '<!DOCTYPE html'],
     ['HTML comment', '<!-- unfinished'],
     ['CDATA section', '<![CDATA[unfinished'],
     ['processing instruction', '<?example unfinished'],

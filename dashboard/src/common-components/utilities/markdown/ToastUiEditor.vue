@@ -30,9 +30,7 @@ import { onMounted } from 'vue';
 const toastUiHtmlTag = /^(?:<\/[a-z][a-z0-9-]*\s*>|<[a-z][a-z0-9-]*(?:\s+[a-z_:][a-z0-9:._-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^"'=<>`\x00-\x20]+))?)*\s*\/?>)/i;
 const toastUiHtmlComment = /<! ---->|<!--(?:-?[^>-])(?:-?[^-])*-->/;
 const isConvertibleHtmlBlock = (html) => toastUiHtmlTag.test(html) || toastUiHtmlComment.test(html);
-const nonElementHtmlOpener = String.raw`(?:!--|!\[CDATA\[|\?)`;
-const completeNonElementHtml = String.raw`<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>`;
-const unfinishedNonElementHtmlBlock = new RegExp(`^(?!(?:${completeNonElementHtml}))<${nonElementHtmlOpener}`);
+const nonElementHtmlOpener = String.raw`(?:!--|!\[CDATA\[|\?|!(?=[a-z]))`;
 const htmlOpenerAfterAngle = String.raw`(?:\/?[a-z]|${nonElementHtmlOpener})`;
 const htmlOpener = new RegExp(`<(?=${htmlOpenerAfterAngle})`, 'gi');
 const escapeTagText = (text) => text.replace(htmlOpener, '&lt;');
@@ -45,6 +43,12 @@ const nonElementTerminators = {
   '<!--': '-->',
   '<![cdata[': ']]>',
   '<?': '?>',
+  '<!': '>',
+};
+const startsWithNonElementHtml = new RegExp(`^<${nonElementHtmlOpener}`, 'i');
+const isUnfinishedNonElementHtmlBlock = (html) => {
+  const opener = html.match(startsWithNonElementHtml)?.[0];
+  return !!opener && !html.includes(nonElementTerminators[opener.toLowerCase()], opener.length);
 };
 const markdownNonElementOpener = new RegExp(`<${nonElementHtmlOpener}`, 'iy');
 // Match complete tags and autolinks before falling back to a bare '<' and any preceding backslashes.
@@ -116,11 +120,28 @@ const isParagraph = (node) => node?.type.name === 'paragraph';
 const isNonEmptyParagraph = (node) => isParagraph(node) && node.childCount > 0;
 
 let conversionConfigured = false;
-const configureHtmlBlockConversion = (editor) => {
-  if (conversionConfigured) return;
+const configureEditorConversion = (editor) => {
+  if (conversionConfigured || !editor.convertor) return;
   conversionConfigured = true;
 
   const convertors = editor.convertor.toWwConvertors;
+  const paragraphSpacers = new WeakSet();
+  const createParagraphSpacer = (paragraph) => {
+    const spacer = paragraph.create();
+    paragraphSpacers.add(spacer);
+    return spacer;
+  };
+  const convertParagraph = convertors.paragraph;
+  convertors.paragraph = (state, node, context) => {
+    const blocks = state.top().content;
+    const index = blocks.length;
+    convertParagraph(state, node, context);
+    // On entry, Toast UI inserts an empty paragraph after a preceding Markdown paragraph.
+    if (context.entering && node.prev?.type === 'paragraph' && isParagraph(blocks[index])) {
+      paragraphSpacers.add(blocks[index]);
+    }
+  };
+
   const convertHtmlBlock = convertors.htmlBlock;
   // Toast UI uses an empty paragraph to represent a Markdown paragraph break, but
   // its HTML block converter doesn't insert one between adjacent paragraphs.
@@ -128,12 +149,14 @@ const configureHtmlBlockConversion = (editor) => {
     const blocks = state.top().content;
     const firstHtmlBlock = blocks.length;
     const paragraph = state.schema.nodes.paragraph;
-    const unfinishedBlock = unfinishedNonElementHtmlBlock.test(node.literal);
+    const unfinishedBlock = isUnfinishedNonElementHtmlBlock(node.literal);
     if (unfinishedBlock) {
-      // Markdown can consume the remaining lines as part of this block. Keep them editable as text.
-      for (const line of node.literal.split('\n')) {
-        state.addNode(paragraph, null, line ? [state.schema.text(line)] : undefined);
-      }
+      // ToastMark may have swallowed later Markdown into this block. Escape the opener and
+      // reparse the fragment so the remaining lines go through the normal Markdown converters.
+      const { toastMark } = editor;
+      const markdown = `&lt;${node.literal.slice(1)}`;
+      const recovered = new toastMark.constructor(markdown, { ...toastMark.parser.options, frontMatter: false });
+      state.convert(recovered.getRootNode());
     } else if (isConvertibleHtmlBlock(node.literal)) {
       convertHtmlBlock(state, node);
     } else if (startsWithCompleteHtmlTag.test(node.literal)) {
@@ -144,15 +167,15 @@ const configureHtmlBlockConversion = (editor) => {
       state.addNode(paragraph, null, [state.schema.text(node.literal)]);
     }
 
-    // Keep the original line breaks inside a block recovered as literal text.
+    // Reparsed Markdown already has its own spacing; only separate it from preceding content.
     const lastParagraphToSeparate = unfinishedBlock ? firstHtmlBlock : blocks.length - 1;
     for (let index = lastParagraphToSeparate; index >= Math.max(firstHtmlBlock, 1); index--) {
       if (isNonEmptyParagraph(blocks[index - 1]) && isNonEmptyParagraph(blocks[index])) {
-        blocks.splice(index, 0, paragraph.create());
+        blocks.splice(index, 0, createParagraphSpacer(paragraph));
       }
     }
     if (blocks.length > firstHtmlBlock && isNonEmptyParagraph(blocks.at(-1)) && node.next?.type === 'paragraph') {
-      blocks.push(paragraph.create());
+      blocks.push(createParagraphSpacer(paragraph));
     }
   };
 
@@ -172,8 +195,12 @@ const configureHtmlBlockConversion = (editor) => {
       state.write(paragraph.outerHTML);
     } else if (!state.stopNewline && parent?.type.name === 'listItem' && node.childCount === 0 &&
         isNonEmptyParagraph(previous) && isNonEmptyParagraph(next)) {
-      // A blank Markdown line separates list paragraphs without emitting Toast UI's unindented <br>.
-      state.closeBlock(node);
+      if (paragraphSpacers.has(node)) {
+        state.closeBlock(node);
+      } else {
+        // Keep explicit line breaks indented within the list item.
+        state.write('<br>\n');
+      }
     } else {
       writeParagraph(state, info);
     }
@@ -182,12 +209,15 @@ const configureHtmlBlockConversion = (editor) => {
 
 const normalizeHtmlBlocks = ({ instance }) => ({
   markdownParsers: {
+    document() {
+      // The initial WYSIWYG model is converted before the editor emits 'load'.
+      configureEditorConversion(instance);
+    },
     htmlBlock(node) {
-      configureHtmlBlockConversion(instance);
       if (node.literal) {
         const html = node.literal.trimStart();
         // Give unsupported non-element blocks a tag so Toast UI can sanitize and parse the fragment.
-        const needsElement = /^<[!?]/.test(html) && !unfinishedNonElementHtmlBlock.test(html) && !toastUiHtmlComment.test(html);
+        const needsElement = /^<[!?]/.test(html) && !isUnfinishedNonElementHtmlBlock(html) && !toastUiHtmlComment.test(html);
         node.literal = needsElement ? `<div>${html}</div>` : html;
       }
     },
@@ -223,7 +253,7 @@ editorEvents.forEach((event) => {
   };
 });
 eventOptions.load = (editor) => {
-  configureHtmlBlockConversion(editor);
+  configureEditorConversion(editor);
   const convertors = editor.convertor.toMdConvertors.nodeTypeConvertors;
   const writeText = convertors.text;
   convertors.text = (state, info) => {
