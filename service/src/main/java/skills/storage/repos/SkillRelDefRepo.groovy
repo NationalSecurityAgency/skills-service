@@ -424,6 +424,26 @@ interface SkillRelDefRepo extends CrudRepository<SkillRelDef, Integer> {
                and rel.child.id in ?1''')
     List<AccessEdge> findContainingBadgesForAccess(Collection<Integer> childIds)
 
+    static final String GLOBAL_BADGE_PROJECT_MEMBERSHIP = '''
+                      AND parent.id IN (
+                           SELECT membership.parent_ref_id
+                           FROM skill_relationship_definition membership
+                           JOIN skill_definition required_skill ON membership.child_ref_id = required_skill.id
+                           WHERE membership.type = 'BadgeRequirement' AND required_skill.project_id = :projId
+                           UNION
+                           SELECT level_requirement.skill_ref_id
+                           FROM global_badge_level_definition level_requirement
+                           WHERE level_requirement.project_id = :projId
+                      )
+    '''
+
+    @Query(value = '''SELECT EXISTS (
+                    SELECT 1 FROM skill_definition parent
+                    WHERE parent.type = 'GlobalBadge' AND parent.project_id IS NULL AND parent.enabled = 'true'
+                      AND lower(parent.skill_id) = lower(:badgeId)
+                ''' + GLOBAL_BADGE_PROJECT_MEMBERSHIP + ')', nativeQuery = true)
+    boolean isProjectInPublishedGlobalBadge(@Param('projId') String projectId, @Param('badgeId') String badgeId)
+
     static final String GLOBAL_BADGE_SKILL_ASSOCIATION = '''
                     FROM skill_definition parent
                     JOIN skill_relationship_definition srd ON parent.id = srd.parent_ref_id
@@ -433,20 +453,7 @@ interface SkillRelDefRepo extends CrudRepository<SkillRelDef, Integer> {
                       AND parent.project_id IS NULL
                       AND child.project_id = :otherProj
                       AND lower(child.skill_id) = lower(:otherProjSkillId)
-                      AND parent.id IN (
-                           SELECT srd_other.parent_ref_id
-                           FROM skill_relationship_definition srd_other
-                          JOIN skill_definition other_child ON srd_other.child_ref_id = other_child.id
-                          WHERE srd_other.type = 'BadgeRequirement'
-                            AND other_child.project_id = :projId
-                          
-                          UNION
-                          
-                           SELECT gbld.skill_ref_id
-                          FROM global_badge_level_definition gbld
-                          WHERE gbld.project_id = :projId
-                      )
-    '''
+    ''' + GLOBAL_BADGE_PROJECT_MEMBERSHIP
 
     @Query(value = 'SELECT EXISTS (SELECT 1 ' + GLOBAL_BADGE_SKILL_ASSOCIATION + ')', nativeQuery = true)
     Boolean checkIfProjectBelongsToGlobalBadgeViaSkillRequirement(

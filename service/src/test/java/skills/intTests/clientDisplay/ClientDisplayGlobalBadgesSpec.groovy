@@ -22,6 +22,7 @@ import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.QuizDefFactory
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsFactory
+import skills.intTests.utils.SkillsService
 import skills.storage.model.QuizDefParent
 import skills.storage.model.SkillDef
 
@@ -853,6 +854,32 @@ class ClientDisplayGlobalBadgesSpec extends DefaultIntSpec {
         then:
         summary.skills.size() == 1
         summary.skills[0].selfReporting.requestedOn == requestedDate.time
+    }
+
+    def "global badge learner details are available through skill and level requirements"() {
+        Map skillProject = SkillsFactory.createProject(1)
+        Map levelProject = SkillsFactory.createProject(2)
+        Map requiredSkill = SkillsFactory.createSkill(1, 1, 1)
+        requiredSkill.description = 'Learn about the first project'
+        skillsService.createProjectAndSubjectAndSkills(skillProject, SkillsFactory.createSubject(1, 1), [requiredSkill])
+        skillsService.createProject(levelProject)
+        Map badge = [badgeId: globalBadgeId, name: 'Global Badge']
+        skillsService.createGlobalBadge(badge)
+        skillsService.assignSkillToGlobalBadge(skillProject.projectId, globalBadgeId, requiredSkill.skillId)
+        skillsService.assignProjectLevelToGlobalBadge(projectId: levelProject.projectId, badgeId: globalBadgeId, level: '1')
+        badge.enabled = 'true'
+        skillsService.updateGlobalBadge(badge)
+        SkillsService learner = createService(getRandomUsers(1).first())
+
+        expect:
+        [skillProject, levelProject].each { Map project ->
+            Map summary = learner.getBadgeSummary(null, project.projectId, globalBadgeId, -1, true)
+            assert summary.badgeId == globalBadgeId
+            assert summary.numTotalSkills == 2
+            assert summary.skills*.skillId == [requiredSkill.skillId]
+            List<Map> descriptions = learner.getBadgeDescriptions(project.projectId, globalBadgeId, true)
+            assert descriptions*.description == [requiredSkill.description]
+        }
     }
 
     def "cannot load global badge summary for non participating or otherwise bogus project id"() {
