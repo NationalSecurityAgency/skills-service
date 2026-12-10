@@ -35,19 +35,20 @@ const tags = ref( '')
 provide('userIdentity', userIdentity)
 
 const headerOptions = computed(() => {
+  const stats = projectUserState.getUserStats(route.params.projectId, route.params.userId)
   return {
     icon: 'fas fa-user skills-color-users',
     title: `USER: ${userTitle.value}`,
     subTitle: `ID: ${userIdentity.value?.userIdForDisplay || route.params.userId}`,
-    stats: [{
+    stats: stats ? [{
       label: 'Skills',
-      count: projectUserState.numSkills,
+      count: stats.numSkills,
       icon: 'fas fa-graduation-cap skills-color-skills',
     }, {
       label: 'Points',
-      count: projectUserState.userTotalPoints,
+      count: stats.userTotalPoints,
       icon: 'far fa-arrow-alt-circle-up skills-color-points',
-    }],
+    }] : [],
   }
 })
 
@@ -85,10 +86,6 @@ const processUserTags = (userTags) =>{
 }
 
 watch([() => route.params.projectId, () => route.params.userId], async ([projectId, userId], _, onCleanup) => {
-  let active = true
-  onCleanup(() => { active = false })
-  const isCurrent = () => active && projectId === route.params.projectId && userId === route.params.userId
-
   isLoading.value = true
   userIdentity.value = null
   userTitle.value = userId || ''
@@ -97,6 +94,14 @@ watch([() => route.params.projectId, () => route.params.userId], async ([project
   if (!projectId || !userId) {
     return
   }
+
+  const deactivateUser = projectUserState.activateUser(projectId, userId)
+  let active = true
+  onCleanup(() => {
+    active = false
+    deactivateUser()
+  })
+  const isCurrent = () => active && projectId === route.params.projectId && userId === route.params.userId
 
   const userDetails = UsersService.getUserInfo(projectId, userId).then((result) => {
     if (isCurrent()) {
@@ -116,7 +121,7 @@ watch([() => route.params.projectId, () => route.params.userId], async ([project
       }
     })
     : undefined
-  const metrics = projectUserState.loadUserDetailsState(projectId, userId, isCurrent)
+  const metrics = projectUserState.loadUserDetailsState(projectId, userId)
 
   await Promise.allSettled([userDetails, archivedStatus, userTags, metrics])
   if (isCurrent()) {

@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, shallowMount } from '@vue/test-utils'
 import { reactive, shallowRef } from 'vue'
 import { createPinia } from 'pinia'
+import { useProjectUserState } from '@/stores/UseProjectUserState.js'
 import SkillsDisplayPreview from './SkillsDisplayPreview.vue'
 import UserPage from './UserPage.vue'
 
@@ -149,6 +150,50 @@ describe('user details on a reused user page', () => {
   afterEach(() => {
     wrapper?.unmount()
     wrapper = undefined
+  })
+
+  it.each([
+    { projectId: 'proj1', userId: 'other' },
+    { projectId: 'proj2', userId: 'learner' }
+  ])('ignores a late refresh for the previous route when navigating to $projectId/$userId', async (nextTarget) => {
+    vi.clearAllMocks()
+    const previousTarget = { projectId: 'proj1', userId: 'learner' }
+    route.params = previousTarget
+    const pinia = createPinia()
+    let resolveCurrentMetrics
+    mocks.getUserInfo.mockImplementation(async (_projectId, userId) => ({ userId, userIdForDisplay: userId }))
+    mocks.getUserTags.mockResolvedValue([])
+    mocks.isUserArchived.mockResolvedValue(false)
+    mocks.getUserSkillsMetrics
+      .mockResolvedValueOnce({ numSkills: 42, userTotalPoints: 100 })
+      .mockReturnValueOnce(new Promise((resolve) => { resolveCurrentMetrics = resolve }))
+      .mockResolvedValue({ numSkills: 41, userTotalPoints: 90 })
+
+    wrapper = shallowMount(UserPage, { global: { plugins: [pinia] } })
+    await flushPromises()
+    const header = wrapper.getComponent({ name: 'ProjectPageHeader' })
+    const getCounts = () => header.props('options').stats.map(({ count }) => count)
+    expect(getCounts()).toEqual([42, 100])
+
+    route.params = nextTarget
+    await flushPromises()
+    expect(getCounts()).toEqual([])
+
+    // A deletion on the previous page finishes after the new metrics request starts.
+    const projectUserState = useProjectUserState(pinia)
+    await projectUserState.loadUserDetailsState(previousTarget.projectId, previousTarget.userId)
+    expect(getCounts()).toEqual([])
+    expect(mocks.getUserSkillsMetrics).toHaveBeenCalledTimes(2)
+
+    resolveCurrentMetrics({ numSkills: 3, userTotalPoints: 10 })
+    await flushPromises()
+    expect(header.props('options').subTitle).toBe(`ID: ${nextTarget.userId}`)
+    expect(getCounts()).toEqual([3, 10])
+
+    mocks.getUserSkillsMetrics.mockResolvedValueOnce({ numSkills: 2, userTotalPoints: 5 })
+    await projectUserState.loadUserDetailsState(nextTarget.projectId, nextTarget.userId)
+    await flushPromises()
+    expect(getCounts()).toEqual([2, 5])
   })
 
   it.each([
