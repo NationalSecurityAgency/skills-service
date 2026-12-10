@@ -32,10 +32,11 @@ const toastUiHtmlComment = /<! ---->|<!--(?:-?[^>-])(?:-?[^-])*-->/;
 const isConvertibleHtmlBlock = (html) => toastUiHtmlTag.test(html) || toastUiHtmlComment.test(html);
 const escapeTagText = (text) => text.replace(/<(?=\/?[a-z])/gi, '&lt;');
 
-// Match complete markup and Markdown autolinks before looking for unfinished tags.
+// The save guard only needs to find the closing '>' outside quotes. Toast UI's
+// converter has stricter rules and can reject complete tags with unfamiliar attributes.
 const markdownMarkup = new RegExp([
   String.raw`<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>`,
-  toastUiHtmlTag.source.slice(1),
+  String.raw`</?[a-z](?:[^<>"']|"[^"]*"|'[^']*')*>`,
   String.raw`<[a-z][a-z0-9.+-]{1,31}:[^<>\x00-\x20]*>|<[^<>\s@]+@[a-z0-9.-]+>`,
   String.raw`(?<!\\)\\*<(?=\/?[a-z])`,
 ].join('|'), 'gi');

@@ -106,9 +106,16 @@ describe('Switching HTML blocks to WYSIWYG', () => {
     ['paragraph text', 'One <div\n\nAfter', 'One &lt;div\n\nAfter'],
     ['an HTML block', '<p>One</p>\n <div\n\nAfter', '<p>One</p>\n &lt;div\n\nAfter'],
     ['Markdown-escaped text', 'One \\<div\n\nAfter', 'One &lt;div\n\nAfter'],
+    ['an unfinished attribute value', 'One <div title="a > b\n\nAfter', 'One &lt;div title="a > b\n\nAfter'],
   ])('escapes an unfinished tag in %s before saving Markdown', (_, initialValue, expectedMarkdown) => {
     mountEditor({ initialEditType: 'markdown', initialValue })
     expect(wrapper.vm.invoke('getMarkdown')).toBe(expectedMarkdown)
+  })
+
+  it('preserves complete tags with unfamiliar attributes when saving Markdown', () => {
+    const initialValue = '<p data-π="example" title="a > b">One</p>\n <div\n\nAfter'
+    mountEditor({ initialEditType: 'markdown', initialValue })
+    expect(wrapper.vm.invoke('getMarkdown')).toBe('<p data-π="example" title="a > b">One</p>\n &lt;div\n\nAfter')
   })
 
   it('preserves code examples, complete tags, and autolinks when saving Markdown', () => {
