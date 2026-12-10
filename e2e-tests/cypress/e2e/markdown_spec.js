@@ -195,6 +195,39 @@ describe('Markdown Tests', () => {
           .should('not.exist');
     });
 
+    describe('HTML in Markdown descriptions', () => {
+        const editor = '[data-cy="markdownEditorInput"]';
+        const modeSwitch = `${editor} .toastui-editor-mode-switch`;
+        const htmlParagraph = 'HTML paragraph';
+        // Indent the HTML block after a plain paragraph so trimming the description preserves the indentation.
+        const description = `Skill description\n\n  <p>${htmlParagraph}</p>`;
+
+        beforeEach(() => {
+            cy.createSkill();
+            cy.visit('/administrator/projects/proj1/subjects/subj1/skills/skill1');
+            cy.get('[data-cy="editSkillButton_skill1"]').click();
+            cy.get(modeSwitch).contains('Markdown').click();
+            cy.get(`${editor} .toastui-editor-md-container [contenteditable="true"]`)
+                .should('be.visible').type(description);
+        });
+
+        it('switches back to WYSIWYG after previewing HTML in Markdown', () => {
+            cy.get(`${editor} .toastui-editor-tabs`).contains('Preview').click();
+            cy.get(`${editor} .toastui-editor-md-preview`).contains('p', htmlParagraph).should('be.visible');
+
+            cy.get(modeSwitch).contains('WYSIWYG').click();
+            cy.get(markdownInput).should('be.visible').and('contain.text', htmlParagraph);
+        });
+
+        it('opens the editor after saving a Markdown description containing HTML', () => {
+            cy.clickSaveDialogBtn();
+            cy.get('[data-cy="skillOverviewDescription"]').contains('p', htmlParagraph).should('be.visible');
+
+            cy.get('[data-cy="editSkillButton_skill1"]').click();
+            cy.get(markdownInput).should('be.visible').and('contain.text', htmlParagraph);
+        });
+    });
+
     it('allows image paste events to continue through the editor', () => {
         cy.visit('/administrator/projects/proj1/subjects/subj1/');
         cy.get('[data-cy=newSkillButton]')

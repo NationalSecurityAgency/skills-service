@@ -26,6 +26,18 @@ const editorEvents = [
 import Editor from '@toast-ui/editor';
 import { onMounted } from 'vue';
 
+const normalizeHtmlBlocks = () => ({
+  markdownParsers: {
+    htmlBlock(node) {
+      // Toast UI's WYSIWYG converter expects an HTML block to start with its tag.
+      // Normalize the parsed block without changing the Markdown source or code blocks.
+      if (node.literal) {
+        node.literal = node.literal.trimStart();
+      }
+    },
+  },
+});
+
 const props = defineProps({
   id: {
     type: String,
@@ -62,6 +74,7 @@ onMounted(() => {
   const el = document.querySelector(`#${props.id}`);
   const options = {
     ...props.options,
+    plugins: [...(props.options?.plugins ?? []), normalizeHtmlBlocks],
     initialValue: props.initialValue,
     initialEditType: props.initialEditType,
     previewStyle: props.previewStyle,
