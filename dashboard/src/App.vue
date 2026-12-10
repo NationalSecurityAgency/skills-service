@@ -58,10 +58,12 @@ const globalNavGuards = useGlobalNavGuards()
 const skillsDisplayAttributes = useSkillsDisplayAttributesState()
 
 const isAppLoaded = ref(false)
+const dashboardGuardsInstalled = ref(false)
 const isScrollToTopDisabled = computed(() => {
   return appConfig.disableScrollToTop === 'true' || appConfig.disableScrollToTop === true;
 })
-const isLoadingApp = computed(() => !isAppLoaded.value || appConfig.isLoadingConfig || authState.restoringSession)
+const isLoadingApp = computed(() => !isAppLoaded.value || !dashboardGuardsInstalled.value ||
+  appConfig.isLoadingConfig || authState.restoringSession)
 const isWaitingForDisplayConfig = computed(() => skillsDisplayAttributes.loadingConfig &&
   skillsDisplayInfo.isSkillsDisplayPath() && !skillsDisplayInfo.isDashboardProjectOverview.value)
 
@@ -113,24 +115,17 @@ onMounted(() => {
 
 const loadConfigs = () => {
   const loadUserAndDisplayConfig = () => {
-    const loadDisplayConfig = () => {
+    return authState.restoreSessionIfAvailable().finally(() => {
       const configLoad = skillsDisplayAttributes.loadConfigStateIfNeeded()
-      const installDashboardNavigation = () => {
-        globalNavGuards.addNavGuards()
-        if (!authState.isAuthenticated) {
-          isAppLoaded.value = true
-        }
-        // Authenticated dashboard readiness is owned by the userInfo watcher.
-        initMatomo()
+      globalNavGuards.addNavGuards()
+      dashboardGuardsInstalled.value = true
+      if (!authState.isAuthenticated) {
+        isAppLoaded.value = true
       }
-      if (authState.isAuthenticated && skillsDisplayInfo.isDashboardProjectOverview.value) {
-        // A direct project URL can show the dashboard while its configuration is pending.
-        installDashboardNavigation()
-        return configLoad
-      }
-      return configLoad.then(installDashboardNavigation)
-    }
-    return authState.restoreSessionIfAvailable().finally(loadDisplayConfig)
+      // Authenticated dashboard readiness is owned by the userInfo watcher.
+      initMatomo()
+      return configLoad
+    })
   }
   // Dashboard startup still installs navigation guards when public config fails.
   return appConfig.loadConfigState().finally(loadUserAndDisplayConfig)
