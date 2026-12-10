@@ -26,12 +26,14 @@ const editorEvents = [
 import Editor from '@toast-ui/editor';
 import { onMounted } from 'vue';
 
-// Match the comments that Toast UI can already convert to its WYSIWYG comment node.
+// Match the tags and comments that Toast UI's HTML block converter accepts.
+const toastUiHtmlTag = /^(?:<\/[a-z][a-z0-9-]*\s*>|<[a-z][a-z0-9-]*(?:\s+[a-z_:][a-z0-9:._-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^"'=<>`\x00-\x20]+))?)*\s*\/?>)/i;
 const toastUiHtmlComment = /<! ---->|<!--(?:-?[^>-])(?:-?[^-])*-->/;
 
-const isNonEmptyParagraph = (node) => node?.type.name === 'paragraph' && node.childCount > 0;
+const isParagraph = (node) => node?.type.name === 'paragraph';
+const isNonEmptyParagraph = (node) => isParagraph(node) && node.childCount > 0;
 
-const preserveHtmlParagraphBreaks = (editor) => {
+const configureHtmlBlockConversion = (editor) => {
   const convertors = editor.convertor.toWwConvertors;
   const convertHtmlBlock = convertors.htmlBlock;
   // Toast UI uses an empty paragraph to represent a Markdown paragraph break, but
@@ -39,9 +41,14 @@ const preserveHtmlParagraphBreaks = (editor) => {
   convertors.htmlBlock = (state, node) => {
     const blocks = state.top().content;
     const firstHtmlBlock = blocks.length;
-    convertHtmlBlock(state, node);
-
     const paragraph = state.schema.nodes.paragraph;
+    if (toastUiHtmlTag.test(node.literal) || toastUiHtmlComment.test(node.literal)) {
+      convertHtmlBlock(state, node);
+    } else if (node.literal) {
+      // An unfinished tag is still a Markdown HTML block. Keep it editable as text.
+      state.addNode(paragraph, null, [state.schema.text(node.literal)]);
+    }
+
     for (let index = blocks.length - 1; index >= Math.max(firstHtmlBlock, 1); index--) {
       if (isNonEmptyParagraph(blocks[index - 1]) && isNonEmptyParagraph(blocks[index])) {
         blocks.splice(index, 0, paragraph.create());
@@ -51,16 +58,33 @@ const preserveHtmlParagraphBreaks = (editor) => {
       blocks.push(paragraph.create());
     }
   };
+
+  const markdownConvertors = editor.convertor.toMdConvertors.nodeTypeConvertors;
+  const writeParagraph = markdownConvertors.paragraph;
+  markdownConvertors.paragraph = (state, info) => {
+    const { node, parent, index } = info;
+    const inRawHtmlContainer = state.stopNewline && parent?.attrs.rawHTML && ['blockQuote', 'listItem'].includes(parent.type.name);
+    if (inRawHtmlContainer && (isParagraph(parent.maybeChild(index - 1)) || isParagraph(parent.maybeChild(index + 1)))) {
+      // HTML containers suppress Markdown separators. Serialize each paragraph as an HTML element.
+      const doc = node.type.schema.topNodeType.create(null, node);
+      const { dom } = editor.wwEditor.view.serializeForClipboard(doc.slice(0));
+      const paragraph = dom.firstElementChild;
+      paragraph.removeAttribute('data-pm-slice');
+      state.write(paragraph.outerHTML);
+    } else {
+      writeParagraph(state, info);
+    }
+  };
 };
 
 const normalizeHtmlBlocks = ({ instance }) => {
-  let preservesParagraphBreaks = false;
+  let conversionConfigured = false;
   return {
     markdownParsers: {
       htmlBlock(node) {
-        if (!preservesParagraphBreaks) {
-          preserveHtmlParagraphBreaks(instance);
-          preservesParagraphBreaks = true;
+        if (!conversionConfigured) {
+          configureHtmlBlockConversion(instance);
+          conversionConfigured = true;
         }
         if (node.literal) {
           const html = node.literal.trimStart();

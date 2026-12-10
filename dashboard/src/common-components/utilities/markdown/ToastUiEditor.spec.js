@@ -20,6 +20,16 @@ import ToastUiEditor from './ToastUiEditor.vue'
 describe('Switching HTML blocks to WYSIWYG', () => {
   let wrapper
 
+  const mountEditor = (props = {}) => {
+    wrapper = mount(ToastUiEditor, {
+      attachTo: document.body,
+      props: {
+        options: { autofocus: false, usageStatistics: false },
+        ...props,
+      },
+    })
+  }
+
   afterEach(() => {
     wrapper?.vm.invoke('destroy')
     wrapper?.unmount()
@@ -32,13 +42,7 @@ describe('Switching HTML blocks to WYSIWYG', () => {
     ['an empty comment', '<!---->'],
   ])('preserves visible content when a Markdown description contains %s', (_, block) => {
     const description = `First paragraph\n\n${block}<p>Second paragraph</p>`
-    wrapper = mount(ToastUiEditor, {
-      attachTo: document.body,
-      props: {
-        initialEditType: 'markdown',
-        options: { autofocus: false, usageStatistics: false },
-      },
-    })
+    mountEditor({ initialEditType: 'markdown' })
 
     wrapper.vm.invoke('setMarkdown', description, false)
     expect(wrapper.vm.invoke('getMarkdown')).toBe(description)
@@ -49,15 +53,42 @@ describe('Switching HTML blocks to WYSIWYG', () => {
   })
 
   it('preserves paragraph breaks when opening and switching a mixed description back to Markdown', () => {
-    wrapper = mount(ToastUiEditor, {
-      attachTo: document.body,
-      props: {
-        initialValue: 'First paragraph\n\n  <p>Second paragraph</p><p>Third paragraph</p>\n\nFourth paragraph',
-        options: { autofocus: false, usageStatistics: false },
-      },
+    mountEditor({
+      initialValue: 'First paragraph\n\n  <p>Second paragraph</p><p>Third paragraph</p>\n\nFourth paragraph',
     })
 
     wrapper.vm.invoke('changeMode', 'markdown', true)
     expect(wrapper.vm.invoke('getMarkdown')).toBe('First paragraph\n\nSecond paragraph\n\nThird paragraph\n\nFourth paragraph')
+  })
+
+  it.each([
+    ['blockquote', 'blockquote', '<blockquote>', '</blockquote>'],
+    ['list item', 'li', '<ul><li>', '</li></ul>'],
+  ])('keeps separate paragraphs inside an HTML %s after switching modes', (_, tag, open, close) => {
+    mountEditor({
+      initialEditType: 'markdown',
+      initialValue: `  ${open}<p>First &amp; second</p><p><strong>Third</strong></p>${close}`,
+    })
+
+    wrapper.vm.invoke('changeMode', 'wysiwyg', true)
+    wrapper.vm.invoke('changeMode', 'markdown', true)
+
+    expect(wrapper.vm.invoke('getMarkdown')).not.toContain('data-pm-slice')
+    const selector = `.toastui-editor-md-preview ${tag}`
+    expect(wrapper.findAll(`${selector} > p`).map((paragraph) => paragraph.text())).toEqual(['First & second', 'Third'])
+    expect(wrapper.get(`${selector} > p > strong`).text()).toBe('Third')
+  })
+
+  it('keeps an unfinished opening tag editable when switching modes', () => {
+    const initialValue = 'First paragraph\n\n  <div'
+    mountEditor({ initialEditType: 'markdown', initialValue })
+    expect(wrapper.vm.invoke('getMarkdown')).toBe(initialValue)
+
+    wrapper.vm.invoke('changeMode', 'wysiwyg', true)
+    const paragraphs = wrapper.findAll('.toastui-editor-ww-container [contenteditable="true"] p')
+    expect(paragraphs.map((paragraph) => paragraph.text()).filter(Boolean)).toEqual(['First paragraph', '<div'])
+
+    wrapper.vm.invoke('changeMode', 'markdown', true)
+    expect(wrapper.vm.invoke('getMarkdown')).toContain('<div')
   })
 })
