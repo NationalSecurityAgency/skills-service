@@ -29,6 +29,27 @@ import { onMounted } from 'vue';
 // Match the tags and comments that Toast UI's HTML block converter accepts.
 const toastUiHtmlTag = /^(?:<\/[a-z][a-z0-9-]*\s*>|<[a-z][a-z0-9-]*(?:\s+[a-z_:][a-z0-9:._-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^"'=<>`\x00-\x20]+))?)*\s*\/?>)/i;
 const toastUiHtmlComment = /<! ---->|<!--(?:-?[^>-])(?:-?[^-])*-->/;
+const isConvertibleHtmlBlock = (html) => toastUiHtmlTag.test(html) || toastUiHtmlComment.test(html);
+const escapeTagText = (text) => text.replace(/<(?=\/?[a-z])/gi, '&lt;');
+
+const escapeUnfinishedMarkdownBlocks = (editor, markdown) => {
+  if (!markdown.includes('<')) return markdown;
+
+  // Use parsed blocks so saving directly from Markdown doesn't change HTML examples in code fences.
+  const lines = markdown.split('\n');
+  const walker = editor.toastMark.getRootNode().walker();
+  for (let event = walker.next(); event; event = walker.next()) {
+    const { node } = event;
+    if (node.type !== 'htmlBlock' || !node.literal || isConvertibleHtmlBlock(node.literal)) continue;
+
+    const [[startLine, startColumn], [endLine]] = node.sourcepos;
+    for (let line = startLine - 1; line < endLine; line++) {
+      const offset = line === startLine - 1 ? startColumn - 1 : 0;
+      lines[line] = lines[line].slice(0, offset) + escapeTagText(lines[line].slice(offset));
+    }
+  }
+  return lines.join('\n');
+};
 
 const isParagraph = (node) => node?.type.name === 'paragraph';
 const isNonEmptyParagraph = (node) => isParagraph(node) && node.childCount > 0;
@@ -42,7 +63,7 @@ const configureHtmlBlockConversion = (editor) => {
     const blocks = state.top().content;
     const firstHtmlBlock = blocks.length;
     const paragraph = state.schema.nodes.paragraph;
-    if (toastUiHtmlTag.test(node.literal) || toastUiHtmlComment.test(node.literal)) {
+    if (isConvertibleHtmlBlock(node.literal)) {
       convertHtmlBlock(state, node);
     } else if (node.literal) {
       // An unfinished tag is still a Markdown HTML block. Keep it editable as text.
@@ -125,6 +146,17 @@ editorEvents.forEach((event) => {
     emit(event, ...args);
   };
 });
+eventOptions.load = (editor) => {
+  const convertors = editor.convertor.toMdConvertors.nodeTypeConvertors;
+  const writeText = convertors.text;
+  convertors.text = (state, info) => {
+    const { node } = info;
+    const escaped = escapeTagText(node.text);
+    // Markdown escapes alone don't protect literal tags from the server's HTML sanitizer.
+    writeText(state, escaped === node.text ? info : { ...info, node: node.type.schema.text(escaped, node.marks) });
+  };
+  emit('load', editor);
+};
 
 const editorContainer = {
   editor: null,
@@ -147,8 +179,12 @@ onMounted(() => {
 function invoke(methodName, ...args) {
   let result = null;
 
-  if (editorContainer.editor[methodName]) {
-    result = editorContainer.editor[methodName](...args);
+  const editor = editorContainer.editor;
+  if (editor[methodName]) {
+    result = editor[methodName](...args);
+    if (methodName === 'getMarkdown' && editor.isMarkdownMode()) {
+      result = escapeUnfinishedMarkdownBlocks(editor, result);
+    }
   }
 
   return result;

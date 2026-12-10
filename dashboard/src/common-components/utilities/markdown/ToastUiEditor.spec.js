@@ -79,16 +79,32 @@ describe('Switching HTML blocks to WYSIWYG', () => {
     expect(wrapper.get(`${selector} > p > strong`).text()).toBe('Third')
   })
 
-  it('keeps an unfinished opening tag editable when switching modes', () => {
-    const initialValue = 'First paragraph\n\n  <div'
+  it('serializes an unfinished tag as text without swallowing the following paragraph', () => {
+    const initialValue = 'One\n\n  <div\n\nAfter'
     mountEditor({ initialEditType: 'markdown', initialValue })
-    expect(wrapper.vm.invoke('getMarkdown')).toBe(initialValue)
+    expect(wrapper.vm.invoke('getMarkdown')).toBe('One\n\n  &lt;div\n\nAfter')
 
     wrapper.vm.invoke('changeMode', 'wysiwyg', true)
     const paragraphs = wrapper.findAll('.toastui-editor-ww-container [contenteditable="true"] p')
-    expect(paragraphs.map((paragraph) => paragraph.text()).filter(Boolean)).toEqual(['First paragraph', '<div'])
+    expect(paragraphs.map((paragraph) => paragraph.text()).filter(Boolean)).toEqual(['One', '<div', 'After'])
+    expect(wrapper.vm.invoke('getMarkdown')).toBe('One\n\n&lt;div\n\nAfter')
 
     wrapper.vm.invoke('changeMode', 'markdown', true)
-    expect(wrapper.vm.invoke('getMarkdown')).toContain('<div')
+    expect(wrapper.vm.invoke('getMarkdown')).toBe('One\n\n&lt;div\n\nAfter')
+    const preview = wrapper.findAll('.toastui-editor-md-preview p')
+    expect(preview.map((paragraph) => paragraph.text())).toEqual(['One', '<div', 'After'])
+  })
+
+  it('keeps a saved escaped tag safe when reopened in WYSIWYG', () => {
+    const initialValue = 'One\n\n&lt;div\n\nAfter'
+    mountEditor({ initialValue })
+    wrapper.vm.invoke('changeMode', 'markdown', true)
+    expect(wrapper.vm.invoke('getMarkdown')).toBe(initialValue)
+  })
+
+  it('leaves literal examples in Markdown code blocks unchanged', () => {
+    const initialValue = '```html\n<div\n```\n\n<div\n\nAfter'
+    mountEditor({ initialEditType: 'markdown', initialValue })
+    expect(wrapper.vm.invoke('getMarkdown')).toBe('```html\n<div\n```\n\n&lt;div\n\nAfter')
   })
 })
