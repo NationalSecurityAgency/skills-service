@@ -112,10 +112,23 @@ describe('Switching HTML blocks to WYSIWYG', () => {
     expect(wrapper.vm.invoke('getMarkdown')).toBe(expectedMarkdown)
   })
 
+  const htmlWithUnfamiliarAttribute = '<p data-π="example" title="a > b">One</p>'
+
   it('preserves complete tags with unfamiliar attributes when saving Markdown', () => {
-    const initialValue = '<p data-π="example" title="a > b">One</p>\n <div\n\nAfter'
+    const initialValue = `${htmlWithUnfamiliarAttribute}\n <div\n\nAfter`
     mountEditor({ initialEditType: 'markdown', initialValue })
-    expect(wrapper.vm.invoke('getMarkdown')).toBe('<p data-π="example" title="a > b">One</p>\n &lt;div\n\nAfter')
+    expect(wrapper.vm.invoke('getMarkdown')).toBe(`${htmlWithUnfamiliarAttribute}\n &lt;div\n\nAfter`)
+  })
+
+  it('keeps HTML with unfamiliar attributes as a paragraph through a mode switch', () => {
+    mountEditor({ initialEditType: 'markdown', initialValue: htmlWithUnfamiliarAttribute })
+
+    wrapper.vm.invoke('changeMode', 'wysiwyg', true)
+    expect(wrapper.get('.toastui-editor-ww-container [contenteditable="true"] p').text()).toBe('One')
+
+    wrapper.vm.invoke('changeMode', 'markdown', true)
+    expect(wrapper.vm.invoke('getMarkdown')).toBe('One')
+    expect(wrapper.get('.toastui-editor-md-preview p').text()).toBe('One')
   })
 
   it('preserves code examples, complete tags, and autolinks when saving Markdown', () => {

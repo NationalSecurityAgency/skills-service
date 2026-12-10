@@ -32,11 +32,13 @@ const toastUiHtmlComment = /<! ---->|<!--(?:-?[^>-])(?:-?[^-])*-->/;
 const isConvertibleHtmlBlock = (html) => toastUiHtmlTag.test(html) || toastUiHtmlComment.test(html);
 const escapeTagText = (text) => text.replace(/<(?=\/?[a-z])/gi, '&lt;');
 
-// The save guard only needs to find the closing '>' outside quotes. Toast UI's
-// converter has stricter rules and can reject complete tags with unfamiliar attributes.
+// A closing '>' outside quotes identifies a complete tag even if Toast UI's
+// converter doesn't recognize its attributes.
+const completeHtmlTag = String.raw`</?[a-z](?:[^<>"']|"[^"]*"|'[^']*')*>`;
+const startsWithCompleteHtmlTag = new RegExp(`^${completeHtmlTag}`, 'i');
 const markdownMarkup = new RegExp([
   String.raw`<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>`,
-  String.raw`</?[a-z](?:[^<>"']|"[^"]*"|'[^']*')*>`,
+  completeHtmlTag,
   String.raw`<[a-z][a-z0-9.+-]{1,31}:[^<>\x00-\x20]*>|<[^<>\s@]+@[a-z0-9.-]+>`,
   String.raw`(?<!\\)\\*<(?=\/?[a-z])`,
 ].join('|'), 'gi');
@@ -84,6 +86,9 @@ const configureHtmlBlockConversion = (editor) => {
     const paragraph = state.schema.nodes.paragraph;
     if (isConvertibleHtmlBlock(node.literal)) {
       convertHtmlBlock(state, node);
+    } else if (startsWithCompleteHtmlTag.test(node.literal)) {
+      // Let Toast UI sanitize and parse the HTML through a tag it recognizes.
+      convertHtmlBlock(state, { ...node, literal: `<div>${node.literal}</div>` });
     } else if (node.literal) {
       // An unfinished tag is still a Markdown HTML block. Keep it editable as text.
       state.addNode(paragraph, null, [state.schema.text(node.literal)]);
