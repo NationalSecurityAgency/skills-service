@@ -25,8 +25,7 @@ import org.springframework.core.annotation.Order
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.stereotype.Component
 import org.springframework.web.filter.OncePerRequestFilter
-
-import java.security.cert.X509Certificate
+import skills.auth.AuthUtils
 
 @Component
 @Order(Ordered.LOWEST_PRECEDENCE)
@@ -34,30 +33,16 @@ import java.security.cert.X509Certificate
 @ConditionalOnProperty(name = "server.tomcat.accesslog.enabled", havingValue = "true", matchIfMissing = false)
 class AccessLogIdentityFilter extends OncePerRequestFilter {
 
-    static final String CERT_HEADER = 'jakarta.servlet.request.X509Certificate'
-
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
         // 1. Resolve identity: DN in pki mode, userId in pass-mode
-        String identity = getSubjectDN(request) ?: SecurityContextHolder.getContext()?.getAuthentication()?.getName() ?: "-"
+        String identity = AuthUtils.getClientCertificateSubject(request)?.name ?:
+                SecurityContextHolder.getContext()?.getAuthentication()?.getName() ?: "-"
 
         // 2. Bind it to the request attribute for Tomcat's AccessLogValve to see
         request.setAttribute("callerUserId", identity)
 
         filterChain.doFilter(request, response)
-    }
-
-    private String getSubjectDN(HttpServletRequest request) {
-        def certificateAttr = request.getAttribute(CERT_HEADER)
-        if (certificateAttr instanceof X509Certificate) {
-            return certificateAttr?.getSubjectX500Principal()?.name
-        } else if (certificateAttr instanceof X509Certificate[]) {
-            // use the first one
-            if (certificateAttr.length > 0) {
-                return certificateAttr[0]?.getSubjectX500Principal()?.name
-            }
-        }
-        return null
     }
 }

@@ -29,12 +29,16 @@ import org.springframework.web.context.request.RequestContextHolder
 import org.springframework.web.context.request.ServletRequestAttributes
 import skills.storage.model.auth.UserRole
 
+import javax.security.auth.x500.X500Principal
+import java.security.cert.X509Certificate
 import java.util.regex.Matcher
 import java.util.regex.Pattern
 
 @Slf4j
 @CompileStatic
 class AuthUtils {
+    private static final String X509_CERTIFICATE_ATTRIBUTE = 'jakarta.servlet.request.X509Certificate'
+
     static final Pattern PROJECT_ID_PATTERN = Pattern.compile("/\\S+?/(myprojects|projects)/([^/]+).*\$")
     static final Pattern QUIZ_ID_PATTERN = Pattern.compile("^/admin/quiz-definitions/([^/]+).*\$")
     static final Pattern ADMIN_GROUP_ID_PATTERN = Pattern.compile("^/admin/admin-group-definitions/([^/]+).*\$")
@@ -200,6 +204,17 @@ class AuthUtils {
             }
         }
         return res
+    }
+
+    static X500Principal getClientCertificateSubject(HttpServletRequest request) {
+        Object certificates = request.getAttribute(X509_CERTIFICATE_ATTRIBUTE)
+        if (certificates instanceof X509Certificate) {
+            return certificates.subjectX500Principal
+        }
+        if (certificates instanceof X509Certificate[] && certificates.length > 0) {
+            return certificates[0]?.subjectX500Principal
+        }
+        return null
     }
 
     static HttpServletRequest getServletRequest() {

@@ -24,6 +24,7 @@ import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher
 import org.springframework.security.web.util.matcher.RequestMatcher
 import org.springframework.web.filter.OncePerRequestFilter
+import skills.auth.AuthUtils
 import skills.auth.UserInfo
 import skills.auth.UserInfoService
 
@@ -49,9 +50,16 @@ class AdminAttributionRequesterFilter extends OncePerRequestFilter {
         UserInfo requester = userInfoService.currentUser
         request.setAttribute(AdminAttributionInterceptor.REQUESTER_ATTRIBUTE, requester?.username ?: '-')
         if (!authentication?.authenticated || !requester || requester.proxied ||
-                !properties.allowedRequesters.contains(requester.username.toLowerCase(Locale.ROOT))) {
+                !isAllowedRequester(request, requester)) {
             throw new AccessDeniedException('Requester is not authorized to provide admin attribution')
         }
         filterChain.doFilter(request, response)
+    }
+
+    private boolean isAllowedRequester(HttpServletRequest request, UserInfo requester) {
+        if (properties.pkiMode) {
+            return properties.allowsPkiRequester(AuthUtils.getClientCertificateSubject(request))
+        }
+        return properties.allowedRequesters.contains(requester.username?.toLowerCase(Locale.ROOT))
     }
 }
