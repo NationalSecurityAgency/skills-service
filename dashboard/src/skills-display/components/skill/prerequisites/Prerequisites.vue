@@ -216,8 +216,8 @@ const createGraph = async () => {
     navHelper.navigateToSkill(skillItem);
   })
   const networkCanvas = container.getElementsByTagName('canvas')[0]
-  graphNetwork.on('hoverNode', () => {
-    networkCanvas.style.cursor = 'pointer'
+  graphNetwork.on('hoverNode', ({ node }) => {
+    networkCanvas.style.cursor = navHelper.getRoute(locateSelectedSkill({ nodes: [node] })) ? 'pointer' : 'default'
   })
   graphNetwork.on('blurNode', () => {
     networkCanvas.style.cursor = 'default'
@@ -253,21 +253,18 @@ const focusOnParentNode = () => {
 const locateSelectedSkill = (params) => {
   const nodeId = params.nodes[0]
   let skillItem = null
-  let crossProj = false
   const depItem = dependenciesInternal.value.find((item) => item.dependsOn && item.dependsOn.id === nodeId)
 
   if (depItem) {
     skillItem = depItem.dependsOn
-    crossProj = depItem.crossProject
   } else {
     const found = dependenciesInternal.value.find((item) => item.skill.id === nodeId)
     if (found) {
       skillItem = found.skill
-      crossProj = found.crossProject
     }
   }
 
-  return { ...skillItem, ...{ isCrossProject: crossProj } }
+  return skillItem ? { ...skillItem, isCrossProject: skillItem.projectId !== attributes.projectId } : null
 }
 const buildData = () => {
   const nodes = []

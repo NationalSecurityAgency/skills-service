@@ -221,6 +221,11 @@ describe('Up Next learning path navigation', () => {
     cy.get('[data-cy="nextLearningPathHintItem_group1"]')
       .should('have.attr', 'href', '/test-skills-display/proj1/subjects/subj1/groups/group1').click()
     cy.get('[data-cy="skillsGroupName"]').should('contain.text', 'Awesome Group 1')
+
+    cy.request('POST', '/admin/projects/proj1/skill2/prerequisite/proj1/group1')
+    cy.cdVisit('/subjects/subj1/skills/skill2')
+    cy.get('[data-cy="prereqTable"] [data-cy="skillLink-proj1-group1"]').click()
+    cy.get('[data-cy="skillsGroupName"]').should('contain.text', 'Awesome Group 1')
   })
 
   it('opens an inherited badge in its owning project and hides the link in the embedded client', () => {
@@ -248,11 +253,21 @@ describe('Up Next learning path navigation', () => {
       cy.get('[data-cy="badge_badge2"] [data-cy="badgeTitle"]').should('contain.text', 'Source project badge')
     })
 
+    cy.cdVisit('/subjects/subj1/skills/skill2')
+    cy.get('[data-cy="prereqTable"] [data-cy="skillLink-proj2-badge2"]').click()
+    cy.location('pathname').should('eq', '/test-skills-display/proj2/badges/badge2')
+    cy.get('[data-cy="badge_badge2"] [data-cy="badgeTitle"]').should('contain.text', 'Source project badge')
+
     cy.intercept({ method: 'GET', pathname: '/api/projects/proj1/skills/skill1/learningPath' }).as('embeddedLearningPath')
     cy.visit(`/test-skills-client/proj1?skillsClientDisplayPath=${encodeURIComponent(skillPath)}`)
     cy.wait('@embeddedLearningPath').its('response.body.nextAvailableItem.projectId').should('eq', 'proj2')
     cy.wrapIframe().find('[data-cy="achievementDate"]').should('be.visible')
     cy.wrapIframe().find('[data-cy="nextLearningPathHint"]').should('not.exist')
+
+    const lockedSkillPath = '/subjects/subj1/skills/skill2'
+    cy.visit(`/test-skills-client/proj1?skillsClientDisplayPath=${encodeURIComponent(lockedSkillPath)}`)
+    cy.wrapIframe().find('[data-cy="prereqTable"]').should('contain.text', 'Source project badge')
+    cy.wrapIframe().find('[data-cy="skillLink-proj2-badge2"]').should('not.exist')
   })
 
   it('does not show Up Next on global badge pages', () => {
