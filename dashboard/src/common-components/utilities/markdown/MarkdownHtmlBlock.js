@@ -23,31 +23,60 @@ export const nonElementTerminators = {
 };
 
 const startsWithNonElementHtml = new RegExp(`^<${nonElementHtmlOpener}`, 'i');
-const isUnfinishedNonElementHtmlBlock = (html) => {
+const unfinishedNonElementOpener = (html) => {
   const opener = html.match(startsWithNonElementHtml)?.[0];
-  return !!opener && !html.includes(nonElementTerminators[opener.toLowerCase()], opener.length);
+  if (!opener) return null;
+
+  const normalizedOpener = opener.toLowerCase();
+  return html.includes(nonElementTerminators[normalizedOpener], opener.length) ? null : normalizedOpener;
 };
 
 export const normalizeHtmlBlock = (node) => {
   if (node.literal) {
     const html = node.literal.trimStart();
     // Give unsupported non-element blocks a tag so Toast UI can sanitize and parse the fragment.
-    const needsElement = /^<[!?]/.test(html) && !isUnfinishedNonElementHtmlBlock(html) && !toastUiHtmlComment.test(html);
+    const needsElement = /^<[!?]/.test(html) && !unfinishedNonElementOpener(html) && !toastUiHtmlComment.test(html);
     node.literal = needsElement ? `<div>${html}</div>` : html;
   }
 };
 
 export const recoverUnfinishedHtmlBlock = (toastMark, literal) => {
   const html = literal.trimStart();
-  if (!isUnfinishedNonElementHtmlBlock(html)) return null;
+  const opener = unfinishedNonElementOpener(html);
+  if (!opener) return null;
 
-  // ToastMark may have swallowed later Markdown into the block. Escape the opener
-  // and reparse with the editor's HTML block normalization, even when called by the viewer.
-  const options = toastMark.parser.options;
-  const recovered = new toastMark.constructor(`&lt;${html.slice(1)}`, {
+  // Suppress every opener whose closing delimiter is absent from this fragment. A nested
+  // recovery can only be for a different opener whose delimiter was outside its container,
+  // so each character is reparsed at most once per opener type.
+  const unfinishedOpeners = new Set([opener]);
+  for (const [candidate, terminator] of Object.entries(nonElementTerminators)) {
+    if (!html.includes(terminator)) unfinishedOpeners.add(candidate);
+  }
+
+  const { constructor: Parser, options } = toastMark.parser;
+  const parser = new Parser({
     ...options,
     customParser: { ...options.customParser, htmlBlock: normalizeHtmlBlock },
     frontMatter: false,
   });
-  return recovered.getRootNode();
+  const incorporateLine = parser.incorporateLine;
+  const openerAtPosition = new RegExp(`<${nonElementHtmlOpener}`, 'iy');
+  const ampersand = '&'.charCodeAt(0);
+  parser.incorporateLine = (line) => {
+    if (!line.includes('<')) return incorporateLine.call(parser, line);
+
+    // ToastMark uses charCodeAt to peek for a block-start '<', and slice to read
+    // the source. Hide unfinished openers only from the peek so code, table cells,
+    // and inline Markdown still receive the original text at the original offsets.
+    const source = line.replace(/\0/g, '\uFFFD');
+    const blockLine = Object(source);
+    blockLine.charCodeAt = (index) => {
+      if (source[index] !== '<') return source.charCodeAt(index);
+      openerAtPosition.lastIndex = index;
+      const match = openerAtPosition.exec(source);
+      return match && unfinishedOpeners.has(match[0].toLowerCase()) ? ampersand : source.charCodeAt(index);
+    };
+    return incorporateLine.call(parser, blockLine);
+  };
+  return parser.parse(html);
 };

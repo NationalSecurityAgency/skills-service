@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import ToastUiEditor from './ToastUiEditor.vue'
 
@@ -21,16 +21,20 @@ describe('Switching HTML blocks to WYSIWYG', () => {
   let wrapper
 
   const mountEditor = (props = {}) => {
+    let editor
     wrapper = mount(ToastUiEditor, {
       attachTo: document.body,
       props: {
         options: { autofocus: false, usageStatistics: false },
         ...props,
+        onLoad: (instance) => { editor = instance },
       },
     })
+    return editor
   }
 
   afterEach(() => {
+    vi.restoreAllMocks()
     wrapper?.vm.invoke('destroy')
     wrapper?.unmount()
   })
@@ -106,6 +110,49 @@ describe('Switching HTML blocks to WYSIWYG', () => {
 
     wrapper.vm.invoke('changeMode', 'markdown', true)
     expect(wrapper.get('.toastui-editor-md-preview strong').text()).toBe('After')
+  })
+
+  it('recovers repeated unfinished openers in one parse while preserving code and later formatting', () => {
+    const openers = ['<!-- unfinished', '<![CDATA[unfinished', '<?example unfinished']
+    const paragraphs = Array.from({ length: 120 }, (_, index) => `${openers[index % openers.length]} ${index}`)
+    const initialValue = [
+      ...paragraphs,
+      '`<!-- inline code`',
+      '```html\n<!-- fenced code\n```',
+      '<p>HTML paragraph</p>',
+      '## Final heading',
+      '* **Formatted list item**',
+    ].join('\n\n')
+    const editor = mountEditor({ initialEditType: 'markdown', initialValue })
+    const parse = vi.spyOn(Object.getPrototypeOf(editor.toastMark.parser), 'parse')
+
+    wrapper.vm.invoke('changeMode', 'wysiwyg', true)
+
+    expect(parse).toHaveBeenCalledTimes(1)
+    const wysiwyg = wrapper.get('.toastui-editor-ww-container [contenteditable="true"]')
+    expect(wysiwyg.findAll(':scope > p').map((paragraph) => paragraph.text()).filter(Boolean)).toEqual([
+      ...paragraphs, '<!-- inline code', 'HTML paragraph',
+    ])
+    expect(wysiwyg.get('p code').text()).toBe('<!-- inline code')
+    expect(wysiwyg.get('pre').text()).toContain('<!-- fenced code')
+    expect(wysiwyg.get('h2').text()).toBe('Final heading')
+    expect(wysiwyg.get('li strong').text()).toBe('Formatted list item')
+  })
+
+  it('recovers Markdown in a list item when the closing delimiter is outside the item', () => {
+    mountEditor({
+      initialEditType: 'markdown',
+      initialValue: '<!-- unfinished\n\n* Item\n\n    <?unfinished\n\n    **Inside the item**\n\nOutside ?>',
+    })
+
+    wrapper.vm.invoke('changeMode', 'wysiwyg', true)
+
+    const wysiwyg = wrapper.get('.toastui-editor-ww-container [contenteditable="true"]')
+    expect(wysiwyg.findAll('li > p').map((paragraph) => paragraph.text()).filter(Boolean)).toEqual([
+      'Item', '<?unfinished', 'Inside the item',
+    ])
+    expect(wysiwyg.get('li strong').text()).toBe('Inside the item')
+    expect(wysiwyg.findAll(':scope > p').at(-1).text()).toBe('Outside ?>')
   })
 
   it.each([
@@ -237,6 +284,27 @@ describe('Switching HTML blocks to WYSIWYG', () => {
     expect(preview.get('li:first-child strong').text()).toBe('Second paragraph')
     expect(preview.get('li:nth-child(2)').text()).toBe('Next item')
     expect(preview.find('br').exists()).toBe(false)
+  })
+
+  it.each(['Second paragraph', '<p>Second paragraph</p>'])('keeps an edited list spacer before %s as a paragraph break', (secondParagraph) => {
+    const editor = mountEditor({ initialValue: `* First paragraph\n\n    ${secondParagraph}` })
+    const view = editor.wwEditor.view
+    const wysiwyg = wrapper.get('.toastui-editor-ww-container [contenteditable="true"]')
+    const spacer = wysiwyg.findAll('li > p')[1]
+    expect(spacer.text()).toBe('')
+    const position = view.posAtDOM(spacer.element, 0)
+    const temporaryText = 'Temporary text'
+    view.dispatch(view.state.tr.insertText(temporaryText, position))
+    expect(wysiwyg.findAll('li > p')[1].text()).toBe(temporaryText)
+    view.dispatch(view.state.tr.delete(position, position + temporaryText.length))
+    expect(wysiwyg.findAll('li > p')[1].text()).toBe('')
+
+    wrapper.vm.invoke('changeMode', 'markdown', true)
+
+    expect(wrapper.vm.invoke('getMarkdown')).toBe('* First paragraph\n\n    Second paragraph')
+    const item = wrapper.get('.toastui-editor-md-preview li')
+    expect(item.findAll('p').map((paragraph) => paragraph.text())).toEqual(['First paragraph', 'Second paragraph'])
+    expect(item.find('br').exists()).toBe(false)
   })
 
   it.each(['markdown', 'wysiwyg'])('keeps an explicit list line break and paragraph break when opening in %s', (initialEditType) => {

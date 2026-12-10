@@ -112,6 +112,8 @@ const escapeUnfinishedMarkdownTags = (editor, markdown) => {
 
 const isParagraph = (node) => node?.type.name === 'paragraph';
 const isNonEmptyParagraph = (node) => isParagraph(node) && node.childCount > 0;
+const paragraphSpacerAttribute = 'data-markdown-paragraph-spacer';
+const paragraphSpacerAttrs = { htmlAttrs: { [paragraphSpacerAttribute]: 'true' } };
 
 let conversionConfigured = false;
 const configureEditorConversion = (editor) => {
@@ -119,20 +121,19 @@ const configureEditorConversion = (editor) => {
   conversionConfigured = true;
 
   const convertors = editor.convertor.toWwConvertors;
-  const paragraphSpacers = new WeakSet();
-  const createParagraphSpacer = (paragraph) => {
-    const spacer = paragraph.create();
-    paragraphSpacers.add(spacer);
-    return spacer;
-  };
   const convertParagraph = convertors.paragraph;
   convertors.paragraph = (state, node, context) => {
-    const blocks = state.top().content;
+    const { content: blocks, type } = state.top();
     const index = blocks.length;
     convertParagraph(state, node, context);
     // On entry, Toast UI inserts an empty paragraph after a preceding Markdown paragraph.
-    if (context.entering && node.prev?.type === 'paragraph' && isParagraph(blocks[index])) {
-      paragraphSpacers.add(blocks[index]);
+    // Store the marker in the paragraph attributes so replacing its text preserves it.
+    const spacer = blocks[index];
+    if (context.entering && type.name === 'listItem' && node.prev?.type === 'paragraph' && isParagraph(spacer)) {
+      blocks[index] = spacer.type.create({
+        ...spacer.attrs,
+        htmlAttrs: { ...spacer.attrs.htmlAttrs, ...paragraphSpacerAttrs.htmlAttrs },
+      }, spacer.content, spacer.marks);
     }
   };
 
@@ -140,9 +141,10 @@ const configureEditorConversion = (editor) => {
   // Toast UI uses an empty paragraph to represent a Markdown paragraph break, but
   // its HTML block converter doesn't insert one between adjacent paragraphs.
   convertors.htmlBlock = (state, node) => {
-    const blocks = state.top().content;
+    const { content: blocks, type } = state.top();
     const firstHtmlBlock = blocks.length;
     const paragraph = state.schema.nodes.paragraph;
+    const spacerAttrs = type.name === 'listItem' ? paragraphSpacerAttrs : null;
     const recovered = recoverUnfinishedHtmlBlock(editor.toastMark, node.literal);
     if (recovered) {
       state.convert(recovered);
@@ -160,11 +162,11 @@ const configureEditorConversion = (editor) => {
     const lastParagraphToSeparate = recovered ? firstHtmlBlock : blocks.length - 1;
     for (let index = lastParagraphToSeparate; index >= Math.max(firstHtmlBlock, 1); index--) {
       if (isNonEmptyParagraph(blocks[index - 1]) && isNonEmptyParagraph(blocks[index])) {
-        blocks.splice(index, 0, createParagraphSpacer(paragraph));
+        blocks.splice(index, 0, paragraph.create(spacerAttrs));
       }
     }
     if (blocks.length > firstHtmlBlock && isNonEmptyParagraph(blocks.at(-1)) && node.next?.type === 'paragraph') {
-      blocks.push(createParagraphSpacer(paragraph));
+      blocks.push(paragraph.create(spacerAttrs));
     }
   };
 
@@ -184,7 +186,7 @@ const configureEditorConversion = (editor) => {
       state.write(paragraph.outerHTML);
     } else if (!state.stopNewline && parent?.type.name === 'listItem' && node.childCount === 0 &&
         isNonEmptyParagraph(previous) && isNonEmptyParagraph(next)) {
-      if (paragraphSpacers.has(node)) {
+      if (node.attrs.htmlAttrs?.[paragraphSpacerAttribute] === 'true') {
         state.closeBlock(node);
       } else {
         // Keep explicit line breaks indented within the list item.
