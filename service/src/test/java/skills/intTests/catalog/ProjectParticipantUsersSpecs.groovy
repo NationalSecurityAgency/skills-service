@@ -160,8 +160,9 @@ class ProjectParticipantUsersSpecs extends CatalogIntSpec {
         then:
         SkillsClientException error = thrown()
         error.httpStatus == HttpStatus.BAD_REQUEST
-        error.resBody.contains('"errorCode":"BadParam"')
-        error.resBody.contains('All users must belong to the project before they can be archived')
+        error.res.body.errorCode == 'BadParam'
+        error.res.body.explanation == 'All users must belong to the project before they can be archived'
+        error.res.body.projectId == projectId
         skillsService.getProjectUsers(projectId).data.collectEntries { Map user -> [(user.userId): user.totalPoints] } ==
                 [(participant): 0, (earner): 100]
         skillsService.getArchivedUsers(projectId).totalCount == 0
