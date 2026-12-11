@@ -53,7 +53,7 @@ class OpenAIRequestValidator {
             largestMessageCharacters = Math.max(largestMessageCharacters, message.content.length())
             checkLimit(totalCharacters, limits.maxTotalMessageCharacters, "${aiLabel} total message characters")
         }
-        log.info("${aiLabel} chat input sizes: model=[{}], messageCount=[{}], totalCharacters=[{}], largestMessageCharacters=[{}], maxOutputTokens=[{}]",
+        log.info('AI chat input sizes: model=[{}], messageCount=[{}], totalCharacters=[{}], largestMessageCharacters=[{}], maxOutputTokens=[{}]',
                 request.model, request.messages.size(), totalCharacters, largestMessageCharacters, limits.maxOutputTokens)
     }
 

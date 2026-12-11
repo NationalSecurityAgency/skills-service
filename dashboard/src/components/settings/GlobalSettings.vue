@@ -40,7 +40,7 @@ const loadSettings = () => {
           );
           if (appConfig.enableOpenAIIntegration) {
             navItems.value.push(
-              { name: `${appConfig.aiLabel} Prompts`, iconClass: 'fa-solid fa-wand-magic-sparkles', page: 'AiPromptSettings' },
+              { name: `${appConfig.aiLabel} Prompts`, dataCy: 'nav-AiPromptSettings', iconClass: 'fa-solid fa-wand-magic-sparkles', page: 'AiPromptSettings' },
             );
           }
         }
