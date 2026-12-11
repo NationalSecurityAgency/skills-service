@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { FilterMatchMode } from '@primevue/core/api'
 import { useUserInfo } from '@/components/utils/UseUserInfo.js'
@@ -42,7 +42,6 @@ const filters = ref({
   skillName: '',
   userIdForDisplay: '',
 })
-const filtering = ref(false)
 const tableOptions = ref({
   busy: false,
   bordered: true,
@@ -108,12 +107,12 @@ const loadData = () => {
   });
 }
 const clearFilter = () => {
-  tableFilters.value.global.value = null
-  filtering.value = false
-  loadData()
+  tableFilters.value.skillName.value = null
+  tableFilters.value.userIdForDisplay.value = null
+  onFilter()
 }
 const onFilter = () => {
-  filtering.value = true
+  tableOptions.value.pagination.currentPage = 1
   loadData()
 }
 const pageChanged = (pagingInfo) => {
@@ -131,6 +130,7 @@ const tableFilters = ref({
   userIdForDisplay: { value: null, matchMode: FilterMatchMode.STARTS_WITH },
   skillName: { value: null, matchMode: FilterMatchMode.STARTS_WITH },
 })
+const filtering = computed(() => !!(tableFilters.value.skillName.value || tableFilters.value.userIdForDisplay.value))
 const getUrl = (item) => {
   return `/administrator/projects/${encodeURIComponent(projectId)}/subjects/${encodeURIComponent(item.subjectId)}/skills/${encodeURIComponent(item.skillId)}/`;
 }
@@ -166,6 +166,7 @@ const calculateClientDisplayRoute = (props) => {
           @filter="onFilter"
           @page="pageChanged"
           @sort="sortField"
+          :first="(tableOptions.pagination.currentPage - 1) * pageSize"
           :rows="pageSize"
           :rowsPerPageOptions="tableOptions.pagination.possiblePageSizes"
           :total-records="tableOptions.pagination.totalRows"
