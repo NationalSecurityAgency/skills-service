@@ -14,25 +14,45 @@
  * limitations under the License.
  */
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { shallowReactive, shallowRef } from 'vue'
 import UsersService from '@/components/users/UsersService.js'
 
 export const useProjectUserState = defineStore('projectUserState', () => {
 
-  const numSkills = ref(0)
-  const userTotalPoints = ref(0)
+  const activeUser = shallowRef(null)
 
-  const loadUserDetailsState = (projectId, userId) => {
-    return UsersService.getUserSkillsMetrics(projectId, userId)
-      .then((response) => {
-        numSkills.value = response.numSkills
-        userTotalPoints.value = response.userTotalPoints
-      })
+  const activateUser = (projectId, userId) => {
+    const user = shallowReactive({ projectId, userId, stats: null, latestRequest: 0 })
+    activeUser.value = user
+    return () => {
+      if (activeUser.value === user) {
+        activeUser.value = null
+      }
+    }
+  }
+
+  const getActiveUser = (projectId, userId) => {
+    const user = activeUser.value
+    return user && user.projectId === projectId && user.userId === userId ? user : null
+  }
+
+  const getUserStats = (projectId, userId) => getActiveUser(projectId, userId)?.stats
+
+  const loadUserDetailsState = async (projectId, userId) => {
+    const user = getActiveUser(projectId, userId)
+    if (!user) {
+      return
+    }
+    const request = ++user.latestRequest
+    const stats = await UsersService.getUserSkillsMetrics(projectId, userId)
+    if (activeUser.value === user && request === user.latestRequest) {
+      user.stats = stats
+    }
   }
 
   return {
-    numSkills,
-    userTotalPoints,
+    activateUser,
+    getUserStats,
     loadUserDetailsState
   }
 

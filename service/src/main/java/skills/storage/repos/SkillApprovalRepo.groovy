@@ -27,6 +27,7 @@ import skills.storage.model.SkillApproval
 import skills.storage.model.SkillDef
 import skills.storage.model.SkillRelDef
 import skills.storage.model.SkillRequestApprovalStats
+import skills.storage.model.UserAttrs
 
 @CompileStatic
 interface SkillApprovalRepo extends CrudRepository<SkillApproval, Integer> {
@@ -266,6 +267,13 @@ where request.id in :approvalRequestIds
 
     Long deleteByProjectIdAndSkillRefId(String projectId, Integer skillRefId)
     long deleteAllByProjectIdAndUserId(String projectId, String userId)
+    boolean existsByProjectIdAndUserId(String projectId, String userId)
+
+    @Nullable
+    @Query('''select ua from UserAttrs ua where exists (
+              select 1 from SkillApproval s where s.projectId = ?1 and s.userId = ua.userId)
+              and ua.userId = ?2''')
+    UserAttrs findUserAttrsByProjectIdAndUserId(String projectId, String userId)
 
     interface ApprovalCandidate {
         Integer getId()

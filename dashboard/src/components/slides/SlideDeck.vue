@@ -364,6 +364,8 @@ const downloadPdf = () => {
             />
           </div>
           <div ref="containerRef" :id="`${slidesId}Container`"
+               data-cy="slidesViewport"
+               :aria-busy="isInitLoading || isRendingPage"
                class="border-r-1 border-l-1 relative hover-resize-container"
                :class="{'presentation-mode bg-surface-700 w-screen h-screen': isFullscreen}"
                :style="slidesContainerStyle">

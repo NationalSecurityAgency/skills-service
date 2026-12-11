@@ -210,6 +210,7 @@ class ManageTheApproverRoleSpecs extends DefaultIntSpec {
         }
         skillsService.deleteLearningPathPrerequisite(proj.projectId, skills[1].skillId, skills[0].skillId)
 
+        createService(users[0]).initializeProjectProgress(proj.projectId)
         hasPermissionException {
             user1Service.archiveUsers([users[0]], proj.projectId)
         }

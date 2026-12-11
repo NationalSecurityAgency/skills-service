@@ -24,6 +24,8 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpStatus
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsService
+import skills.services.userActions.DashboardAction
+import skills.services.userActions.DashboardItem
 import skills.storage.model.ProjectParticipation
 import skills.storage.model.ProjectParticipation.BackfillStatus
 import skills.storage.model.UserTag
@@ -137,6 +139,44 @@ class ProjectParticipantUsersSpecs extends CatalogIntSpec {
 
         where:
         withSkill << [true, false]
+    }
+
+    def "archive rejects an unrelated account without archiving project users or recording audit entries"() {
+        Map fixture = nativeFixture()
+        String projectId = fixture.project.projectId
+        List<String> users = getRandomUsers(3)
+        String participant = users[0]
+        String earner = users[1]
+        String unrelated = users[2]
+        createService(participant).initializeProjectProgress(projectId)
+        skillsService.addSkill(fixture.skill, earner)
+        Map otherProject = createProject(2)
+        skillsService.createProject(otherProject)
+        createService(unrelated).initializeProjectProgress(otherProject.projectId)
+
+        when:
+        skillsService.archiveUsers([participant, earner, unrelated], projectId)
+
+        then:
+        SkillsClientException error = thrown()
+        error.httpStatus == HttpStatus.BAD_REQUEST
+        error.res.body.errorCode == 'BadParam'
+        error.res.body.explanation == 'All users must belong to the project before they can be archived'
+        error.res.body.projectId == projectId
+        skillsService.getProjectUsers(projectId).data.collectEntries { Map user -> [(user.userId): user.totalPoints] } ==
+                [(participant): 0, (earner): 100]
+        skillsService.getArchivedUsers(projectId).totalCount == 0
+        skillsService.getUserActionsForProject(projectId, 10, 1, 'created', false,
+                DashboardItem.Project, '', '', DashboardAction.ArchiveUser).totalCount == 0
+
+        when:
+        skillsService.archiveUsers([participant, earner], projectId)
+
+        then:
+        skillsService.getProjectUsers(projectId).count == 0
+        skillsService.getArchivedUsers(projectId).data*.userId.toSet() == [participant, earner].toSet()
+        skillsService.getUserActionsForProject(projectId, 10, 1, 'created', false,
+                DashboardItem.Project, '', '', DashboardAction.ArchiveUser).totalCount == 2
     }
 
     def "archive repeat initialization and restore preserve event-free membership and First Seen"() {

@@ -33,10 +33,13 @@ import skills.skillLoading.RankingLoader
 import skills.skillLoading.model.UsersPerLevel
 import skills.storage.model.DayCountItem
 import skills.storage.model.MonthlyCountItem
+import skills.storage.model.UserAttrs
 import skills.storage.model.UserPoints
 import skills.storage.model.UserTag
+import skills.storage.repos.ArchivedUsersRepo
 import skills.storage.repos.ProjDefRepo
 import skills.storage.repos.ProjectParticipationRepo
+import skills.storage.repos.SkillApprovalRepo
 import skills.storage.repos.SkillDefRepo
 import skills.storage.repos.UserAchievedLevelRepo
 import skills.storage.repos.UserPointsRepo
@@ -56,6 +59,12 @@ class AdminUsersService {
 
     @Autowired
     ProjectParticipationRepo projectParticipationRepo
+
+    @Autowired
+    ArchivedUsersRepo archivedUsersRepo
+
+    @Autowired
+    SkillApprovalRepo skillApprovalRepo
 
     @Autowired
     ProjDefRepo projDefRepo
@@ -264,19 +273,28 @@ class AdminUsersService {
 
     @Transactional
     UserInfoRes getUserForProject(String projectId, String userId) {
-        // Read-only details also support explicit participants without project points.
-        UserPoints userPoints = userPointsRepo.findByProjectIdAndUserIdAndSkillId(projectId, userId, null)
-        if (!userPoints && !projectParticipationRepo.existsByProjectIdAndUserId(projectId, userId)) {
-            return null
+        if (hasProjectProgressOrParticipation(projectId, userId)) {
+            return accessSettingsStorageService.loadUserInfo(userId)
         }
-        return accessSettingsStorageService.loadUserInfo(userId)
+        UserAttrs userForRemoval = archivedUsersRepo.findUserAttrsByProjectIdAndUserId(projectId, userId) ?:
+                skillApprovalRepo.findUserAttrsByProjectIdAndUserId(projectId, userId)
+        return userForRemoval ? new UserInfoRes(userId: userForRemoval.userId, userIdForDisplay: userForRemoval.userIdForDisplay) : null
+    }
+
+    private boolean hasProjectProgressOrParticipation(String projectId, String userId) {
+        UserPoints userPoints = userPointsRepo.findByProjectIdAndUserIdAndSkillId(projectId, userId, null)
+        return userPoints != null || projectParticipationRepo.existsByProjectIdAndUserId(projectId, userId)
     }
 
     @Transactional(readOnly = true)
     List<UserTagResult> getUserTagsForProject(String projectId, String userId) {
-        UserPoints userPoints = userPointsRepo.findByProjectIdAndUserIdAndSkillId(projectId, userId, null)
-        SkillsValidator.isTrue(userPoints != null || projectParticipationRepo.existsByProjectIdAndUserId(projectId, userId),
-                "User [${userId}] is not an existing user of project [${projectId}]", projectId)
+        if (!hasProjectProgressOrParticipation(projectId, userId)) {
+            SkillsValidator.isTrue(archivedUsersRepo.existsByProjectIdAndUserId(projectId, userId) ||
+                    skillApprovalRepo.existsByProjectIdAndUserId(projectId, userId),
+                    "User [${userId}] is not an existing user of project [${projectId}]", projectId)
+            // Archive entries and approval records support removal without granting access to tags.
+            return []
+        }
 
         // This deployment-controlled allowlist is a disclosure policy, not proof of user consent:
         // a project admin can establish participation by reporting a skill for a user.
