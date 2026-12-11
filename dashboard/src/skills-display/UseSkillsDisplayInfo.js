@@ -86,6 +86,7 @@ export const useSkillsDisplayInfo = () => {
   const isHomePage = computed(() => {
     return route.name === getContextSpecificRouteName('SkillsDisplay')
   })
+  const isDashboardProjectOverview = computed(() => route.name === `SkillsDisplay${localContextAppend}`)
   const isSubjectPage = computed(() => {
     return route.name === getContextSpecificRouteName('SubjectDetailsPage')
   })
@@ -154,6 +155,7 @@ export const useSkillsDisplayInfo = () => {
     isDependency,
     isCrossProject,
     isLocalTestPath,
-    isHomePage
+    isHomePage,
+    isDashboardProjectOverview
   }
 }

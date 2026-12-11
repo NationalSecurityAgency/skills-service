@@ -14,11 +14,14 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 <script setup>
+import { useRoute } from 'vue-router'
+
+const route = useRoute()
 </script>
 
 <template>
   <div class="mt-4">
-    <router-view id="mainContent2" tabindex="-1" aria-label="Main content area, click tab to navigate" />
+    <router-view :key="route.params.projectId" id="mainContent2" tabindex="-1" aria-label="Main content area, click tab to navigate" />
   </div>
 </template>
 
