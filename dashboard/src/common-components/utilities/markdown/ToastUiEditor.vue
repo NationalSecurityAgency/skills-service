@@ -25,6 +25,7 @@ const editorEvents = [
 <script setup>
 import Editor from '@toast-ui/editor';
 import { onMounted } from 'vue';
+import { inlineHtmlEditorPlugin } from './InlineHtmlEditorPlugin.js';
 
 const props = defineProps({
   id: {
@@ -62,6 +63,7 @@ onMounted(() => {
   const el = document.querySelector(`#${props.id}`);
   const options = {
     ...props.options,
+    plugins: [...(props.options?.plugins ?? []), inlineHtmlEditorPlugin],
     initialValue: props.initialValue,
     initialEditType: props.initialEditType,
     previewStyle: props.previewStyle,
