@@ -95,8 +95,10 @@ const displayOptions = {
   },
 }
 const showProgress = computed(() => isSkillsDisplayMode.value && (props.graph?.edges?.length || 0) > 0)
-const totalItems = computed(() => showProgress.value ? (props.graph?.nodes?.length || 0) : 0)
-const completedItems = computed(() => showProgress.value ? (props.graph?.nodes?.filter((node) => node.achieved).length || 0) : 0)
+const knownItems = computed(() => (props.graph?.nodes || []).filter((node) => node.achieved != null))
+const totalItems = computed(() => knownItems.value.length)
+const completedItems = computed(() => knownItems.value.filter((node) => node.achieved).length)
+const unavailableItems = computed(() => (props.graph?.nodes?.length || 0) - totalItems.value)
 const percentComplete = computed(() => totalItems.value ? Math.round((completedItems.value / totalItems.value) * 100) : 0)
 const containerWidth = computed(() => graphTemplate.value?.offsetWidth || 0)
 const computedHeight = computed(() => {
@@ -322,11 +324,14 @@ defineExpose({ fitNetworkToScreen, panToNode, refresh })
               <div class="flex flex-wrap items-start justify-between gap-3">
                 <div class="min-w-0 flex-1">
                   <div v-if="showProgress" class="mb-4 w-full max-w-xs rounded-lg border border-surface-50 dark:border-surface-800 bg-surface-0 dark:bg-surface-900 px-3 py-2 shadow-sm" :style="graphProgressStyle" data-cy="learningPathProgressSummary">
-                    <div class="flex items-center justify-between gap-4 text-sm">
+                    <div v-if="totalItems" class="flex items-center justify-between gap-4 text-sm">
                       <span class="sd-theme-primary-color" :class="{ 'text-surface-600 dark:text-surface-300': !isSkillsDisplayMode || !themeState.graphTextPrimaryColor }" data-cy="learningPathProgressCount">{{ completedItems }} of {{ totalItems }} {{ pluralize.plural('item', totalItems) }} achieved</span>
                       <span class="shrink-0 font-semibold sd-theme-primary-color" data-cy="learningPathProgressPercent">{{ percentComplete }}%</span>
                     </div>
-                    <VerticalProgressBar class="mt-2" :total-progress="percentComplete" :bar-size="6" :disable-daily-color="true" :aria-label="`${completedItems} of ${totalItems} ${pluralize.plural('item', totalItems)} achieved`" data-cy="learningPathProgressBar" />
+                    <VerticalProgressBar v-if="totalItems" class="mt-2" :total-progress="percentComplete" :bar-size="6" :disable-daily-color="true" :aria-label="`${completedItems} of ${totalItems} ${pluralize.plural('item', totalItems)} achieved`" data-cy="learningPathProgressBar" />
+                    <p v-if="unavailableItems" class="mt-1 text-sm sd-theme-primary-color" data-cy="learningPathProgressUnavailable">
+                      Progress unavailable for {{ unavailableItems }} {{ pluralize.plural('item', unavailableItems) }}.
+                    </p>
                   </div>
                   <GraphLegend v-if="showLegend" class="graph-legend deps-overlay" :items="legendItems" />
                 </div>

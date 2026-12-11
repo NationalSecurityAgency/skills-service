@@ -52,7 +52,7 @@ export const useTestThemeUtils = () => {
     },
     buttons: {
       backgroundColor: '#bed4ed',
-      foregroundColor: '#3f6893',
+      foregroundColor: '#32557d',
     },
     prerequisites: {
       achievedColor: '#6df28b',

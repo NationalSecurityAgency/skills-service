@@ -18,11 +18,15 @@ package skills.services
 import groovy.transform.CompileStatic
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
+import skills.auth.UserInfoService
 import skills.controller.exceptions.SkillException
+import skills.services.admin.InviteOnlyProjectService
+import skills.services.admin.UserCommunityService
 import skills.storage.model.SkillDef
 import skills.storage.model.SkillDefParent
 import skills.storage.model.SkillShareDef
 import skills.storage.repos.SkillRelDefRepo
+import skills.storage.repos.SkillRelDefRepo.AccessNode
 import skills.storage.repos.SkillShareDefRepo
 
 @Component
@@ -38,10 +42,47 @@ class DependencyValidator {
     @Autowired
     GlobalBadgesService globalBadgesService
 
+    @Autowired
+    UserInfoService userInfoService
+
+    @Autowired
+    InviteOnlyProjectService inviteOnlyProjectService
+
+    @Autowired
+    UserCommunityService userCommunityService
+
+    boolean isScopedProxyForLearner(String projectId, String userId) {
+        return projectId && userInfoService.currentUser?.proxied && userInfoService.canReadProjectProgress(projectId, userId)
+    }
+
+    Set<Integer> readableSharedPrerequisiteIds(String projectId, String userId) {
+        if (!isScopedProxyForLearner(projectId, userId)) return Collections.emptySet()
+
+        boolean communityMember = userCommunityService.isUserCommunityMember(userInfoService.currentUserId)
+        Map<String, Boolean> visibleProjects = [:]
+        return skillRelDefRepo.findExplicitlySharedPrerequisites(projectId).findAll { AccessNode skill ->
+            visibleProjects.computeIfAbsent(skill.projectId) { String sourceProjectId ->
+                !inviteOnlyProjectService.isInviteOnlyProject(sourceProjectId) &&
+                        (communityMember || !userCommunityService.isUserCommunityOnlyProject(sourceProjectId))
+            }
+        }.collect { AccessNode skill -> skill.id }.toSet()
+    }
+
     void validateDependencyEligibility(String projectId, SkillDefParent skill) {
+        if (!isDependencyEligible(projectId, skill)) {
+            throw new SkillException("Skill [${skill.projectId}:${skill.skillId}] is not shared (or does not exist) to [$projectId] project", projectId)
+        }
+    }
+
+    boolean isDependencyEligible(String projectId, SkillDefParent skill) {
+        return isExplicitlyShared(projectId, skill) || (skill != null && globalBadgesService.isSkillUsedInGlobalBadge(skill.id))
+    }
+
+    boolean isExplicitlyShared(String projectId, SkillDefParent skill) {
+        if (!skill) return false
         if ( projectId?.equalsIgnoreCase(skill.projectId)){
             // can dependent on skills from your project without any restrictions
-            return
+            return true
         }
 
         SkillShareDef skillShareDef = skillShareDefRepo.findBySharedToProjectIdAndSkillId(projectId, skill.id)
@@ -50,16 +91,6 @@ class DependencyValidator {
             skillShareDef = skillShareDefRepo.findBySkillIdAndSharedToProjectIsNull(skill.id)
         }
 
-        if (!skillShareDef){
-            if(globalBadgesService.isSkillUsedInGlobalBadge(skill.id)) {
-                //if the skillId is a child of a global badge, then we expect there not to be an explicit
-                //SkillShareDef
-                return
-            }
-        }
-
-        if (!skillShareDef) {
-            throw new SkillException("Skill [${skill.projectId}:${skill.skillId}] is not shared (or does not exist) to [$projectId] project", projectId)
-        }
+        return skillShareDef != null
     }
 }

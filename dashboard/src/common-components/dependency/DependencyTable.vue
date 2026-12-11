@@ -77,10 +77,10 @@ watch(() => props.data, () => {
         learningPathsTmp.push({
           fromItem: fromNode?.details?.name,
           fromNode: fromNode?.details,
-          fromAchieved: !!fromNode?.details?.achieved,
+          fromAchieved: fromNode?.details?.achieved,
           toItem: toNode?.details?.name,
           toNode: toNode?.details,
-          toAchieved: !!toNode?.details?.achieved
+          toAchieved: toNode?.details?.achieved
         })
       }
     })
@@ -106,6 +106,10 @@ const removeLearningPath = (data) => {
 }
 
 const getRoute = (item) => dependencyNavigation.getRoute(item, props.mode === 'skills-display')
+const achievementLabel = (achieved) => {
+  if (achieved == null) return 'Progress unavailable'
+  return achieved ? 'Achieved' : 'Not achieved'
+}
 
 const sortTable = (criteria) => {
   sortField.value = criteria.sortField
@@ -143,27 +147,29 @@ const jumpToNode = (value) => {
           <Column field="fromItem" header="From" sortable :class="{'flex': isFlex }">
             <template #body="slotProps">
               <div>
-                <RouterLink :to="getRoute(slotProps.data.fromNode)" :data-cy="`fromNodeLink_${slotProps.data.fromNode.skillId}`">{{ slotProps.data.fromItem }}</RouterLink>
+                 <RouterLink v-if="getRoute(slotProps.data.fromNode)" :to="getRoute(slotProps.data.fromNode)" :data-cy="`fromNodeLink_${slotProps.data.fromNode.skillId}`">{{ slotProps.data.fromItem }}</RouterLink>
+                 <span v-else>{{ slotProps.data.fromItem }}</span>
                 <span v-if="slotProps.data.fromNode.projectId !== projectId" class="block italic text-sm pl-2">shared from {{ slotProps.data.fromNode.projectName }}</span>
               </div>
             </template>
           </Column>
           <Column v-if="mode === 'skills-display'" field="fromAchieved" header="From Status" sortable :class="{'flex': isFlex }">
             <template #body="slotProps">
-              <span :data-cy="`fromNodeStatus_${slotProps.data.fromNode.skillId}`" :style="slotProps.data.fromAchieved ? { color: themeState.graphAchievedColor } : undefined"><i v-if="slotProps.data.fromAchieved" class="fas fa-check mr-1" aria-hidden="true" />{{ slotProps.data.fromAchieved ? 'Achieved' : 'Not achieved' }}</span>
+              <span :data-cy="`fromNodeStatus_${slotProps.data.fromNode.skillId}`" :style="slotProps.data.fromAchieved ? { color: themeState.graphAchievedColor } : undefined"><i v-if="slotProps.data.fromAchieved" class="fas fa-check mr-1" aria-hidden="true" />{{ achievementLabel(slotProps.data.fromAchieved) }}</span>
             </template>
           </Column>
           <Column field="toItem" header="To" sortable :class="{'flex': isFlex }">
             <template #body="slotProps">
               <div>
-                <RouterLink :to="getRoute(slotProps.data.toNode)" :data-cy="`toNodeLink_${slotProps.data.toNode.skillId}`">{{ slotProps.data.toItem }}</RouterLink>
+                 <RouterLink v-if="getRoute(slotProps.data.toNode)" :to="getRoute(slotProps.data.toNode)" :data-cy="`toNodeLink_${slotProps.data.toNode.skillId}`">{{ slotProps.data.toItem }}</RouterLink>
+                 <span v-else>{{ slotProps.data.toItem }}</span>
                 <span v-if="slotProps.data.toNode.projectId !== projectId" class="block italic text-sm pl-2">shared from {{ slotProps.data.toNode.projectName }}</span>
               </div>
             </template>
           </Column>
           <Column v-if="mode === 'skills-display'" field="toAchieved" header="To Status" sortable :class="{'flex': isFlex }">
             <template #body="slotProps">
-              <span :data-cy="`toNodeStatus_${slotProps.data.toNode.skillId}`" :style="slotProps.data.toAchieved ? { color: themeState.graphAchievedColor } : undefined"><i v-if="slotProps.data.toAchieved" class="fas fa-check mr-1" aria-hidden="true" />{{ slotProps.data.toAchieved ? 'Achieved' : 'Not achieved' }}</span>
+              <span :data-cy="`toNodeStatus_${slotProps.data.toNode.skillId}`" :style="slotProps.data.toAchieved ? { color: themeState.graphAchievedColor } : undefined"><i v-if="slotProps.data.toAchieved" class="fas fa-check mr-1" aria-hidden="true" />{{ achievementLabel(slotProps.data.toAchieved) }}</span>
             </template>
           </Column>
           <Column field="edit" header="View Route" v-if="editable" :class="{'flex': isFlex }">

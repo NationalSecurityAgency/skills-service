@@ -617,7 +617,9 @@ class ProjectCopyService {
     private void saveDependencies(ProjDef fromProject, toProj) {
         List<SkillsDepsService.GraphSkillDefEdge> edges = skillsDepsService.loadGraphEdges(fromProject.projectId, SkillRelDef.RelationshipType.Dependence)
         List<SkillsDepsService.GraphSkillDefEdge> localOnlyEdges = edges.findAll { SkillsDepsService.GraphSkillDefEdge graphSkillDefEdge ->
-            graphSkillDefEdge.to.projectId == fromProject.projectId && graphSkillDefEdge.from.projectId == fromProject.projectId
+            // Older projects may have dependencies on skills groups that the API no longer accepts.
+            graphSkillDefEdge.to.projectId == fromProject.projectId && graphSkillDefEdge.from.projectId == fromProject.projectId &&
+                    graphSkillDefEdge.to.type != SkillDef.ContainerType.SkillsGroup && graphSkillDefEdge.from.type != SkillDef.ContainerType.SkillsGroup
         }
         localOnlyEdges.each {
             skillsDepsService.addLearningPathItem(toProj.projectId, it.from.skillId, it.to.skillId, null, true)

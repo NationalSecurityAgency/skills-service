@@ -15,11 +15,18 @@
  */
 package skills.skillLoading.model
 
+import com.fasterxml.jackson.annotation.JsonIgnore
+import skills.controller.result.model.SkillDefGraphRes
+
 class SkillDependencyInfo {
 
     List<SkillRelationship> dependencies
+    List<SkillDefGraphRes> nextItems = []
+    SkillDefGraphRes nextAvailableItem
 
     static class SkillRelationshipItem {
+        @JsonIgnore
+        Integer skillRefId
         String projectId
         String projectName
         String skillId
@@ -30,6 +37,8 @@ class SkillDependencyInfo {
     }
 
     static class SkillRelationship {
+        @JsonIgnore
+        boolean requiresNative
         SkillRelationshipItem skill
         SkillRelationshipItem dependsOn
         Boolean achieved

@@ -22,9 +22,10 @@ import skills.SpringBootApp
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.SkillsServiceFactory
 import spock.lang.IgnoreIf
+import spock.util.concurrent.PollingConditions
 
 @Slf4j
-@SpringBootTest(properties = ['server.tomcat.accesslog.enabled=true'],
+@SpringBootTest(properties = ['server.tomcat.accesslog.enabled=true', 'server.tomcat.accesslog.stdout.enabled=true'],
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, classes = SpringBootApp)
 class AccessLogToStdoutIT extends DefaultIntSpec {
 
@@ -41,8 +42,9 @@ class AccessLogToStdoutIT extends DefaultIntSpec {
         skillsService.getAvailableMyProjects()
 
         then:
-        String capturedOutput = outputBuffer.toString()
-        capturedOutput =~ /access\.skills-service \[skills@skills.org\] .* "GET \/api\/availableForMyProjects HTTP\/1.1" 200 .*/
+        new PollingConditions(timeout: 5).eventually {
+            assert outputBuffer.toString() =~ /access\.skills-service \[skills@skills\.org\] .* "GET \/api\/availableForMyProjects HTTP\/1\.1" 200 .*/
+        }
 
         cleanup: "restore original System.out"
         System.setOut(originalOut)

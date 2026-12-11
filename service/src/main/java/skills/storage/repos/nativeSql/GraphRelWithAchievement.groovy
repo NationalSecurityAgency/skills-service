@@ -16,6 +16,7 @@
 package skills.storage.repos.nativeSql
 
 class GraphRelWithAchievement {
+    boolean requiresNative
     String parentProjectId
     String parentProjectName
     Integer parentId

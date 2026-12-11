@@ -45,9 +45,11 @@ class AuthUtils {
     static final Pattern QUIZ_ID_PATTERN_API = Pattern.compile("^/api/quizzes/([^/]+).*\$")
     static final Pattern GLOBAL_BADGE_ID_PATTERN = Pattern.compile("^/admin/badges/([^/]+).*\$")
 
-    // The two cross-project summary routes load the second project's skill. Other
+    // Cross-project summary and media routes load the second project's skill. Other
     // project routes (including copy and sharing) are scoped to the source project.
     private static final List<RequestMatcher> PROJECT_PROTECTION_MATCHERS = [
+            '/api/projects/{contextProjectId}/projects/{projectId}/skills/{skillId}/videoTranscript',
+            '/api/projects/{contextProjectId}/projects/{projectId}/skills/{skillId}/videoCaptions',
             '/api/projects/{contextProjectId}/projects/{projectId}/skills/{skillId}/summary',
             '/api/projects/{contextProjectId}/projects/{projectId}/subjects/{subjectId}/skills/{skillId}/summary',
             '/api/projects/{projectId}/**',

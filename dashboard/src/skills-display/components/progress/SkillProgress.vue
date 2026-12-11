@@ -170,6 +170,13 @@ watch(() => props.expandGroups, (newValue) => {
 const skillDispNameLower = computed(() => attributes.skillDisplayName.toLowerCase())
 const projDispNameLower = computed(() => attributes.projectDisplayName.toLowerCase())
 const canSkillBeSelfReported = computed(() => SelfReportType.isSelfReportType(props.skill.selfReporting.type))
+const sourceSkillUrl = computed(() => {
+  const { projectId, subjectId, groupSkillId, skillId } = props.skill
+  const projectUrl = `${import.meta.env.BASE_URL}progress-and-rankings/projects/${encodeURIComponent(projectId)}`
+  if (!subjectId) return projectUrl
+  const groupPath = groupSkillId ? `/groups/${encodeURIComponent(groupSkillId)}` : ''
+  return `${projectUrl}/subjects/${encodeURIComponent(subjectId)}${groupPath}/skills/${encodeURIComponent(skillId)}`
+})
 </script>
 
 <template>
@@ -182,10 +189,18 @@ const canSkillBeSelfReported = computed(() => SelfReportType.isSelfReportType(pr
         <div class="text-xl"><i class="fa fa-vector-square" aria-hidden="true"/> Cross-{{ attributes.projectDisplayName }} {{ attributes.skillDisplayName }}</div>
       </div>
     </div>
-    <Message v-if="skill.crossProject && !isSkillComplete && !canSkillBeSelfReported && !skillsDisplayInfo.isGlobalBadgePage.value"
+    <Message v-if="skill.readOnly || (skill.crossProject && !isSkillComplete && !canSkillBeSelfReported && !skillsDisplayInfo.isGlobalBadgePage.value)"
              icon="fas fa-hands-helping"
              data-cy="crossProjAlert" :closable="false">
-      This {{  skillDispNameLower }} is shared from another {{ projDispNameLower}}. Visit the <strong>{{ skill.projectName }}</strong> {{ projDispNameLower}} to complete this skill.
+      <template v-if="skill.readOnly">
+        This {{ skillDispNameLower }} is read-only here. Visit
+        <a :href="sourceSkillUrl" class="font-semibold underline" data-cy="readOnlySkillSourceLink"
+           :target="skillsDisplayInfo.isSkillsClientPath() ? '_blank' : undefined" rel="noopener">{{ skill.projectName }}</a>
+        to complete this {{ skillDispNameLower }}.
+      </template>
+      <template v-else>
+        This {{  skillDispNameLower }} is shared from another {{ projDispNameLower}}. Visit the <strong>{{ skill.projectName }}</strong> {{ projDispNameLower}} to complete this skill.
+      </template>
     </Message>
 
     <skill-progress-name-row
@@ -197,7 +212,10 @@ const canSkillBeSelfReported = computed(() => SelfReportType.isSelfReportType(pr
       :index="index"
       :child-skill-highlight-string="childSkillHighlightString"
       :type="type" />
-    <div class="mt-1">
+    <Message v-if="skill.points == null" :closable="false" data-cy="skillProgressUnavailable">
+      Learner progress is unavailable in this view.
+    </Message>
+    <div v-else class="mt-1">
       <router-link
         v-if="toRoute"
         :to="toRoute"
@@ -222,6 +240,7 @@ const canSkillBeSelfReported = computed(() => SelfReportType.isSelfReportType(pr
       <!--                      :bar-size="skill.groupId ? 12 : 22"-->
       <!--                      :class="{ 'skills-navigable-item' : allowDrillDown }" />-->
     </div>
+    <slot name="achievement-row" />
     <skill-badges-and-tags :skill="skill" />
     <div v-if="showDescription || (skill.type === 'SkillsGroup' && attributes.groupDescriptionsOn)"
          :data-cy="`skillDescription-${skill.skillId}`">
@@ -248,11 +267,11 @@ const canSkillBeSelfReported = computed(() => SelfReportType.isSelfReportType(pr
         </p>
 
         <achievement-date
-          v-if="skill && skill.achievedOn"
+          v-if="skill && skill.achievedOn && !$slots['achievement-row']"
           :date="skill.achievedOn" class="mt-2" />
 
-        <partial-points-alert v-if="!enableDrillDown" :skill="skill" :is-locked="isSkillLocked" />
-        <skills-summary-cards v-if="!isSkillLocked" :skill="skill" class="mt-4" />
+        <partial-points-alert v-if="!enableDrillDown && skill.points != null" :skill="skill" :is-locked="isSkillLocked" />
+        <skills-summary-cards v-if="!isSkillLocked && skill.points != null" :skill="skill" class="mt-4" />
         <catalog-import-status :skill="skill" />
         <skill-video v-if="skill"
                      :skill="skill"

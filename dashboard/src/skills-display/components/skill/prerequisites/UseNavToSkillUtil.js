@@ -13,58 +13,39 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useSkillsDisplayInfo } from '@/skills-display/UseSkillsDisplayInfo.js'
+import SkillType from '@/common-components/utilities/SkillType.js'
+import { useDependencyNavigation } from '@/common-components/dependency/UseDependencyNavigation.js'
 
 export const useNavToSkillUtil = () => {
 
   const route = useRoute()
+  const router = useRouter()
   const displayInfo = useSkillsDisplayInfo()
+  const dependencyNavigation = useDependencyNavigation()
 
-  const navigateToSkill = (skillItem) => {
+  const getRoute = (item) => {
+    if (!item?.skillId || item.isThisSkill || item.isThisBadge) return null
+    if (!SkillType.isSkill(item.type) || !item.isCrossProject) {
+      return dependencyNavigation.getRoute(item, true)
+    }
 
-    if (skillItem && skillItem.skillId && !skillItem.isThisSkill) {
-      if (skillItem.isCrossProject) {
-        if (route.params.badgeId) {
-          const params = {
-            badgeId: route.params.badgeId,
-            crossProjectId: skillItem.projectId,
-            dependentSkillId: skillItem.skillId
-          }
-          displayInfo.routerPush('crossProjectSkillDetailsUnderBadge', params)
-        } else {
-          displayInfo.routerPush(
-            'crossProjectSkillDetails',
-            {
-              subjectId: route.params.subjectId,
-              crossProjectId: skillItem.projectId,
-              skillId: route.params.skillId,
-              dependentSkillId: skillItem.skillId
-            }
-          )
-        }
-      } else if (skillItem.type !== 'Badge') {
-        const pageName = skillItem.groupId ? 'skillDetailsUnderGroup' : 'skillDetails'
-        displayInfo.routerPush(
-            pageName,
-            {
-              subjectId: skillItem.subjectId,
-              skillId: skillItem.skillId,
-              groupId: skillItem.groupId
-            }
-        )
-      } else {
-        displayInfo.routerPush(
-          'badgeDetails',
-          {
-            badgeId: skillItem.skillId
-          }
-        )
-      }
+    const { badgeId, subjectId, skillId } = route.params
+    return {
+      name: displayInfo.getContextSpecificRouteName(badgeId ? 'crossProjectSkillDetailsUnderBadge' : 'crossProjectSkillDetails'),
+      params: {
+        ...(badgeId ? { badgeId } : { subjectId, skillId }),
+        crossProjectId: item.projectId,
+        dependentSkillId: item.skillId,
+      },
     }
   }
 
-  return {
-    navigateToSkill
+  const navigateToSkill = (item) => {
+    const destination = getRoute(item)
+    if (destination) return router.push(destination)
   }
+
+  return { getRoute, navigateToSkill }
 }

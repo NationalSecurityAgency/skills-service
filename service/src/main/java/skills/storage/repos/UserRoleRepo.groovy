@@ -189,6 +189,8 @@ interface UserRoleRepo extends CrudRepository<UserRole, Integer> {
             ur.userId = ?2''')
     List<UserRoleWithAttrs> findAllByProjectIdAndUserId(String projectId, String userId)
 
+    boolean existsByProjectIdAndUserIdAndRoleNameIn(String projectId, String userId, Collection<RoleName> roleNames)
+
     @Query('''SELECT ur.id as role, ua as attrs
         from UserRole ur, UserAttrs ua 
         where

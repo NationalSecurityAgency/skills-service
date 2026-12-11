@@ -16,6 +16,23 @@
 describe('Save State Tests', () => {
   const descriptionInput = '[data-cy="markdownEditorInput"] .toastui-editor-ww-container [contenteditable="true"]';
 
+  const waitForDraftDescription = (draftId, description) => {
+    // The editor can render text before its change handler persists the draft.
+    cy.window().then((win) => {
+      cy.waitUntil(() => new Cypress.Promise((resolve, reject) => {
+        const open = win.indexedDB.open('keyval-store');
+        open.onupgradeneeded = () => open.transaction.abort();
+        open.onerror = () => open.error.name === 'AbortError' ? resolve(false) : reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const read = db.transaction('keyval').objectStore('keyval').get(draftId);
+          read.onerror = () => { db.close(); reject(read.error); };
+          read.onsuccess = () => { db.close(); resolve(read.result?.description === description); };
+        };
+      }), { errorMsg: `Expected the complete description for ${draftId} to be saved before navigating` });
+    });
+  };
+
   beforeEach(() => {
     cy.createProject(1, { name: "proj1" })
     cy.createSubject(1, 1, { name: "Subject 1" })
@@ -331,19 +348,26 @@ describe('Save State Tests', () => {
   });
 
   it('Saves and discards new subject state', () => {
+    const description = 'test description';
     cy.visit('/administrator/projects/proj1/');
 
     cy.get('[data-cy=btn_Subjects]').click();
     cy.get('[data-cy="subjectName"]').type('Subject One')
-    cy.get(descriptionInput).type('test description');
-    cy.wait(2000)
-    cy.get(descriptionInput).should('have.text', 'test description');
+    cy.get(descriptionInput).should('be.visible').click().then(($editor) => {
+      const editor = $editor[0];
+      const win = editor.ownerDocument.defaultView;
+      const clipboardData = new win.DataTransfer();
+      clipboardData.setData('text/plain', description);
+      editor.dispatchEvent(new win.ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    });
+    cy.get(descriptionInput).should('have.text', description);
+    waitForDraftDescription('newSubjectDialog', description);
 
     cy.visit('/administrator/projects/proj1/');
 
     cy.get('[data-cy=btn_Subjects]').click();
     cy.get('[data-cy="subjectName"]').should('have.value', 'Subject One');
-    cy.get(descriptionInput).should('have.text', 'test description');
+    cy.get(descriptionInput).should('have.text', description);
     cy.get('[data-cy=closeDialogBtn]').click();
 
     cy.get('[data-cy=btn_Subjects]').click();
@@ -394,6 +418,7 @@ describe('Save State Tests', () => {
     cy.get('[data-cy="projectName"]').type('Test Project')
     cy.get(descriptionInput).type('test description');
     cy.get(descriptionInput).should('have.text', 'test description');
+    waitForDraftDescription('newProjectDialog', 'test description');
 
     cy.visit('/administrator/');
     cy.wait('@loadProjects');

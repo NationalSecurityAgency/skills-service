@@ -88,45 +88,46 @@ class PostgresQlNativeRepo {
 
     List<GraphRelWithAchievement> getDependencyGraphWithAchievedIndicator(String projectId, String skillId, String userId) {
         String q = '''
-            WITH RECURSIVE skill_deps_path(parentProjectId, parentSkillId, parentId, parentName, parentType, childProjectId, childSkillId, childSkillGroupId, childId, childName, childType) AS (
-              select sd.project_id as parentProjectId, sd.skill_id as parentSkillId, sd.id as parentId, sd.name as parentName, sd.type as parentType,
-                     sd1.project_id as childProjectId, 
-                     sd1.skill_id as childSkillId,
-                     sd1.group_id as childSkillGroupId,
-                     sd1.id as childId, 
-                     sd1.name as childName, 
-                     sd1.type as childType
-              from skill_definition sd,
-                   skill_relationship_definition srd,
-                   skill_definition sd1
-              where sd.id = srd.parent_ref_id
-                and sd1.id = srd.child_ref_id
-                and srd.type = 'Dependence'
-                and sd.project_id=:projectId and sd.skill_id=:skillId 
-              UNION ALL
-              select skill_deps_path.childProjectId as parentProjectId, skill_deps_path.childSkillId as parentSkillId, skill_deps_path.childId as parentId, skill_deps_path.childName as parentName, skill_deps_path.childType as parentType,
-                     sd1.project_id as childProjectId,
-                     sd1.skill_id as childSkillId,
-                     sd1.group_id as childSkillGroupId,
-                     sd1.id as childId,
-                     sd1.name as childName,
-                     sd1.type as childType
-              from  skill_deps_path,
-                   skill_relationship_definition srd,
-                   skill_definition sd1
-              where skill_deps_path.childId = srd.parent_ref_id
-                and sd1.id = srd.child_ref_id
-                and srd.type = 'Dependence'
-                and skill_deps_path.childProjectId=:projectId
+            WITH RECURSIVE requirements(parent_id, child_id, requires_native) AS NOT MATERIALIZED (
+              select rel.parent_ref_id, rel.child_ref_id, true
+              from skill_relationship_definition rel
+              where rel.type = 'Dependence'
+              union all
+              select membership.child_ref_id, rel.child_ref_id, false
+              from skill_relationship_definition membership
+              join skill_definition badge on badge.id = membership.parent_ref_id and badge.type = 'Badge'
+              join skill_relationship_definition rel on rel.parent_ref_id = badge.id and rel.type = 'Dependence'
+              where membership.type = 'BadgeRequirement'
+            ), reachable(skill_ref_id, follow_native, native_path) AS (
+              select id, true, true from skill_definition where project_id = :projectId and skill_id = :skillId
+              -- A node is expanded once per visibility mode, regardless of how many paths reach it.
+              union
+              select child.id, parent.project_id = child.project_id, current_node.native_path and req.requires_native
+              from reachable current_node
+              join requirements req on req.parent_id = current_node.skill_ref_id and (current_node.follow_native or not req.requires_native)
+              join skill_definition parent on parent.id = req.parent_id
+              join skill_definition child on child.id = req.child_id
+            ), edges AS (
+              select req.parent_id, req.child_id, bool_or(current_node.native_path and req.requires_native) as native_path,
+                     bool_and(req.requires_native) as requires_native
+              from reachable current_node
+              join requirements req on req.parent_id = current_node.skill_ref_id and (current_node.follow_native or not req.requires_native)
+              group by req.parent_id, req.child_id
             )
-            select CAST(pd.project_id as TEXT) as parentProjectId, CAST(pd.name as TEXT) as parentProjectName, skill_deps_path.parentId, CAST(skill_deps_path.parentSkillId as TEXT), CAST(skill_deps_path.parentName as TEXT), CAST(skill_deps_path.parentType as TEXT),
-                   CAST(skill_deps_path.childProjectId as TEXT), CAST(pd1.name as TEXT) as childProjectName, skill_deps_path.childId, CAST(skill_deps_path.childSkillId as TEXT), CAST(skill_deps_path.childSkillGroupId as TEXT), CAST(skill_deps_path.childName as TEXT), CAST(skill_deps_path.childType as TEXT),
-                   ua.id as achievementId
-            from skill_deps_path
-              join project_definition pd on skill_deps_path.parentProjectId = pd.project_id
-              join project_definition pd1 on skill_deps_path.childProjectId = pd1.project_id
-              left join user_achievement ua
-                ON ua.skill_ref_id = skill_deps_path.childId AND ua.user_id=:userId
+            select CAST(pd.project_id as TEXT) as parentProjectId, CAST(pd.name as TEXT) as parentProjectName,
+                   parent.id as parentId, CAST(parent.skill_id as TEXT) as parentSkillId,
+                   CAST(parent.name as TEXT) as parentName, CAST(parent.type as TEXT) as parentType,
+                   CAST(pd1.project_id as TEXT) as childProjectId, CAST(pd1.name as TEXT) as childProjectName,
+                   child.id as childId, CAST(child.skill_id as TEXT) as childSkillId, CAST(child.group_id as TEXT) as childSkillGroupId,
+                   CAST(child.name as TEXT) as childName, CAST(child.type as TEXT) as childType,
+                   ua.id as achievementId, edges.requires_native
+            from edges
+               join skill_definition parent on parent.id = edges.parent_id
+               join skill_definition child on child.id = edges.child_id
+               join project_definition pd on parent.project_id = pd.project_id
+               join project_definition pd1 on child.project_id = pd1.project_id
+               left join user_achievement ua on ua.skill_ref_id = child.id and ua.user_id = :userId
+            order by edges.native_path desc, parent.skill_id, child.skill_id, parent.project_id, child.project_id
          '''.toString()
 
         Query query = entityManager.createNativeQuery(q);
@@ -149,7 +150,8 @@ class PostgresQlNativeRepo {
                     childSkillGroupId: it[10],
                     childName: it[11],
                     childType: it[12],
-                    achievementId: it[13]
+                    achievementId: it[13],
+                    requiresNative: it[14]
             )
         }
         return resList

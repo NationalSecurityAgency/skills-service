@@ -94,7 +94,7 @@ watch(
             <i class="text-4xl" :class="icon" aria-hidden="true"></i>
           </SkillsButton>
         </div>
-        <div class="text-center text-xl flex-1">
+        <div class="text-center text-xl flex-1 text-green-800 dark:text-green-300">
           <slot name="content"/>
         </div>
         <div>

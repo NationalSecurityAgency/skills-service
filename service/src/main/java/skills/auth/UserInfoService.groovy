@@ -29,6 +29,7 @@ import skills.services.UserAttrsService
 import skills.storage.model.UserAttrs
 import skills.storage.model.auth.RoleName
 import skills.utils.RetryUtil
+import skills.storage.repos.UserRoleRepo
 import org.springframework.security.saml2.provider.service.authentication.Saml2AuthenticatedPrincipal
 
 @Component
@@ -49,6 +50,9 @@ class UserInfoService {
 
     @Autowired
     UserAttrsService userAttrsService
+
+    @Autowired
+    UserRoleRepo userRoleRepo
 
     @Profile
     UserInfo getCurrentUser() {
@@ -98,6 +102,20 @@ class UserInfoService {
 
     String getCurrentUserId() {
         return getCurrentUser()?.username
+    }
+
+    boolean canReadProjectProgress(String projectId, String userId) {
+        UserInfo caller = getCurrentUser()
+        if (!caller?.username || !userId) return false
+        if (caller.proxied) return caller.proxyingSystemId == projectId && caller.username.equalsIgnoreCase(userId)
+        if (caller.username.equalsIgnoreCase(userId)) return true
+
+        boolean root = caller.authorities?.any { authority ->
+            authority instanceof UserSkillsGrantedAuthority && authority.role?.roleName == RoleName.ROLE_SUPER_DUPER_USER
+        }
+        // Request authorities are scoped to the viewing project; check the project that owns the progress.
+        return root || userRoleRepo.existsByProjectIdAndUserIdAndRoleNameIn(projectId, caller.username.toLowerCase(),
+                [RoleName.ROLE_PROJECT_ADMIN, RoleName.ROLE_PROJECT_APPROVER])
     }
 
     /**

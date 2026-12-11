@@ -20,10 +20,12 @@ import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
+import skills.auth.UserInfoService
+import skills.services.DependencyValidator
 import skills.skillLoading.model.SkillDependencySummary
-import skills.storage.model.SkillDef
 import skills.storage.model.SkillRelDef
 import skills.storage.repos.UserPointsRepo
+import skills.storage.repos.UserPointsRepo.PrerequisiteAchievement
 
 @Component
 @Slf4j
@@ -32,28 +34,32 @@ class DependencySummaryLoader {
     @Autowired
     UserPointsRepo userPointsRepo
 
-    private static class SkillWithAchievementIndicator {
-        Integer skillDefId
-        boolean isAchieved
-    }
+    @Autowired
+    UserInfoService userInfoService
+
+    @Autowired
+    DependencyValidator dependencyValidator
 
     @Transactional(readOnly = true)
     @Profile
-    SkillDependencySummary loadDependencySummary(String userId, String projectId, String skillId){
-        List<SkillWithAchievementIndicator> dependents = loadDependentSkills(userId, projectId, skillId)
-        SkillDependencySummary dependencySummary = dependents ? new SkillDependencySummary(
-                numDirectDependents: dependents.size(),
-                achieved: !dependents.find { !it.isAchieved }
-        ) : null
-
-        return dependencySummary
+    SkillDependencySummary loadDependencySummary(String userId, String projectId, String skillId) {
+        List<PrerequisiteAchievement> prerequisites = userPointsRepo.findChildrenAndTheirAchievements(
+                userId, projectId, skillId, SkillRelDef.RelationshipType.Dependence, Integer.MAX_VALUE)
+        Set<Integer> readableShared = prerequisites.any { it.projectId != projectId } ?
+                dependencyValidator.readableSharedPrerequisiteIds(projectId, userId) : Collections.emptySet()
+        return summarizePrerequisites(userId, prerequisites, [:], readableShared)
     }
 
-    private List<SkillWithAchievementIndicator> loadDependentSkills(String userId, String projectId, String skillId) {
-        // there is no reason to exclude based on version as the system will not allow to dependent skills with later version
-        List<Object []> dependentSkillsAndTheirAchievementStatus = userPointsRepo.findChildrenAndTheirAchievements(userId, projectId, skillId, SkillRelDef.RelationshipType.Dependence, Integer.MAX_VALUE)
-        return dependentSkillsAndTheirAchievementStatus.collect {
-            new SkillWithAchievementIndicator(skillDefId: it[0], isAchieved: it[1] != null)
+    SkillDependencySummary summarizePrerequisites(String userId, List<? extends PrerequisiteAchievement> prerequisites,
+                                                   Map<String, Boolean> readableProgress, Set<Integer> readableShared) {
+        if (!prerequisites) return null
+
+        boolean canReadAllProgress = prerequisites.every { PrerequisiteAchievement prerequisite ->
+            readableShared.contains(prerequisite.childId) || readableProgress.computeIfAbsent(prerequisite.projectId) { String id ->
+                userInfoService.canReadProjectProgress(id, userId)
+            }
         }
+        return new SkillDependencySummary(numDirectDependents: prerequisites.size(),
+                achieved: canReadAllProgress ? prerequisites.every { PrerequisiteAchievement prerequisite -> prerequisite.achievementId != null } : null)
     }
 }

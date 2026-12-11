@@ -103,7 +103,7 @@ export const useSkillsDisplayService = () => {
       groupId
     }
     copy.meta = {
-      complete: skill.points >= skill.totalPoints,
+      complete: skill.points != null && skill.points >= skill.totalPoints,
       withoutProgress: skill.points === 0,
       inProgress: skill.points > 0 && skill.points < skill.totalPoints,
       pendingApproval: skill.selfReporting && skill.selfReporting.requestedOn && !skill.selfReporting.rejectedOn,
@@ -255,6 +255,12 @@ export const useSkillsDisplayService = () => {
     }).then((result) => result.data)
   }
 
+  const getSkillLearningPath = (skillId, crossProjectId) => {
+    return axios.get(`${attributes.serviceUrl}${servicePath}/${encodeURIComponent(attributes.projectId)}/skills/${encodeURIComponent(skillId)}/learningPath`, {
+      params: { ...getUserIdAndVersionParams(), crossProjectId }
+    }).then((result) => result.data)
+  }
+
   const getUserSkillsRankingDistribution = (subjectId) => {
     const url = subjectId ?
       `${attributes.serviceUrl}${servicePath}/${encodeURIComponent(attributes.projectId)}/subjects/${encodeURIComponent(subjectId)}/rankDistribution` :
@@ -296,8 +302,22 @@ export const useSkillsDisplayService = () => {
     }).then((result) => result.data);
   }
 
-  const getVideoTranscript = (skillId) => {
-    return axios.get(`${attributes.serviceUrl}${servicePath}/${encodeURIComponent(attributes.projectId)}/skills/${skillId}/videoTranscript`)
+  const getSkillMediaUrl = (skillId, media, crossProjectId) => {
+    const sourcePath = crossProjectId ? `/projects/${encodeURIComponent(crossProjectId)}` : ''
+    return `${attributes.serviceUrl}${servicePath}/${encodeURIComponent(attributes.projectId)}${sourcePath}/skills/${encodeURIComponent(skillId)}/${media}`
+  }
+
+  const getVideoCaptions = (skillId, crossProjectId, signal) => {
+    return axios.get(getSkillMediaUrl(skillId, 'videoCaptions', crossProjectId), {
+      signal,
+      responseType: 'text',
+      timeout: 10000,
+      handleError: false,
+    }).then((result) => result.data)
+  }
+
+  const getVideoTranscript = (skillId, crossProjectId) => {
+    return axios.get(getSkillMediaUrl(skillId, 'videoTranscript', crossProjectId))
       .then((result) => result.data);
   }
 
@@ -320,6 +340,7 @@ export const useSkillsDisplayService = () => {
   }
 
   return {
+    getVideoCaptions,
     initializeUserProgress,
     loadUserProjectSummary,
     loadSubjectSummary,
@@ -335,6 +356,7 @@ export const useSkillsDisplayService = () => {
     getBadgeSummaries,
     getBadgeSkills,
     getSkillDependencies,
+    getSkillLearningPath,
     getSkillDependenciesGraphForProject: getDependencyGraphForProject,
     getUserSkillsRanking,
     getUserSkillsRankingDistribution,

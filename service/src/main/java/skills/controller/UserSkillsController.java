@@ -56,6 +56,8 @@ import skills.services.events.AddSkillHelper;
 import skills.services.events.SkillEventResult;
 import skills.services.events.SkillEventsService;
 import skills.skillLoading.RankingLoader;
+import skills.skillLoading.SkillLearningPathLoader;
+import skills.skillLoading.SharedSkillAccessService;
 import skills.skillLoading.SkillsLoader;
 import skills.skillLoading.SkillsService;
 import skills.skillLoading.model.*;
@@ -87,6 +89,12 @@ class UserSkillsController {
 
     @Autowired
     private SkillsLoader skillsLoader;
+
+    @Autowired
+    private SkillLearningPathLoader skillLearningPathLoader;
+
+    @Autowired
+    private SharedSkillAccessService sharedSkillAccessService;
 
     @Autowired
     private SkillsService skillsService;
@@ -344,7 +352,7 @@ class UserSkillsController {
                                                     @RequestParam(name = "userId", required = false) String userIdParam,
                                                     @RequestParam(name = "idType", required = false) String idType) {
         String userId = userInfoService.getUserName(userIdParam, true, idType);
-        return skillsLoader.loadSkillSummary(projectId, userId, crossProjectId, skillId, null);
+        return skillLearningPathLoader.loadSharedSkillSummary(projectId, userId, crossProjectId, skillId, null);
     }
 
     /**
@@ -360,7 +368,7 @@ class UserSkillsController {
                                                     @RequestParam(name = "userId", required = false) String userIdParam,
                                                     @RequestParam(name = "idType", required = false) String idType) {
         String userId = userInfoService.getUserName(userIdParam, true, idType);
-        return skillsLoader.loadSkillSummary(projectId, userId, crossProjectId, skillId, subjectId);
+        return skillLearningPathLoader.loadSharedSkillSummary(projectId, userId, crossProjectId, skillId, subjectId);
     }
 
     @RequestMapping(value = "/projects/{projectId}/badges/summary", method = RequestMethod.GET, produces = "application/json")
@@ -397,9 +405,7 @@ class UserSkillsController {
                                                              @RequestParam(name = "global", required = false) Boolean isGlobal) {
         String userId = userInfoService.getUserName(userIdParam, true);
         if (isGlobal != null && isGlobal) {
-            if (!globalBadgeService.isProjectUsedInGlobalBadge(projectId)) {
-                throw new SkillException("Project ID [" + projectId + "] does not participate in this global badge [" + badgeId + "]");
-            }
+            globalBadgeService.validateProjectParticipatesInGlobalBadge(projectId, badgeId);
             return skillsLoader.loadGlobalBadgeDescriptions(badgeId, userId, getProvidedVersionOrReturnDefault(version));
         } else {
             return skillsLoader.loadBadgeDescriptions(projectId, badgeId, userId, getProvidedVersionOrReturnDefault(version));
@@ -428,9 +434,7 @@ class UserSkillsController {
                                              @RequestParam(name = "includeSkills", required = false, defaultValue = "true") String includeSkills) {
         String userId = userInfoService.getUserName(userIdParam, true, idType);
         if (isGlobal != null && isGlobal) {
-            if (!globalBadgeService.isProjectUsedInGlobalBadge(projectId)) {
-                throw new SkillException("Project ID [" + projectId + "] does not participate in this global badge [" + badgeId + "]");
-            }
+            globalBadgeService.validateProjectParticipatesInGlobalBadge(projectId, badgeId);
             return skillsLoader.loadGlobalBadge(userId, projectId, badgeId, getProvidedVersionOrReturnDefault(version), Boolean.valueOf(includeSkills));
         } else {
             return skillsLoader.loadBadge(projectId, userId, badgeId, getProvidedVersionOrReturnDefault(version), Boolean.valueOf(includeSkills));
@@ -468,7 +472,9 @@ class UserSkillsController {
                                                        @RequestParam(name = "userId", required = false) String userIdParam,
                                                        @RequestParam(name = "idType", required = false) String idType) {
         String userId = userInfoService.getUserName(userIdParam, true, idType);
-        return skillsLoader.loadSkillDependencyInfo(projectId, userId, skillId);
+        SkillDependencyInfo result = skillsLoader.loadSkillDependencyInfo(projectId, userId, skillId);
+        result.setDependencies(skillsDepsService.filterAccessibleDependencies(projectId, skillId, result.getDependencies(), userId));
+        return result;
     }
 
     @RequestMapping(value = "/projects/{projectId}/dependency/graph", method = RequestMethod.GET, produces = MediaType.APPLICATION_JSON_VALUE)
@@ -481,6 +487,19 @@ class UserSkillsController {
         String userId = userInfoService.getUserName(userIdParam, true, idType);
 
         return skillsDepsService.getUserDependentSkillsGraph(projectId, userId, getProvidedVersionOrReturnDefault(version));
+    }
+
+    @GetMapping(value = "/projects/{projectId}/skills/{skillId}/learningPath", produces = MediaType.APPLICATION_JSON_VALUE)
+    public SkillDependencyInfo loadSkillLearningPath(@PathVariable("projectId") String projectId,
+                                                     @PathVariable("skillId") String skillId,
+                                                     @RequestParam(name = "userId", required = false) String userIdParam,
+                                                     @RequestParam(name = "idType", required = false) String idType,
+                                                     @RequestParam(name = "version", required = false) Integer version,
+                                                     @RequestParam(name = "crossProjectId", required = false) String crossProjectId) {
+        SkillsValidator.isNotBlank(projectId, "Project Id");
+        SkillsValidator.isNotBlank(skillId, "Skill Id");
+        String userId = userInfoService.getUserName(userIdParam, true, idType);
+        return skillLearningPathLoader.load(projectId, userId, skillId, getProvidedVersionOrReturnDefault(version), crossProjectId);
     }
 
     @RequestMapping(value = "/projects/{projectId}/skills/{skillId}", method = {RequestMethod.PUT, RequestMethod.POST}, produces = "application/json")
@@ -648,6 +667,22 @@ class UserSkillsController {
     @Profile
     public String getVideoTranscript(@PathVariable("projectId") String projectId, @PathVariable("skillId") String skillId) {
         return videoCaptionsService.getVideoTranscript(projectId, skillId);
+    }
+
+    @GetMapping(value = "/projects/{projectId}/projects/{crossProjectId}/skills/{skillId}/videoTranscript", produces = MediaType.TEXT_PLAIN_VALUE)
+    public String getSharedVideoTranscript(@PathVariable("projectId") String projectId,
+                                          @PathVariable("crossProjectId") String crossProjectId,
+                                          @PathVariable("skillId") String skillId) {
+        sharedSkillAccessService.validateReadAccess(projectId, crossProjectId, skillId);
+        return videoCaptionsService.getVideoTranscript(crossProjectId, skillId);
+    }
+
+    @GetMapping(value = "/projects/{projectId}/projects/{crossProjectId}/skills/{skillId}/videoCaptions", produces = MediaType.TEXT_PLAIN_VALUE)
+    public String getSharedVideoCaptions(@PathVariable("projectId") String projectId,
+                                        @PathVariable("crossProjectId") String crossProjectId,
+                                        @PathVariable("skillId") String skillId) {
+        sharedSkillAccessService.validateReadAccess(projectId, crossProjectId, skillId);
+        return videoCaptionsService.getVideoCaptions(crossProjectId, skillId);
     }
 
     @RequestMapping(value = "/download/{uuid}", method = RequestMethod.GET, produces = MediaType.APPLICATION_OCTET_STREAM_VALUE)

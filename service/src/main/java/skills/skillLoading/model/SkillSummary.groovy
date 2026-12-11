@@ -33,6 +33,7 @@ class SkillSummary extends SkillSummaryParent {
     Date achievedOn
 
     SelfReportingInfo selfReporting
+    boolean readOnly
 
     String subjectName
     String subjectId

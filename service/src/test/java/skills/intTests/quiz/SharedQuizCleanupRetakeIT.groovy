@@ -151,7 +151,8 @@ class SharedQuizCleanupRetakeIT extends QuizSkillAchievementsBaseIntSpec {
         if (manualBatch) {
             // The peer commits before the learner's award and has no saved quiz pass.
             Map response = skillsService.addBatchSkillsForBatchUsers(prerequisite.projectId, [
-                    userIds: [users[1], users[0]], skillIds: [prerequisite.skillId], timestamp: reportDate.time,
+                    userIds: [skillsService.getUserId(users[1]), skillsService.getUserId(users[0])],
+                    skillIds: [prerequisite.skillId], timestamp: reportDate.time,
             ]).body
             applied = response.results*.skillApplied
         } else {

@@ -376,40 +376,96 @@ interface SkillRelDefRepo extends CrudRepository<SkillRelDef, Integer> {
               and srd.type = 'Dependence' 
               and sd1.projectId=?1 
               and sd2.projectId=?2
-              and sd2.skillId=?3
+              and lower(sd2.skillId)=lower(?3)
               ''')
     Boolean checkIfSkillInAnotherProjectPartOfLearningPath(String projectId, String otherProjectId, String otherProjectSkillId )
 
-    @Query(value = '''
-                SELECT EXISTS (
-                    SELECT 1
+    static interface AccessNode {
+        Integer getId()
+        String getProjectId()
+        String getSkillId()
+        SkillDef.ContainerType getType()
+    }
+
+    static interface AccessEdge extends AccessNode {
+        Integer getFromId()
+    }
+
+    @Query('''select distinct rel.child.id as id, rel.child.projectId as projectId,
+                    rel.child.skillId as skillId, rel.child.type as type
+             from SkillRelDef rel where rel.type='Dependence'
+               and rel.parent.projectId=?1 and rel.child.projectId<>?1''')
+    List<AccessNode> findCrossProjectPrerequisitesForAccess(String projectId)
+
+    @Query('''select distinct rel.child.id as id, rel.child.projectId as projectId,
+                    rel.child.skillId as skillId, rel.child.type as type
+             from SkillRelDef rel, SkillShareDef share
+             left join share.sharedToProject destination
+             where rel.type = 'Dependence' and rel.parent.projectId = ?1
+               and rel.child.projectId <> ?1 and rel.child.type = 'Skill' and share.skill = rel.child
+               and (share.sharedToProject is null or destination.projectId = ?1)''')
+    List<AccessNode> findExplicitlySharedPrerequisites(String projectId)
+
+    @Query('''select rel.parent.id as fromId, rel.child.id as id, rel.child.projectId as projectId,
+                    rel.child.skillId as skillId, rel.child.type as type
+             from SkillRelDef rel where rel.type='Dependence' and rel.parent.id in ?1''')
+    List<AccessEdge> findPrerequisiteEdgesForAccess(Collection<Integer> parentIds)
+
+    @Query('''select distinct dependency.child.id as id, dependency.child.projectId as projectId,
+                    dependency.child.skillId as skillId, dependency.child.type as type
+             from SkillRelDef membership, SkillRelDef dependency
+             where membership.child.id=?1 and membership.type='BadgeRequirement' and membership.parent.type='Badge'
+               and dependency.parent=membership.parent and dependency.type='Dependence' ''')
+    List<AccessNode> findContainingBadgePrerequisites(Integer skillRefId)
+
+    @Query('''select rel.child.id as fromId, rel.parent.id as id, rel.parent.projectId as projectId,
+                    rel.parent.skillId as skillId, rel.parent.type as type
+             from SkillRelDef rel where rel.type='BadgeRequirement' and rel.parent.type='Badge'
+               and rel.child.id in ?1''')
+    List<AccessEdge> findContainingBadgesForAccess(Collection<Integer> childIds)
+
+    static final String GLOBAL_BADGE_PROJECT_MEMBERSHIP = '''
+                      AND parent.id IN (
+                           SELECT membership.parent_ref_id
+                           FROM skill_relationship_definition membership
+                           JOIN skill_definition required_skill ON membership.child_ref_id = required_skill.id
+                           WHERE membership.type = 'BadgeRequirement' AND required_skill.project_id = :projId
+                           UNION
+                           SELECT level_requirement.skill_ref_id
+                           FROM global_badge_level_definition level_requirement
+                           WHERE level_requirement.project_id = :projId
+                      )
+    '''
+
+    @Query(value = '''SELECT EXISTS (
+                    SELECT 1 FROM skill_definition parent
+                    WHERE parent.type = 'GlobalBadge' AND parent.project_id IS NULL AND parent.enabled = 'true'
+                      AND lower(parent.skill_id) = lower(:badgeId)
+                ''' + GLOBAL_BADGE_PROJECT_MEMBERSHIP + ')', nativeQuery = true)
+    boolean isProjectInPublishedGlobalBadge(@Param('projId') String projectId, @Param('badgeId') String badgeId)
+
+    static final String GLOBAL_BADGE_SKILL_ASSOCIATION = '''
                     FROM skill_definition parent
                     JOIN skill_relationship_definition srd ON parent.id = srd.parent_ref_id
                     JOIN skill_definition child ON srd.child_ref_id = child.id
                     WHERE srd.type = 'BadgeRequirement'
-                      AND parent.project_id IS NULL 
+                      AND parent.type = 'GlobalBadge'
+                      AND parent.project_id IS NULL
                       AND child.project_id = :otherProj
-                      AND child.skill_id = :otherProjSkillId
-                      AND parent.skill_id IN (
-                          SELECT parent_badge.skill_id
-                          FROM skill_definition parent_badge
-                          JOIN skill_relationship_definition srd_other ON parent_badge.id = srd_other.parent_ref_id
-                          JOIN skill_definition other_child ON srd_other.child_ref_id = other_child.id
-                          WHERE srd_other.type = 'BadgeRequirement'
-                            AND other_child.project_id = :projId
-                          
-                          UNION
-                          
-                          SELECT gbld.skill_id
-                          FROM global_badge_level_definition gbld
-                          WHERE gbld.project_id = :projId
-                      )
-                )
-    ''', nativeQuery = true)
+                      AND lower(child.skill_id) = lower(:otherProjSkillId)
+    ''' + GLOBAL_BADGE_PROJECT_MEMBERSHIP
+
+    @Query(value = 'SELECT EXISTS (SELECT 1 ' + GLOBAL_BADGE_SKILL_ASSOCIATION + ')', nativeQuery = true)
     Boolean checkIfProjectBelongsToGlobalBadgeViaSkillRequirement(
             @Param("projId") projId,
             @Param("otherProj") otherProj,
             @Param("otherProjSkillId") otherProjSkillId)
+
+    @Query(value = 'SELECT DISTINCT parent.id ' + GLOBAL_BADGE_SKILL_ASSOCIATION +
+            " AND parent.enabled = 'true'", nativeQuery = true)
+    List<Integer> findEnabledGlobalBadgeIdsForSharedSkill(@Param('projId') String projectId,
+                                                          @Param('otherProj') String sourceProjectId,
+                                                          @Param('otherProjSkillId') String skillId)
 
     @Query('''select sd1.skillId as skillId, count(sd2) as count from SkillDef sd1, SkillDef sd2, SkillRelDef srd 
         where sd1 = srd.parent and sd2 = srd.child and srd.type in ?3 
@@ -454,11 +510,14 @@ interface SkillRelDefRepo extends CrudRepository<SkillRelDef, Integer> {
             and sd2 = srd.child
             and srd.type=?2 
             and sd1.projectId=?1
-            and (?3 is null or (sd1.version <= ?3 and sd2.version <= ?3))
+            and (?3 is null or ?3 = -1 or (sd1.version <= ?3 and sd2.version <= ?3))
+            and (?4 is null or sd2.projectId=?4)
+            and (?5 is null or lower(sd2.skillId)=lower(cast(?5 as String)))
+            and (?5 is null or sd1.type != 'Badge' or sd1.enabled is null or sd1.enabled = 'true')
             and p1.projectId = sd1.projectId
             and p2.projectId = sd2.projectId
         ''')
-    List<Object[]> getGraph(String projectId, SkillRelDef.RelationshipType type, @Nullable Integer version)
+    List<Object[]> getGraph(String projectId, SkillRelDef.RelationshipType type, @Nullable Integer version, @Nullable String prerequisiteProjectId, @Nullable String prerequisiteSkillId)
 
 
     @Query(value='''

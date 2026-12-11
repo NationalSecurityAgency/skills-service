@@ -33,8 +33,12 @@ export const useSkillsDisplaySubjectState = defineStore('skillDisplaySubjectStat
     const subjectSummary = ref({})
     const loadingSkillSummary = ref(true)
     const skillSummary = ref({})
+    let subjectSummaryRequest = 0
+    let skillSummaryRequest = 0
     // Explicit iframe recovery reset, not a watcher for switching preview learners.
     const reset = () => {
+      subjectSummaryRequest += 1
+      skillSummaryRequest += 1
       subjectSummary.value = {}
       skillSummary.value = {}
       loadingSubjectSummary.value = true
@@ -46,64 +50,74 @@ export const useSkillsDisplaySubjectState = defineStore('skillDisplaySubjectStat
 
     const loadSubjectSummary = (subjectId, includeSkills = true) => {
       const isCurrent = parentState.captureAuthGeneration()
+      const request = ++subjectSummaryRequest
       loadingSubjectSummary.value = true
       return skillsDisplayService.loadSubjectSummary(subjectId, includeSkills)
         .then((res) => {
+          if (!isCurrent() || request !== subjectSummaryRequest) return null
           res.skills?.forEach(skill => skill.subjectId = subjectId)
           subjectSummary.value = res
           return res
         }).finally(() => {
-          if (isCurrent()) loadingSubjectSummary.value = false
+          if (isCurrent() && request === subjectSummaryRequest) loadingSubjectSummary.value = false
         })
     }
-  const loadBadgeSummary = (badgeId, isGlobal = false, includeSkills = true) => {
+  const loadBadgeSummary = (badgeId, isGlobal = false, includeSkills = true, { background = false } = {}) => {
     const isCurrent = parentState.captureAuthGeneration()
-    loadingBadgeSummary.value = true
+    const request = ++subjectSummaryRequest
+    if (!background) loadingBadgeSummary.value = true
     const isGlobalAndIndependentOfProject = isGlobal && route.name === 'globalBadgeDetails'
 
     const dataLoader =  () => isGlobalAndIndependentOfProject ? GlobalBadgeService.getBadge(badgeId) : skillsDisplayService.getBadgeSkills(badgeId, isGlobal, includeSkills)
     return dataLoader()
       .then((badgeSummary) => {
+        if (!isCurrent() || request !== subjectSummaryRequest) return null
         subjectSummary.value = badgeSummary
         return badgeSummary
       }).finally(() => {
-        if (isCurrent()) loadingBadgeSummary.value = false
+        if (isCurrent() && request === subjectSummaryRequest) loadingBadgeSummary.value = false
       })
   }
 
     const loadSkillSummary = (skillId, optionalCrossProjectId, subjectId) => {
       const isCurrent = parentState.captureAuthGeneration()
+      const request = ++skillSummaryRequest
       loadingSkillSummary.value = true
       return skillsDisplayService.getSkillSummary(skillId, optionalCrossProjectId, subjectId)
         .then((res) => {
+          if (!isCurrent() || request !== skillSummaryRequest) return null
           skillSummary.value = res
           return res
         }).finally(() => {
-          if (isCurrent()) loadingSkillSummary.value = false
+          if (isCurrent() && request === skillSummaryRequest) loadingSkillSummary.value = false
         })
     }
 
     const loadSkillsGroupSummary = (groupId) => {
       const isCurrent = parentState.captureAuthGeneration()
+      const request = ++subjectSummaryRequest
       loadingSkillsGroupSummary.value = true
       return skillsDisplayService.getSkillsGroupSummary(groupId)
           .then((res) => {
+            if (!isCurrent() || request !== subjectSummaryRequest) return null
             subjectSummary.value = res
             return res
           }).finally(() => {
-            if (isCurrent()) loadingSkillsGroupSummary.value = false
+            if (isCurrent() && request === subjectSummaryRequest) loadingSkillsGroupSummary.value = false
           })
     }
 
     const loadSkillTagSummary = (tagId) => {
       const isCurrent = parentState.captureAuthGeneration()
+      const request = ++subjectSummaryRequest
       loadingSkillTagSummary.value = true
       return skillsDisplayService.getSkillTagSummary(tagId)
         .then((res) => {
+          if (!isCurrent() || request !== subjectSummaryRequest) return null
           subjectSummary.value = res
           return res
         }).finally(() => {
-          if (isCurrent()) loadingSkillTagSummary.value = false
+          if (isCurrent() && request === subjectSummaryRequest) loadingSkillTagSummary.value = false
         })
     }
 

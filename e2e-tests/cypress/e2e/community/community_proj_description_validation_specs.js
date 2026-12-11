@@ -79,16 +79,16 @@ describe('Community Project Creation Tests', () => {
         cy.get('[data-cy="subjectName"]').type('Great Name');
         cy.get('[data-cy="saveDialogBtn"]').should('be.enabled');
 
-        cy.get('[data-cy="markdownEditorInput"]').type('ldkj aljdl aj\n\njabberwocky');
+        cy.typeInMarkdownEditor('[data-cy="markdownEditorInput"]', 'ldkj aljdl aj\n\njabberwocky');
         cy.get('[data-cy="descriptionError"]').should('not.be.visible')
         cy.get('[data-cy="saveDialogBtn"]').should('be.enabled')
 
-        cy.get('[data-cy="markdownEditorInput"]').type('{selectall}{backspace}')
-        cy.get('[data-cy="markdownEditorInput"]').type('ldkj aljdl aj\n\ndivinedragon');
+        cy.typeInMarkdownEditor('[data-cy="markdownEditorInput"]', '{selectall}{backspace}')
+        cy.typeInMarkdownEditor('[data-cy="markdownEditorInput"]', 'ldkj aljdl aj\n\ndivinedragon');
         cy.get('[data-cy="descriptionError"]').contains('Subject Description - May not contain divinedragon word');
         cy.get('[data-cy="saveDialogBtn"]').should('be.disabled');
 
-        cy.get('[data-cy="markdownEditorInput"]').type('{backspace}');
+        cy.typeInMarkdownEditor('[data-cy="markdownEditorInput"]', '{backspace}');
         cy.get('[data-cy="saveDialogBtn"]').should('be.enabled');
     });
 
@@ -107,16 +107,16 @@ describe('Community Project Creation Tests', () => {
         cy.get('[data-cy="skillName"]').type('Great Name');
         cy.get('[data-cy="saveDialogBtn"]').should('be.enabled');
 
-        cy.get('[data-cy="markdownEditorInput"]').type('ldkj aljdl aj\n\njabberwocky');
+        cy.typeInMarkdownEditor('[data-cy="markdownEditorInput"]', 'ldkj aljdl aj\n\njabberwocky');
         cy.get('[data-cy="descriptionError"]').should('not.be.visible')
         cy.get('[data-cy="saveDialogBtn"]').should('be.enabled')
 
-        cy.get('[data-cy="markdownEditorInput"]').type('{selectall}{backspace}')
-        cy.get('[data-cy="markdownEditorInput"]').type('ldkj aljdl aj\n\ndivinedragon');
+        cy.typeInMarkdownEditor('[data-cy="markdownEditorInput"]', '{selectall}{backspace}')
+        cy.typeInMarkdownEditor('[data-cy="markdownEditorInput"]', 'ldkj aljdl aj\n\ndivinedragon');
         cy.get('[data-cy="descriptionError"]').contains('Skill Description - May not contain divinedragon word');
         cy.get('[data-cy="saveDialogBtn"]').should('be.disabled');
 
-        cy.get('[data-cy="markdownEditorInput"]').type('{backspace}');
+        cy.typeInMarkdownEditor('[data-cy="markdownEditorInput"]', '{backspace}');
         cy.get('[data-cy="saveDialogBtn"]').should('be.enabled');
     });
 
@@ -135,7 +135,7 @@ describe('Community Project Creation Tests', () => {
         cy.get('[data-cy="skillName"]').type('Great Name');
         cy.get('[data-cy="saveDialogBtn"]').should('be.enabled');
 
-        cy.get('[data-cy="markdownEditorInput"]').type('first\n\nsecond\n\nthird has divinedragon yes');
+        cy.typeInMarkdownEditor('[data-cy="markdownEditorInput"]', 'first\n\nsecond\n\nthird has divinedragon yes');
         cy.get('[data-cy="descriptionError"]').contains('Skill Description - May not contain divinedragon word');
         cy.get('[data-cy="saveDialogBtn"]').should('be.disabled');
     });
@@ -156,16 +156,16 @@ describe('Community Project Creation Tests', () => {
         cy.get('[data-cy=name]').type('Great Name');
         cy.get('[data-cy="saveDialogBtn"]').should('be.enabled');
 
-        cy.get('[data-cy="markdownEditorInput"]').type('ldkj aljdl aj\n\njabberwocky');
+        cy.typeInMarkdownEditor('[data-cy="markdownEditorInput"]', 'ldkj aljdl aj\n\njabberwocky');
         cy.get('[data-cy="descriptionError"]').should('not.be.visible')
         cy.get('[data-cy="saveDialogBtn"]').should('be.enabled')
 
-        cy.get('[data-cy="markdownEditorInput"]').type('{selectall}{backspace}')
-        cy.get('[data-cy="markdownEditorInput"]').type('ldkj aljdl aj\n\ndivinedragon');
+        cy.typeInMarkdownEditor('[data-cy="markdownEditorInput"]', '{selectall}{backspace}')
+        cy.typeInMarkdownEditor('[data-cy="markdownEditorInput"]', 'ldkj aljdl aj\n\ndivinedragon');
         cy.get('[data-cy="descriptionError"]').contains('Badge Description - May not contain divinedragon word');
         cy.get('[data-cy="saveDialogBtn"]').should('be.disabled');
 
-        cy.get('[data-cy="markdownEditorInput"]').type('{backspace}');
+        cy.typeInMarkdownEditor('[data-cy="markdownEditorInput"]', '{backspace}');
         cy.get('[data-cy="saveDialogBtn"]').should('be.enabled');
     });
 
@@ -309,16 +309,16 @@ describe('Community Project Creation Tests', () => {
         cy.get('[data-cy="requestApprovalBtn"]').click()
         cy.get('[data-cy="selfReportSubmitBtn"]').should('be.enabled')
 
-        cy.get('[data-cy="markdownEditorInput"]').type('ldkj aljdl aj\n\njabberwocky');
+        cy.typeInMarkdownEditor('[data-cy="markdownEditorInput"]', 'ldkj aljdl aj\n\njabberwocky');
         cy.get('[data-cy="descriptionError"]').should('not.be.visible')
         cy.get('[data-cy="selfReportSubmitBtn"]').should('be.enabled')
 
-        cy.get('[data-cy="markdownEditorInput"]').type('{selectall}{backspace}')
-        cy.get('[data-cy="markdownEditorInput"]').type('ldkj aljdl aj\n\ndivinedragon');
+        cy.typeInMarkdownEditor('[data-cy="markdownEditorInput"]', '{selectall}{backspace}')
+        cy.typeInMarkdownEditor('[data-cy="markdownEditorInput"]', 'ldkj aljdl aj\n\ndivinedragon');
         cy.get('[data-cy="descriptionError"]').contains('Skill Description - May not contain divinedragon word');
         cy.get('[data-cy="selfReportSubmitBtn"]').should('be.disabled');
 
-        cy.get('[data-cy="markdownEditorInput"]').type('{backspace}');
+        cy.typeInMarkdownEditor('[data-cy="markdownEditorInput"]', '{backspace}');
         cy.get('[data-cy="descriptionError"]').should('not.be.visible')
         cy.get('[data-cy="selfReportSubmitBtn"]').should('be.enabled');
     });
@@ -375,13 +375,13 @@ describe('Community Project Creation Tests', () => {
             cy.get('[data-cy="emailUsers-submitBtn"]').should('be.disabled')
 
 
-            cy.get('[data-cy="markdownEditorInput"]').type('ldkj aljdl aj\n\nndivinedragon');
+            cy.typeInMarkdownEditor('[data-cy="markdownEditorInput"]', 'ldkj aljdl aj\n\nndivinedragon');
             cy.wait(1000)
             const errorSelector = '[data-cy="descriptionError"]'
             cy.get(errorSelector).should('not.be.visible')
             cy.get('[data-cy="emailUsers-submitBtn"]').should('be.enabled')
 
-            cy.get('[data-cy="markdownEditorInput"]').type('ldkj aljdl aj\n\njabberwocky');
+            cy.typeInMarkdownEditor('[data-cy="markdownEditorInput"]', 'ldkj aljdl aj\n\njabberwocky');
             cy.get(errorSelector).should('be.visible').contains('Email Body - paragraphs may not contain jabberwocky');
             cy.get('[data-cy="emailUsers-submitBtn"]').should('be.disabled')
         }
@@ -405,13 +405,13 @@ describe('Community Project Creation Tests', () => {
               cy.visit('/administrator/contactAdmins');
 
               cy.get('[data-cy="emailUsers_subject"]').type('subject');
-              cy.get('[data-cy="markdownEditorInput"]').type('ldkj aljdl aj\n\nndivinedragon');
+              cy.typeInMarkdownEditor('[data-cy="markdownEditorInput"]', 'ldkj aljdl aj\n\nndivinedragon');
               cy.wait(1000)
               const errorSelector = '[data-cy="descriptionError"]'
               cy.get(errorSelector).should('not.be.visible')
               cy.get('[data-cy="emailUsers-submitBtn"]').should('be.enabled')
 
-              cy.get('[data-cy="markdownEditorInput"]').type('ldkj aljdl aj\n\njabberwocky');
+              cy.typeInMarkdownEditor('[data-cy="markdownEditorInput"]', 'ldkj aljdl aj\n\njabberwocky');
               cy.get(errorSelector).should('be.visible').contains('Email Body - paragraphs may not contain jabberwocky');
               cy.get('[data-cy="emailUsers-submitBtn"]').should('be.disabled')
           });

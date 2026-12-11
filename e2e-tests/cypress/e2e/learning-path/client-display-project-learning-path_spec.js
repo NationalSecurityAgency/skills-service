@@ -75,6 +75,53 @@ describe('Project learning path in skills display', () => {
     cy.get('[data-cy="learningPathTable"]').contains('View Route').should('not.exist')
   })
 
+  it('distinguishes unavailable progress from completed and incomplete items in the table', () => {
+    cy.createSkill(1, 1, 1, { numPerformToCompletion: 1 })
+    cy.createSkill(1, 1, 2, { numPerformToCompletion: 1 })
+    cy.createSkill(1, 1, 3, { numPerformToCompletion: 1 })
+    cy.addLearningPathItem(1, 1, 2)
+    cy.addLearningPathItem(1, 2, 3)
+    cy.reportSkill(1, 1, Cypress.expose('proxyUser'), 'now')
+    cy.intercept({ method: 'GET', pathname: '/api/projects/proj1/dependency/graph' }, (request) => {
+      request.continue((response) => {
+        response.body.nodes.find((node) => node.skillId === 'skill2').achieved = null
+      })
+    })
+
+    cy.cdVisit('/')
+    cy.get('[data-cy="learningPathOverviewProgressUnavailable"]').should('contain.text', 'Progress unavailable for 1 item')
+    cy.get('[data-cy="learningPathPercent"]').should('have.text', '50%')
+    cy.get('[data-cy="viewLearningPathLink"]').click()
+    cy.get('[data-cy="learningPathProgressCount"]').should('contain.text', '1 of 2 items achieved')
+    cy.get('[data-cy="learningPathProgressPercent"]').should('have.text', '50%')
+    cy.get('[data-cy="learningPathProgressUnavailable"]').should('contain.text', 'Progress unavailable for 1 item')
+    cy.get('[data-cy="fromNodeStatus_skill1"]').should('have.text', 'Achieved')
+    cy.get('[data-cy="fromNodeStatus_skill2"]').should('have.text', 'Progress unavailable')
+    cy.get('[data-cy="toNodeStatus_skill2"]').should('have.text', 'Progress unavailable')
+    cy.get('[data-cy="toNodeStatus_skill3"]').should('have.text', 'Not achieved')
+
+    cy.intercept({ method: 'GET', pathname: '/api/projects/proj1/skills/skill3/learningPath' }, (request) => {
+      request.continue((response) => {
+        response.body.dependencies.find((edge) => edge.dependsOn.skillId === 'skill2').achieved = null
+      })
+    })
+    cy.get('[data-cy="toNodeLink_skill3"]').click()
+    cy.get('[data-cy="achievedCellUnavailable"]').should('have.text', 'Progress unavailable')
+    cy.get('[data-cy="numDeps"]').should('have.text', '2')
+    cy.get('[data-cy="depsPercentComplete"]').should('contain.text', '100%')
+    cy.get('[data-cy="depsProgressUnavailable"]').should('contain.text', 'Progress unavailable for 1 prerequisite')
+
+    cy.intercept({ method: 'GET', pathname: '/api/projects/proj1/skills/skill2/learningPath' }, (request) => {
+      request.continue((response) => {
+        response.body.dependencies.forEach((edge) => { edge.achieved = null })
+      })
+    })
+    cy.cdVisit('/subjects/subj1/skills/skill2')
+    cy.get('[data-cy="depsProgressUnavailable"]').should('contain.text', 'Progress unavailable for 1 prerequisite')
+    cy.get('[data-cy="depsPercentComplete"]').should('not.exist')
+    cy.get('[data-cy="depsProgress"] [role="progressbar"]').should('not.exist')
+  })
+
   it('reflects completed and incomplete learning path skills in the progress summary', () => {
     cy.createSkill(1, 1, 1, { numPerformToCompletion: 1 })
     cy.createSkill(1, 1, 2, { numPerformToCompletion: 1 })

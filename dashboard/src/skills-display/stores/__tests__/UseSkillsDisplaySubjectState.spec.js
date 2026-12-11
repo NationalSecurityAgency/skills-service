@@ -1,0 +1,135 @@
+/*
+ * Copyright 2026 SkillTree
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { useSkillsDisplaySubjectState } from '../UseSkillsDisplaySubjectState.js'
+
+const { service, auth } = vi.hoisted(() => ({
+  service: {
+    getSkillSummary: vi.fn(),
+    getBadgeSkills: vi.fn(),
+    loadSubjectSummary: vi.fn(),
+    getSkillsGroupSummary: vi.fn(),
+    getSkillTagSummary: vi.fn(),
+  },
+  auth: { generation: 0 },
+}))
+vi.mock('@/skills-display/services/UseSkillsDisplayService.js', () => ({ useSkillsDisplayService: () => service }))
+vi.mock('vue-router', () => ({ useRoute: () => ({ name: 'badgeDetailsLocalTest' }) }))
+vi.mock('@/components/badges/global/GlobalBadgeService.js', () => ({ default: { getBadge: vi.fn() } }))
+vi.mock('@/skills-display/stores/UseSkillsDisplayParentFrameState.js', () => ({
+  useSkillsDisplayParentFrameState: () => ({
+    captureAuthGeneration: () => {
+      const generation = auth.generation
+      return () => generation === auth.generation
+    },
+  }),
+}))
+
+const deferred = () => {
+  let resolve
+  const promise = new Promise((done) => { resolve = done })
+  return { promise, resolve }
+}
+
+describe('skills display summary request ordering', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.resetAllMocks()
+    auth.generation = 0
+  })
+
+  it('keeps the newer skill summary when an older request finishes last', async () => {
+    const older = deferred()
+    const newer = deferred()
+    service.getSkillSummary.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
+    const store = useSkillsDisplaySubjectState()
+    const first = store.loadSkillSummary('skill1')
+    const second = store.loadSkillSummary('skill2')
+    newer.resolve({ skillId: 'skill2' })
+    await second
+    older.resolve({ skillId: 'skill1' })
+    expect(await first).toBeNull()
+    expect(store.skillSummary.skillId).toBe('skill2')
+    expect(store.loadingSkillSummary).toBe(false)
+  })
+
+  it('does not let an older skill request clear the newer request loading indicator', async () => {
+    const older = deferred()
+    const newer = deferred()
+    service.getSkillSummary.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
+    const store = useSkillsDisplaySubjectState()
+    const first = store.loadSkillSummary('skill1')
+    const second = store.loadSkillSummary('skill2')
+    older.resolve({ skillId: 'skill1' })
+    await first
+    expect(store.loadingSkillSummary).toBe(true)
+    newer.resolve({ skillId: 'skill2' })
+    await second
+    expect(store.loadingSkillSummary).toBe(false)
+  })
+
+  it('keeps the newer badge summary when an older request finishes last', async () => {
+    const older = deferred()
+    const newer = deferred()
+    service.getBadgeSkills.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
+    const store = useSkillsDisplaySubjectState()
+    const first = store.loadBadgeSummary('badge1')
+    const second = store.loadBadgeSummary('badge2')
+    newer.resolve({ badgeId: 'badge2', badgeAchieved: true })
+    await second
+    older.resolve({ badgeId: 'badge1', badgeAchieved: false })
+    expect(await first).toBeNull()
+    expect(store.subjectSummary.badgeId).toBe('badge2')
+  })
+
+  it('does not replace a new subject with an old badge summary', async () => {
+    const older = deferred()
+    service.getBadgeSkills.mockReturnValueOnce(older.promise)
+    service.loadSubjectSummary.mockResolvedValueOnce({ subjectId: 'subject2', skills: [] })
+    const store = useSkillsDisplaySubjectState()
+    const first = store.loadBadgeSummary('badge1')
+    await store.loadSubjectSummary('subject2')
+    older.resolve({ badgeId: 'badge1' })
+    expect(await first).toBeNull()
+    expect(store.subjectSummary.subjectId).toBe('subject2')
+  })
+
+  it('refreshes badge achievement in the background without hiding the page', async () => {
+    const refresh = deferred()
+    service.getBadgeSkills.mockResolvedValueOnce({ badgeId: 'badge1', badgeAchieved: false }).mockReturnValueOnce(refresh.promise)
+    const store = useSkillsDisplaySubjectState()
+    await store.loadBadgeSummary('badge1')
+    const pending = store.loadBadgeSummary('badge1', false, true, { background: true })
+    expect(store.loadingBadgeSummary).toBe(false)
+    refresh.resolve({ badgeId: 'badge1', badgeAchieved: true })
+    await pending
+    expect(store.subjectSummary.badgeAchieved).toBe(true)
+  })
+
+  it('ignores summaries from a retired authentication generation', async () => {
+    const pending = deferred()
+    service.getSkillSummary.mockReturnValueOnce(pending.promise)
+    const store = useSkillsDisplaySubjectState()
+    const request = store.loadSkillSummary('skill1')
+    auth.generation += 1
+    store.reset()
+    pending.resolve({ skillId: 'skill1' })
+    expect(await request).toBeNull()
+    expect(store.skillSummary).toEqual({})
+    expect(store.loadingSkillSummary).toBe(true)
+  })
+})

@@ -15,12 +15,14 @@ limitations under the License.
 */
 <script setup>
 
-import { ref, computed, onMounted, nextTick, defineAsyncComponent } from 'vue';
+import { ref, computed, nextTick, defineAsyncComponent, watch } from 'vue';
+import { useObjectUrl } from '@vueuse/core';
 import { useSkillsAnnouncer } from '@/common-components/utilities/UseSkillsAnnouncer.js';
 import { useSkillsDisplayService } from '@/skills-display/services/UseSkillsDisplayService.js'
 import { useSkillsDisplayAttributesState } from '@/skills-display/stores/UseSkillsDisplayAttributesState.js';
 import SkillsButton from '@/components/utils/inputForm/SkillsButton.vue';
 import SkillsOverlay from '@/components/utils/SkillsOverlay.vue';
+import SkillsSpinner from '@/components/utils/SkillsSpinner.vue';
 import {useNumberFormat} from "@/common-components/filter/UseNumberFormat.js";
 import {useTimeUtils} from "@/common-components/utilities/UseTimeUtils.js";
 import {usePluralize} from "@/components/utils/misc/UsePluralize.js";
@@ -59,7 +61,6 @@ const errNotification = ref({
 const pendingReport = ref(null);
 const isReporting = ref(false);
 const reportedPoints = ref(0);
-const trackAchievement = ref(true);
 const justAchieved = ref(false);
 const transcript = ref({
   show: false,
@@ -72,34 +73,55 @@ const transcriptReadCert = ref(false);
 
 const isMotivationalSkill = computed(() => props.skill && props.skill.isMotivationalSkill)
 
-const shouldShowPercentWatched = computed(() => showPercent.value && (!isAlreadyAchieved.value || justAchieved.value) && isSelfReportTypeVideo.value);
+const shouldShowPercentWatched = computed(() => showPercent.value && (!isAlreadyAchieved.value || justAchieved.value) && canEarnVideoCredit.value);
 
 const isAlreadyAchieved = computed(() => {
   return props.skill.points > 0;
 });
 const isConfiguredVideoSize = computed(() => props.skill?.videoSummary?.width && props.skill?.videoSummary?.height)
+const sourceProjectId = computed(() => props.skill.crossProject ? props.skill.projectId : null)
+const videoPlayerId = computed(() => `skillVideoFor-${props.skill.projectId}-${props.skill.skillId}`)
+const captionsBlob = ref(null)
+const captionsUrl = useObjectUrl(captionsBlob)
+const captionsLoading = ref(false)
+const shouldLoadCaptions = computed(() => !videoCollapsed.value && !props.isLocked &&
+  !!props.skill.videoSummary?.videoUrl && props.skill.videoSummary.hasCaptions)
+
+watch([shouldLoadCaptions, () => attributes.projectId, () => props.skill.skillId, sourceProjectId],
+  async ([loadCaptions, , skillId, crossProjectId], _, onCleanup) => {
+    captionsBlob.value = null
+    captionsLoading.value = loadCaptions
+    if (!loadCaptions) return
+
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    try {
+      const captions = await skillsDisplayService.getVideoCaptions(skillId, crossProjectId, controller.signal)
+      if (!controller.signal.aborted && typeof captions === 'string' && captions.trim()) {
+        captionsBlob.value = new Blob([captions], { type: 'text/vtt' })
+      }
+    } catch {
+      // Captions are optional; a failed request must not prevent video playback.
+    } finally {
+      if (!controller.signal.aborted) captionsLoading.value = false
+    }
+  }, { immediate: true })
+
 const videoConf = computed(() => {
-  const captionsUrl = props.skill.videoSummary.hasCaptions
-      ? `/api/projects/${props.skill.projectId}/skills/${props.skill.skillId}/videoCaptions`
-      : null;
   return {
     videoId: props.skill.skillId,
     url: props.skill.videoSummary.videoUrl,
     videoType: props.skill.videoSummary.videoType ? props.skill.videoSummary.videoType : null,
     isAudio: props.skill.videoSummary.videoType ? props.skill.videoSummary.videoType.includes('audio/') : null,
-    captionsUrl,
+    captionsUrl: captionsUrl.value,
     width: props.skill.videoSummary.width,
     height: props.skill.videoSummary.height,
     allowDownloads: props.skill.videoSummary.allowDownloads,
   };
 });
-const isSelfReportTypeVideo = computed(() => {
-  return props.skill.selfReporting.enabled && props.skill.selfReporting.type === 'Video';
+const canEarnVideoCredit = computed(() => {
+  return !props.skill.readOnly && props.skill.selfReporting.enabled && props.skill.selfReporting.type === 'Video';
 });
-
-onMounted(() => {
-  trackAchievement.value = props.skill.selfReporting.enabled && props.skill.selfReporting.type && props.skill.selfReporting.type === 'Video';
-})
 
 const resetVideoProgress = () => {
   percentWatched.value = 0
@@ -107,7 +129,7 @@ const resetVideoProgress = () => {
 }
 
 const videoFinished = (watchProgress) => {
-  if (trackAchievement.value && watchProgress.percentWatched > 96 && !justAchieved.value && !pendingReport.value) {
+  if (canEarnVideoCredit.value && watchProgress.percentWatched > 96 && !justAchieved.value && !pendingReport.value) {
     doReportSkill();
   }
 }
@@ -143,8 +165,7 @@ const doReportSkill = (source = 'playback') => {
   }
   isReporting.value = true;
   nextTick(() => announcer.polite(`Saving your ${attributes.pointDisplayNameLower} credit.`));
-  const crossProjId = props.skill.crossProject ? props.skill.projectId : null
-  return skillsDisplayService.reportSkill(props.skill.skillId, null, crossProjId, {
+  return skillsDisplayService.reportSkill(props.skill.skillId, null, sourceProjectId.value, {
     handleError: false,
     timeout: 30000,
   })
@@ -198,13 +219,12 @@ const retryReportSkill = () => {
 const loadTranscript = () => {
   transcript.value.loading = true;
   if (!transcript.value.show) {
-    skillsDisplayService.getVideoTranscript(props.skill.skillId)
+    skillsDisplayService.getVideoTranscript(props.skill.skillId, sourceProjectId.value)
         .then((res) => {
           transcript.value.transcript = res;
-          transcript.value.loading = false;
           transcript.value.show = true;
           nextTick(() => announcer.polite('Transcript displayed'));
-        });
+        }).finally(() => { transcript.value.loading = false; });
   } else {
     transcript.value.show = false;
     transcript.value.loading = false;
@@ -254,7 +274,10 @@ const pointsLbl = computed(() => pluralize.plural(attributes.pointDisplayNameLow
     <div v-if="!videoCollapsed && !isLocked">
       <div class="flex justify-center" :inert="pendingReport !== null">
         <div :class="{ 'flex-1' : !isConfiguredVideoSize }">
-          <video-player :video-player-id="`skillVideoFor-${skill.projectId}-${skill.skillId}`"
+          <skills-spinner v-if="captionsLoading" :is-loading="true" label="Loading video captions" />
+          <video-player v-else
+                        :key="videoPlayerId"
+                        :video-player-id="videoPlayerId"
                         :options="videoConf"
                         @watched-progress="updateVideoProgress"
                         @reset-video-progress="resetVideoProgress"
@@ -283,7 +306,7 @@ const pointsLbl = computed(() => pluralize.plural(attributes.pointDisplayNameLow
         </template>
         <template #content>
           <p class="m-0" data-cy="videoTranscript">{{ transcript.transcript }}</p>
-          <div v-if="isSelfReportTypeVideo && !isAlreadyAchieved && !justAchieved" class="mt-2 flex items-center">
+          <div v-if="canEarnVideoCredit && !isAlreadyAchieved && !justAchieved" class="mt-2 flex items-center">
             <div class="flex flex-1">
               <Checkbox
                   inputId="readTranscript"
@@ -309,7 +332,7 @@ const pointsLbl = computed(() => pluralize.plural(attributes.pointDisplayNameLow
           </div>
         </template>
       </Card>
-      <Message v-if="isSelfReportTypeVideo && isMotivationalSkill && skill.expirationDate">
+      <Message v-if="canEarnVideoCredit && isMotivationalSkill && skill.expirationDate">
         <template #container>
           <div class="flex gap-2 p-4 content-center">
             <div>
@@ -322,7 +345,7 @@ const pointsLbl = computed(() => pluralize.plural(attributes.pointDisplayNameLow
           </div>
         </template>
       </Message>
-      <Message v-if="isSelfReportTypeVideo && (!isAlreadyAchieved || justAchieved || skill.meta.inProgress || pendingReport)"
+      <Message v-if="canEarnVideoCredit && (!isAlreadyAchieved || justAchieved || skill.meta.inProgress || pendingReport)"
            class="mt-2"
            :severity="justAchieved ? 'success' : 'info'"
            ref="watchVideoAlert"

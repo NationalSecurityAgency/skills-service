@@ -157,6 +157,7 @@ class SkillsDescriptionSpec extends DefaultIntSpec {
         proj1_subj1_skills.each {
             skillsService.assignSkillToGlobalBadge([projectId: proj1.projectId, badgeId: badge1.badgeId, skillId: it.skillId])
         }
+        skillsService.updateGlobalBadge(badge1 + [enabled: 'true'])
 
         String user = "user1"
         def addSkillRes = skillsService.addSkill([projectId: proj1.projectId, skillId: proj1_subj1_skills[0].skillId], user, new Date())
@@ -278,6 +279,7 @@ class SkillsDescriptionSpec extends DefaultIntSpec {
         skillsService.createSubject(proj1_subj2)
         skillsService.createGlobalBadge(badge1)
         skillsService.assignProjectLevelToGlobalBadge(projectId: proj1.projectId, badgeId: badge1.badgeId, level: "1")
+        skillsService.updateGlobalBadge(badge1 + [enabled: 'true'])
 
         when:
         def res = skillsService.getBadgeDescriptions(proj1.projectId, badge1.badgeId, true)
@@ -365,6 +367,8 @@ class SkillsDescriptionSpec extends DefaultIntSpec {
         proj1_subj2_skills.each {
             skillsService.assignSkillToGlobalBadge([projectId: proj1.projectId, badgeId: badge2.badgeId, skillId: it.skillId])
         }
+        skillsService.updateGlobalBadge(badge1 + [enabled: 'true'])
+        skillsService.updateGlobalBadge(badge2 + [enabled: 'true'])
 
         when:
         def res = skillsService.getBadgeDescriptions(proj1.projectId, badge2.badgeId, true).sort { it.skillId }

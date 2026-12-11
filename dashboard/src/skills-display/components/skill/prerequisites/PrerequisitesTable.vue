@@ -79,11 +79,12 @@ const getTypeIconColor = (type) => {
         </template>
         <template #body="slotProps">
           <div v-if="slotProps.data.isCrossProject"><i>Shared From</i> <b>{{ slotProps.data.projectName }}</b></div>
-          <Button :label="slotProps.data.skillName"
+           <Button v-if="navHelper.getRoute(slotProps.data)" :label="slotProps.data.skillName"
                   :aria-label="`Navigate to prerequisite ${slotProps.data.type} ${slotProps.data.skillName}`"
                   :data-cy="`skillLink-${slotProps.data.projectId}-${slotProps.data.skillId}`"
                   @click="navHelper.navigateToSkill(slotProps.data)"
-                  text link class="underline"></Button>
+                   text link class="underline"></Button>
+           <span v-else>{{ slotProps.data.skillName }}</span>
 
         </template>
       </Column>
@@ -109,7 +110,8 @@ const getTypeIconColor = (type) => {
         </template>
         <template #body="slotProps">
           <div data-cy="isAchievedCell">
-            <div v-if="slotProps.data.achieved" class="font-weight-bold sd-theme-primary-color"
+            <div v-if="slotProps.data.achieved == null" data-cy="achievedCellUnavailable">Progress unavailable</div>
+            <div v-else-if="slotProps.data.achieved" class="font-weight-bold sd-theme-primary-color"
                  data-cy="achievedCellYes"
                  :aria-label="`${slotProps.data.skillName} ${slotProps.data.type} was achieved`"
                  :style="{ color: themeState.graphAchievedColor }">✓Yes

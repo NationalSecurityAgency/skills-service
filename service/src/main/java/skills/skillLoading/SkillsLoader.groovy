@@ -565,7 +565,8 @@ class SkillsLoader {
     }
 
     @Transactional(readOnly = true)
-    SkillSummary loadSkillSummary(String projectId, String userId, String crossProjectId, String skillId, String subjectId) {
+    SkillSummary loadSkillSummary(String projectId, String userId, String crossProjectId, String skillId, String subjectId,
+                                  boolean inheritedPrerequisite = false, boolean includeProgress = true) {
         ProjDef projDef = getProjDef(userId, crossProjectId ?: projectId)
         String skillProjectId = crossProjectId ?: projectId
         SkillDefWithExtra skillDef = subjectId && !crossProjectId ?
@@ -593,16 +594,22 @@ class SkillsLoader {
             orderInfo = getSkillOrderStats(projectId, subjectId, skillId)
         }
 
-        if (crossProjectId) {
+        // SharedSkillAccessService authorizes read-only access before this loader is called.
+        if (crossProjectId && !inheritedPrerequisite) {
             dependencyValidator.validateDependencyEligibility(projectId, skillDef)
         }
 
-        UserPoints up = userPointsRepo.findByProjectIdAndUserIdAndSkillId(crossProjectId ?: projectId, userId, skillId)
-        Integer points = up ? up.points : 0
-        Integer todayPoints = userPointsRepo.calculatePointsForSingleSkillForADay(userId, skillDef.id, new Date().clearTime()) ?: 0
-        Date achievedOn = achievedLevelRepository.getAchievedDateByUserIdAndProjectIdAndSkillId(userId, crossProjectId ?: projectId, skillId)
+        boolean readOnly = inheritedPrerequisite || !includeProgress
+        Integer points
+        Integer todayPoints
+        Date achievedOn
+        if (includeProgress) {
+            points = userPointsRepo.findByProjectIdAndUserIdAndSkillId(skillProjectId, userId, skillId)?.points ?: 0
+            todayPoints = userPointsRepo.calculatePointsForSingleSkillForADay(userId, skillDef.id, new Date().clearTime()) ?: 0
+            achievedOn = achievedLevelRepository.getAchievedDateByUserIdAndProjectIdAndSkillId(userId, skillProjectId, skillId)
+        }
 
-        ExpirationAttrs expirationAttrs = skillAttributeService.getExpirationAttrs(skillProjectId, skillId)
+        ExpirationAttrs expirationAttrs = readOnly ? null : skillAttributeService.getExpirationAttrs(skillProjectId, skillId)
         Date expirationDate
         Date mostRecentlyPerformedOn
         Date lastExpirationDate
@@ -634,7 +641,7 @@ class SkillsLoader {
             }
         }
 
-        if (skillDef.copiedFrom != null && skillDef.selfReportingType) {
+        if (includeProgress && skillDef.copiedFrom != null && skillDef.selfReportingType) {
             // because of the catalog's async nature when self-approval honor skill is submitted todaysPoints and points are not consistent on the imported side
             // this is because todaysPoints are calculated from UserPerformedSkill but points come from UserPoints; UserPerformedSkill
             // is shared in the catalog exported/imported skills but UserPoints are duplicated and asynchronously synced
@@ -647,7 +654,7 @@ class SkillsLoader {
 
         SkillDependencySummary skillDependencySummary
         def badgeDependencySummary = []
-        if (!crossProjectId) {
+        if (!crossProjectId && includeProgress) {
             skillDependencySummary = dependencySummaryLoader.loadDependencySummary(userId, projectId, skillId)
             badges.each(it -> {
                 SkillDependencySummary badgeSummary = dependencySummaryLoader.loadDependencySummary(userId, projectId, it.badgeId)
@@ -657,7 +664,7 @@ class SkillsLoader {
             })
         }
 
-        QuizToSkillDefRepo.QuizNameAndId quizNameAndId = skillDef.selfReportingType == SkillDef.SelfReportingType.Quiz ?
+        QuizToSkillDefRepo.QuizNameAndId quizNameAndId = !readOnly && skillDef.selfReportingType == SkillDef.SelfReportingType.Quiz ?
             quizToSkillDefRepo.getQuizIdBySkillIdRef(skillDef.copiedFrom ?: skillDef.id) : null
 
         SettingsResult helpUrlRootSetting = settingsService.getProjectSetting(crossProjectId ?: projectId, PROP_HELP_URL_ROOT)
@@ -666,7 +673,8 @@ class SkillsLoader {
         String unsanitizedName = InputSanitizer.unsanitizeName(skillDef.name)
         boolean isReusedSkill = SkillReuseIdUtil.isTagged(unsanitizedName)
 
-        List<ApprovalEvent> approvalHistory = approvalHistoryLoader.loadApprovalHistory(skillDef, userId, quizNameAndId)
+        // Inherited content access is not permission to load source-project learner records.
+        List<ApprovalEvent> approvalHistory = readOnly ? [] : approvalHistoryLoader.loadApprovalHistory(skillDef, userId, quizNameAndId)
         return new SkillSummary(
                 projectId: skillDef.projectId,
                 projectName: InputSanitizer.unsanitizeName(projDef.name),
@@ -691,8 +699,9 @@ class SkillsLoader {
                 dependencyInfo: skillDependencySummary,
                 badgeDependencyInfo: badgeDependencySummary,
                 crossProject: crossProjectId != null,
+                readOnly: readOnly,
                 achievedOn: achievedOn,
-                selfReporting: loadSelfReporting(userId, skillDef, quizNameAndId, achievedOn),
+                selfReporting: readOnly ? new SelfReportingInfo(enabled: false) : loadSelfReporting(userId, skillDef, quizNameAndId, achievedOn),
                 type: skillDef.type,
                 copiedFromProjectId: isReusedSkill ? null : skillDef.copiedFromProjectId,
                 copiedFromProjectName: isReusedSkill ? null : InputSanitizer.unsanitizeName(copiedFromProjectName),
@@ -969,10 +978,12 @@ class SkillsLoader {
         List<GraphRelWithAchievement> graphDBRes = postgresQlNativeRepo.getDependencyGraphWithAchievedIndicator(projectId, skillId, userId)
 
         Map<String, Map<String,String>> subjectIdLookupByProjectIdThenBySkillId = [:]
-        Map<String, List<Pair<String,String>>> byProjectIds = graphDBRes.collect { Pair.of(it.childProjectId, it.childSkillId)}.groupBy { it.first }
+        Map<String, List<Pair<String,String>>> byProjectIds = graphDBRes.collectMany { GraphRelWithAchievement edge ->
+            [Pair.of(edge.parentProjectId, edge.parentSkillId), Pair.of(edge.childProjectId, edge.childSkillId)]
+        }.groupBy { it.first }
         byProjectIds.each {
             String projectIdForLookup = it.key
-            List<String> skillIds = it.value.collect { it.second }
+            List<String> skillIds = it.value.collect { it.second }.unique()
             List<SkillRelDefRepo.SkillToSubjIds> res = skillRelDefRepo.findAllSubjectIdsByChildSkillId(projectIdForLookup, skillIds)
             Map<String,String> subjectIdLookupBySkillId = [:]
             res.each {
@@ -985,55 +996,16 @@ class SkillsLoader {
             Map<String,String> subjectIdLookup = subjectIdLookupByProjectIdThenBySkillId[it.childProjectId]
             String childSubjectId = subjectIdLookup[it.childSkillId]
             new SkillDependencyInfo.SkillRelationship(
-                    skill: new SkillDependencyInfo.SkillRelationshipItem(projectId: it.parentProjectId, projectName: InputSanitizer.unsanitizeName(it.parentProjectName), skillId: it.parentSkillId, skillName: InputSanitizer.unsanitizeName(it.parentName), type: it.parentType),
-                    dependsOn: new SkillDependencyInfo.SkillRelationshipItem(projectId: it.childProjectId, subjectId: childSubjectId, projectName: InputSanitizer.unsanitizeName(it.childProjectName), skillId: it.childSkillId, groupId: it.childSkillGroupId, skillName: InputSanitizer.unsanitizeName(it.childName), type: it.childType),
+                    skill: new SkillDependencyInfo.SkillRelationshipItem(projectId: it.parentProjectId, projectName: InputSanitizer.unsanitizeName(it.parentProjectName), skillId: it.parentSkillId, skillName: InputSanitizer.unsanitizeName(it.parentName), type: it.parentType,
+                            subjectId: subjectIdLookupByProjectIdThenBySkillId[it.parentProjectId][it.parentSkillId]),
+                    dependsOn: new SkillDependencyInfo.SkillRelationshipItem(skillRefId: it.childId, projectId: it.childProjectId, subjectId: childSubjectId, projectName: InputSanitizer.unsanitizeName(it.childProjectName), skillId: it.childSkillId, groupId: it.childSkillGroupId, skillName: InputSanitizer.unsanitizeName(it.childName), type: it.childType),
                     achieved: it.achievementId != null,
+                    requiresNative: it.requiresNative,
                     crossProject: projectId != it.childProjectId
             )
-        }?.sort({ a,b ->
-            a.skill.skillId <=> b.skill.skillId ?: a.dependsOn.skillId <=> b.dependsOn.skillId
-        }) as List<SkillDependencyInfo.SkillRelationship>
-
-        // Process any dependencies this skill's badge may have, if it's in a badge
-        def newDepsToAdd = processDependenciesForBadges(skillId, projectId, userId)
-        deps.addAll(newDepsToAdd)
-
-        // Process any dependencies the prerequisite badges may have, if they are in badges
-        def depsToAdd = new ArrayList<SkillDependencyInfo.SkillRelationship>()
-        deps.forEach(dep -> {
-            def updatedDepsForBadge = processDependenciesForBadges(dep.dependsOn.skillId, dep.dependsOn.projectId, userId)
-            depsToAdd.addAll(updatedDepsForBadge)
-        })
-        deps.addAll(depsToAdd)
-
-        // Filter out any duplicate paths
-        deps.unique(true, { a, b ->
-            a.skill.skillId <=> b.skill.skillId ?: a.dependsOn.skillId <=> b.dependsOn.skillId ?: a.dependsOn.projectId <=> b.dependsOn.projectId ?: a.skill.projectId <=> b.skill.projectId
-        })
+        }
 
         return new SkillDependencyInfo(dependencies: deps)
-    }
-
-    @Profile
-    List<SkillDependencyInfo.SkillRelationship> processDependenciesForBadges(String skillId, String projectId, String userId) {
-        def depsToAdd = new ArrayList<SkillDependencyInfo.SkillRelationship>()
-        def badgesIds = skillDefRepo.findParentSkillsByIdAndRelationshipType(skillId, SkillRelDef.RelationshipType.BadgeRequirement, ContainerType.Badge, projectId)
-        if(badgesIds) {
-            badgesIds.forEach(it -> {
-                def badgeDeps = loadSkillDependencyInfo(projectId, userId, it)
-                if(badgeDeps) {
-                    badgeDeps.dependencies.each( badge -> {
-                        if(badge.skill.skillId == it) {
-                            SkillDefRepo.SkillNameAndSubjectId nameAndSubjectId = skillDefRepo.getSkillNameByProjectIdAndSkillId(projectId, skillId)
-                            badge.skill = new SkillDependencyInfo.SkillRelationshipItem(projectId: projectId, projectName: null, skillId: skillId,
-                                    skillName: nameAndSubjectId?.skillName, subjectId: nameAndSubjectId?.subjectId, type: 'Skill');
-                        }
-                    })
-                    depsToAdd.addAll(badgeDeps.dependencies)
-                }
-            })
-        }
-        return depsToAdd
     }
 
     @Profile

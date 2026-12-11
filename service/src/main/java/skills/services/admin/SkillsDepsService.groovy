@@ -19,9 +19,11 @@ import callStack.profiler.Profile
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.security.access.AccessDeniedException
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import skills.auth.UserInfo
 import skills.auth.UserInfoService
 import skills.auth.UserSkillsGrantedAuthority
 import skills.controller.exceptions.ErrorCode
@@ -29,6 +31,8 @@ import skills.controller.exceptions.SkillException
 import skills.controller.result.model.*
 import skills.services.DependencyValidator
 import skills.services.RuleSetDefGraphService
+import skills.skillLoading.model.SkillDependencyInfo.SkillRelationship
+import skills.skillLoading.model.SkillDependencyInfo.SkillRelationshipItem
 import skills.services.userActions.DashboardAction
 import skills.services.userActions.DashboardItem
 import skills.services.userActions.UserActionInfo
@@ -42,6 +46,7 @@ import skills.storage.repos.SkillDefRepo
 import skills.storage.repos.SkillEventsSupportRepo
 import skills.storage.repos.SkillRelDefRepo
 import skills.storage.repos.SkillShareDefRepo
+import skills.storage.repos.UserAchievedLevelRepo
 import skills.utils.InputSanitizer
 import skills.utils.Props
 
@@ -91,6 +96,9 @@ class SkillsDepsService {
 
     @Autowired
     SkillEventsSupportRepo skillEventsSupportRepo
+
+    @Autowired
+    UserAchievedLevelRepo userAchievedLevelRepo
 
     @Autowired
     InviteOnlyProjectService inviteOnlyProjectService
@@ -197,29 +205,110 @@ class SkillsDepsService {
     }
 
     @Transactional(readOnly = true)
-    SkillsGraphRes getUserDependentSkillsGraph(String projectId, String userId, Integer version=null) {
-        List<Object[]> rows = skillRelDefRepo.getGraph(projectId, SkillRelDef.RelationshipType.Dependence, version)
+    SkillsGraphRes getUserDependentSkillsGraph(String projectId, String userId, Integer version=null, String prerequisiteProjectId=null, String prerequisiteSkillId=null) {
+        List<Object[]> rows = skillRelDefRepo.getGraph(projectId, SkillRelDef.RelationshipType.Dependence, version, prerequisiteProjectId, prerequisiteSkillId)
         Set<String> referencedProjectIds = rows.collectMany { [it[5] as String, it[15] as String] }.toSet()
-        referencedProjectIds.remove(projectId)
-
-        String currentUserId = userInfoService.getCurrentUserId()
-        boolean isRoot = SecurityContextHolder.context.authentication?.authorities?.any { authority ->
-            authority instanceof UserSkillsGrantedAuthority && authority.role?.roleName == RoleName.ROLE_SUPER_DUPER_USER
-        }
-        boolean isCommunityMember = userCommunityService.isUserCommunityMember(currentUserId)
-        Set<String> accessibleProjectIds = referencedProjectIds.findAll { referencedProjectId ->
-            (!userCommunityService.isUserCommunityOnlyProject(referencedProjectId) || isCommunityMember) &&
-                    (!inviteOnlyProjectService.isInviteOnlyProject(referencedProjectId) || isRoot ||
-                            inviteOnlyProjectService.isPrivateProjRoleOrAdminRole(referencedProjectId, currentUserId))
-        }.toSet()
-        accessibleProjectIds.add(projectId)
-
+        Set<String> accessibleProjectIds = getAccessibleProjectIds(projectId, referencedProjectIds)
         List<Object[]> visibleRows = rows.findAll { row ->
             accessibleProjectIds.contains(row[5]) && accessibleProjectIds.contains(row[15])
         }
-        return convertToSkillsGraphRes(mapGraphEdges(visibleRows, userId, version))
+        Set<String> progressProjects = accessibleProjectIds.findAll { String id -> canReadProjectProgress(id, userId) }
+        Set<Integer> readableShared = visibleRows.any { it[15] != projectId } ?
+                dependencyValidator.readableSharedPrerequisiteIds(projectId, userId) : Collections.emptySet()
+        return convertToSkillsGraphRes(mapGraphEdges(visibleRows, userId, version, progressProjects, readableShared))
     }
 
+    @Transactional(readOnly = true)
+    List<SkillRelationship> filterAccessibleDependencies(String projectId, String skillId, List<SkillRelationship> dependencies, String userId) {
+        Set<String> referencedProjectIds = dependencies.collectMany { SkillRelationship relationship ->
+            [relationship.skill.projectId, relationship.dependsOn.projectId]
+        }.toSet()
+        Set<String> accessibleProjectIds = getAccessibleProjectIds(projectId, referencedProjectIds)
+        List<SkillRelationship> visibleRelationships = dependencies.findAll { SkillRelationship relationship ->
+            accessibleProjectIds.contains(relationship.skill.projectId) && accessibleProjectIds.contains(relationship.dependsOn.projectId)
+        }
+        Map<List<String>, List<SkillRelationship>> byParent = visibleRelationships.groupBy { SkillRelationship relationship ->
+            dependencyKey(relationship.skill)
+        }
+        Set<DependencyVisit> visited = []
+        Set<SkillRelationship> reachableRelationships = []
+        Deque<DependencyVisit> pending = new ArrayDeque<>()
+        pending.add(new DependencyVisit([projectId, skillId.toLowerCase()], true))
+        while (!pending.isEmpty()) {
+            DependencyVisit visit = pending.removeFirst()
+            if (!visited.add(visit)) continue
+            byParent.getOrDefault(visit.key, []).each { SkillRelationship relationship ->
+                if (visit.followNative || !relationship.requiresNative) {
+                    reachableRelationships.add(relationship)
+                    pending.add(new DependencyVisit(dependencyKey(relationship.dependsOn),
+                            relationship.skill.projectId == relationship.dependsOn.projectId))
+                }
+            }
+        }
+        // Only a visible path can enable native traversal; a cross-project hop allows badge requirements only.
+        Map<String, Boolean> readableProgress = [:]
+        Set<Integer> readableShared = reachableRelationships.any { it.dependsOn.projectId != projectId } ?
+                dependencyValidator.readableSharedPrerequisiteIds(projectId, userId) : Collections.emptySet()
+        return visibleRelationships.findAll { SkillRelationship relationship ->
+            reachableRelationships.contains(relationship)
+        }.collect { SkillRelationship relationship ->
+            // Badge expansion can load relationships in other projects; flags must use the viewing project.
+            String sourceProjectId = relationship.dependsOn.projectId
+            boolean includeProgress = readableShared.contains(relationship.dependsOn.skillRefId) ||
+                    readableProgress.computeIfAbsent(sourceProjectId) { String id -> canReadProjectProgress(id, userId) }
+            new SkillRelationship(skill: relationship.skill, dependsOn: relationship.dependsOn,
+                    achieved: includeProgress ? relationship.achieved : null, crossProject: sourceProjectId != projectId)
+        }
+    }
+
+    private static record DependencyVisit(List<String> key, boolean followNative) {}
+
+    private static List<String> dependencyKey(SkillRelationshipItem item) {
+        return [item.projectId, item.skillId.toLowerCase()]
+    }
+
+    @Transactional(readOnly = true)
+    boolean canAccessProject(String projectId) {
+        return filterAccessibleProjectIds([projectId] as Set<String>).contains(projectId)
+    }
+
+    @Transactional(readOnly = true)
+    boolean canReadProjectProgress(String projectId, String userId) {
+        return userInfoService.canReadProjectProgress(projectId, userId)
+    }
+
+    @Transactional(readOnly = true)
+    void validateProjectAccess(String projectId) {
+        if (!canAccessProject(projectId)) {
+            throw new AccessDeniedException('Access is denied')
+        }
+    }
+
+    private Set<String> getAccessibleProjectIds(String projectId, Set<String> referencedProjectIds) {
+        Set<String> otherProjectIds = referencedProjectIds.findAll { String id -> id != projectId }.toSet()
+        Set<String> accessibleProjectIds = filterAccessibleProjectIds(otherProjectIds)
+        accessibleProjectIds.add(projectId)
+        return accessibleProjectIds
+    }
+
+    private Set<String> filterAccessibleProjectIds(Set<String> projectIds) {
+        UserInfo currentUser = userInfoService.getCurrentUser()
+        String currentUserId = currentUser.username?.toLowerCase()
+        boolean isRoot = hasRootRole(SecurityContextHolder.context.authentication?.authorities)
+        boolean isCommunityMember = userCommunityService.isUserCommunityMember(currentUserId)
+        return projectIds.findAll { String referencedProjectId ->
+            (!userCommunityService.isUserCommunityOnlyProject(referencedProjectId) || isCommunityMember) &&
+                    (!inviteOnlyProjectService.isInviteOnlyProject(referencedProjectId) ||
+                            (!currentUser.proxied && (isRoot ||
+                                    inviteOnlyProjectService.canUserAccess(referencedProjectId, currentUserId, true))))
+        }.toSet()
+    }
+
+    private static boolean hasRootRole(Collection<?> authorities) {
+        return authorities?.any { authority ->
+            authority instanceof UserSkillsGrantedAuthority && authority.role?.roleName == RoleName.ROLE_SUPER_DUPER_USER
+        } ?: false
+    }
 
     private static Comparator<SkillDefGraphRes> skillDefComparator = new Comparator<SkillDefGraphRes>() {
         @Override
@@ -277,7 +366,7 @@ class SkillsDepsService {
         SkillDefRes res = new SkillDefRes()
         Props.copy(skillDef, res)
         res.name = InputSanitizer.unsanitizeName(res.name)
-        if(skillDef.type != SkillDef.ContainerType.Badge) {
+        if (skillDef.type == SkillDef.ContainerType.Skill) {
             res.numPerformToCompletion = skillDef.totalPoints / res.pointIncrement
         }
         return res
@@ -294,21 +383,26 @@ class SkillsDepsService {
 
     @Profile
     List<GraphSkillDefEdge> loadGraphEdges(String projectId, SkillRelDef.RelationshipType type, String userId=null, Integer version=null) {
-        List<Object[]> edges = skillRelDefRepo.getGraph(projectId, type, version)
+        List<Object[]> edges = skillRelDefRepo.getGraph(projectId, type, version, null, null)
         return mapGraphEdges(edges, userId, version)
     }
 
-    private List<GraphSkillDefEdge> mapGraphEdges(List<Object[]> edges, String userId, Integer version) {
+    private List<GraphSkillDefEdge> mapGraphEdges(List<Object[]> edges, String userId, Integer version,
+                                                 Set<String> progressProjects = null, Set<Integer> readableShared = []) {
         if (!edges) {
             return []
         }
 
         List<TinyUserAchievement> achievedSkillsAndBadges = []
-        if (userId) {
-            Set<String> projectIds = edges.collectMany { [it[5], it[15]] }.toSet()
+        Set<String> projectIds = progressProjects == null ? edges.collectMany { [it[5], it[15]] }.toSet() : progressProjects
+        if (userId && projectIds) {
             achievedSkillsAndBadges = skillEventsSupportRepo.findTinyUserAchievementsForSkillsAndBadgesByUserIdAndProjectIds(userId, projectIds)
         }
         Set<Integer> achievedSkillRefIds = achievedSkillsAndBadges.collect { it.skillRefId }.toSet()
+        Set<Integer> sharedNodes = edges.collectMany { row -> [row[0], row[10]] }.toSet().intersect(readableShared)
+        sharedNodes.toList().collate(500).each { List<Integer> ids ->
+            achievedSkillRefIds.addAll(userAchievedLevelRepo.findAchievedSkillRefIds(userId, ids))
+        }
         Map<Integer, List<SkillDefGraphRes>> badgeSkillsById = [:]
 
         return edges.collect({ row ->
@@ -326,12 +420,13 @@ class SkillsDepsService {
                     totalPoints: row[8],
                     type: row[9],
                     containedSkills: null,
-                    achieved: achievedSkillRefIds.contains(row[0])
+                    achieved: (projectIds.contains(row[5]) || sharedNodes.contains(row[0])) ? achievedSkillRefIds.contains(row[0]) : null
             )
 
             if(row[9] == SkillDef.ContainerType.Badge) {
                 from.containedSkills = badgeSkillsById.computeIfAbsent(row[0] as Integer) {
-                    getSkillsForLearningPathItem(row[5] as String, row[6] as String, row[2] as String, achievedSkillRefIds, version)
+                    getSkillsForLearningPathItem(row[5] as String, row[6] as String, row[2] as String,
+                            projectIds.contains(row[5]) ? achievedSkillRefIds : null, version)
                 }
             }
 
@@ -347,12 +442,13 @@ class SkillsDepsService {
                     totalPoints: row[18],
                     type: row[19],
                     containedSkills: null,
-                    achieved: achievedSkillRefIds.contains(row[10])
+                    achieved: (projectIds.contains(row[15]) || sharedNodes.contains(row[10])) ? achievedSkillRefIds.contains(row[10]) : null
             )
 
             if(row[19] == SkillDef.ContainerType.Badge) {
                 to.containedSkills = badgeSkillsById.computeIfAbsent(row[10] as Integer) {
-                    getSkillsForLearningPathItem(row[15] as String, row[16] as String, row[12] as String, achievedSkillRefIds, version)
+                    getSkillsForLearningPathItem(row[15] as String, row[16] as String, row[12] as String,
+                            projectIds.contains(row[15]) ? achievedSkillRefIds : null, version)
                 }
             }
 
@@ -377,7 +473,8 @@ class SkillsDepsService {
                 pointIncrement: res.pointIncrement,
                 totalPoints: res.totalPoints,
                 type: res.type,
-                achieved: achievedSkillRefIds.contains(skillDefRepo.findByProjectIdAndSkillIdIgnoreCaseAndType(projectId, res.skillId, SkillDef.ContainerType.Skill)?.id)
+                achieved: achievedSkillRefIds == null ? null :
+                        achievedSkillRefIds.contains(skillDefRepo.findByProjectIdAndSkillIdIgnoreCaseAndType(projectId, res.skillId, SkillDef.ContainerType.Skill)?.id)
         ) }
         return skills
     }
@@ -400,6 +497,12 @@ class SkillsDepsService {
 
     @Profile
     DependencyCheckResult validateLearningPathItem(SkillDef skillDef, SkillDef prereqSkillDef) {
+        if (skillDef.type == SkillDef.ContainerType.SkillsGroup || prereqSkillDef.type == SkillDef.ContainerType.SkillsGroup) {
+            return new DependencyCheckResult(possible: false,
+                    failureType: DependencyCheckResult.FailureType.NotEligible,
+                    reason: 'Skills groups cannot be added to a learning path. Only skills and badges are supported.')
+        }
+
         assert skillDef.skillId != prereqSkillDef.skillId || skillDef.projectId != prereqSkillDef.projectId
 
         if ("false" == skillDef.enabled) {

@@ -37,7 +37,7 @@ const route = useRoute()
 const percentage = (earned, total) => total > 0 ? Math.min(100, Math.max(0, Math.trunc((earned / total) * 100))) : 0
 const overallPercent = computed(() => percentage(props.userProgress.points, props.userProgress.totalPoints))
 const hasBadges = computed(() => !props.isSubject && props.badges?.enabled)
-const hasLearningPath = computed(() => !props.isSubject && props.learningPathProgress.total > 0)
+const hasLearningPath = computed(() => !props.isSubject && (props.learningPathProgress.total > 0 || props.learningPathProgress.unavailable > 0))
 const learningPathRoute = computed(() => ({ name: displayInfo.getContextSpecificRouteName('projectLearningPathPage'), params: { projectId: attributes.projectId } }))
 const metrics = computed(() => {
   const summary = props.userProgress
@@ -163,7 +163,10 @@ const metrics = computed(() => {
       <div v-if="hasLearningPath" class="flex flex-wrap items-center justify-between gap-2 border-t border-surface px-4 py-3 text-base">
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1 sd-theme-primary-color">
           <span class="inline-flex items-center gap-2 font-medium"><i class="fas fa-route text-teal-700 dark:text-teal-300" aria-hidden="true" />Learning Path</span>
-          <span><span class="font-semibold">{{ learningPathProgress.achieved }}</span> / {{ learningPathProgress.total }} items achieved</span>
+          <span v-if="learningPathProgress.total"><span class="font-semibold">{{ learningPathProgress.achieved }}</span> / {{ learningPathProgress.total }} items achieved</span>
+          <span v-if="learningPathProgress.unavailable" data-cy="learningPathOverviewProgressUnavailable">
+            Progress unavailable for {{ learningPathProgress.unavailable }} {{ learningPathProgress.unavailable === 1 ? 'item' : 'items' }}.
+          </span>
         </div>
         <router-link v-if="!attributes.isSummaryOnly" :to="learningPathRoute" data-cy="viewLearningPathLink"
                      class="inline-flex min-h-6 items-center gap-2 rounded text-base font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 sd-theme-primary-color">

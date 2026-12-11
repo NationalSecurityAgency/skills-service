@@ -32,7 +32,7 @@ const storageKey = computed(() => `celebration-proj-${props.skill.projectId}-ski
 
 
 const ptsTag = computed(() => {
-  return `<span class="p-tag p-component">${props.skill.points}</span>`
+  return `<span class="p-tag p-component [--p-tag-primary-color:var(--color-green-800)] dark:[--p-tag-primary-color:var(--color-green-200)]">${props.skill.points}</span>`
 })
 const ptsLbl = attributes.pointDisplayNamePlural?.toLowerCase()
 const messages = [

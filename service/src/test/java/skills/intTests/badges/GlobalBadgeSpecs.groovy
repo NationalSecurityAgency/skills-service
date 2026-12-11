@@ -58,7 +58,7 @@ class GlobalBadgeSpecs extends DefaultIntSpec {
         waitForAsyncTasksCompletion.waitForAllScheduleTasks()
         Map before = learner.getSkillsSummaryForCurrentUser(fixture.projectId)
         Map awarded = learner.getBadgeSummary(null, fixture.projectId, badge.badgeId, -1, true)
-        Object retainedDate = learner.getBadgeSummary(null, fixture.projectId, retainedBadge.badgeId, -1, true).dateAchieved
+        Object retainedDate = learner.getBadgeSummary(null, fixture.required.projectId, retainedBadge.badgeId, -1, true).dateAchieved
 
         expect:
         before.points == 200
@@ -77,7 +77,7 @@ class GlobalBadgeSpecs extends DefaultIntSpec {
         Map after = learner.getSkillsSummaryForCurrentUser(fixture.projectId)
         Map revoked = learner.getBadgeSummary(null, fixture.projectId, badge.badgeId, -1, true)
         Map required = learner.getSingleSkillSummaryForCurrentUser(fixture.required.projectId, fixture.required.skillId)
-        Map retained = learner.getBadgeSummary(null, fixture.projectId, retainedBadge.badgeId, -1, true)
+        Map retained = learner.getBadgeSummary(null, fixture.required.projectId, retainedBadge.badgeId, -1, true)
 
         then:
         after.points == (deleteAll ? 0 : 100)

@@ -478,6 +478,12 @@ class GlobalBadgesService {
     }
 
     @Transactional(readOnly = true)
+    void validateProjectParticipatesInGlobalBadge(String projectId, String badgeId) {
+        SkillsValidator.isTrue(skillRelDefRepo.isProjectInPublishedGlobalBadge(projectId, badgeId),
+                "Project ID [${projectId}] does not participate in this global badge [${badgeId}]", projectId, badgeId)
+    }
+
+    @Transactional(readOnly = true)
     EnableUserCommunityValidationRes validateGlobalBadgeForEnablingCommunity(String badgeId) {
         return userCommunityService.validateGlobalBadgeForCommunity(badgeId)
     }
