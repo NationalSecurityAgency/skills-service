@@ -84,7 +84,7 @@ class SkillLearningPathLoader {
     }
 
     @Transactional(readOnly = true)
-    SkillDependencyInfo load(String projectId, String userId, String skillId, Integer version, String crossProjectId) {
+    SkillDependencyInfo load(String projectId, String userId, String skillId, Integer version, String crossProjectId, boolean includeBadgeSkills) {
         boolean sharedSkill = StringUtils.isNotBlank(crossProjectId) && projectId != crossProjectId
         if (sharedSkill) {
             // Check access before membership so status codes do not disclose hidden source relationships.
@@ -94,7 +94,7 @@ class SkillLearningPathLoader {
         // Shared pages must not return the source project's prerequisite graph.
         SkillDependencyInfo result = new SkillDependencyInfo(dependencies: sharedSkill ? [] : loadVisibleDependencies(projectId, userId, skillId))
         SkillsGraphRes graph = skillsDepsService.getUserDependentSkillsGraph(projectId, userId, version,
-                sharedSkill ? crossProjectId : projectId, skillId)
+                sharedSkill ? crossProjectId : projectId, skillId, includeBadgeSkills)
         Set<Integer> successorIds = graph.edges.collect { SkillsGraphRes.Edge edge -> edge.fromId }.toSet()
         result.nextItems = graph.nodes.findAll { SkillDefGraphRes node -> successorIds.contains(node.id) && node.type != SkillDef.ContainerType.SkillsGroup }
         Set<Integer> currentIds = graph.edges.collect { SkillsGraphRes.Edge edge -> edge.toId }.toSet()
