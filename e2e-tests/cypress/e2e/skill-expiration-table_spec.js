@@ -354,7 +354,11 @@ describe('Expired Skill Table Tests', () => {
             }],
         ], 1);
 
-        cy.get('[data-cy=userIdFilter]').clear()
+        cy.get('[data-cy=skillNameFilter]').type('no matching skill')
+        cy.get(tableSelector).contains('There are no records to show').should('be.visible')
+        cy.get(`${tableSelector} [data-cy=tblFilterResetBtn]`).click()
+        cy.get('[data-cy=skillNameFilter]').should('have.value', '')
+        cy.get('[data-cy=userIdFilter]').should('have.value', '')
 
         cy.validateTable(tableSelector, [
             [{
