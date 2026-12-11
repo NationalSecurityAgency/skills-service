@@ -127,7 +127,7 @@ class InheritedSkillReadAccessSpec extends DefaultIntSpec {
         ResponseEntity<String> directResponse = bearerGet(token, "api${summaryPath(fixture)}")
         ResponseEntity<String> successorSummary = bearerGet(token, "api/projects/${viewingProjectId}/skills/${successor.skillId}/summary")
         ResponseEntity<String> successorPath = bearerGet(token, "api/projects/${viewingProjectId}/skills/${successor.skillId}/learningPath")
-        ResponseEntity<String> directPath = bearerGet(token, "api/projects/${viewingProjectId}/skills/${fixture.sourceSkill.skillId}/learningPath?crossProjectId=${fixture.source.projectId}")
+        ResponseEntity<String> directPath = bearerGet(token, "api/projects/${viewingProjectId}/skills/${fixture.sourceSkill.skillId}/learningPath?crossProjectId=${fixture.source.projectId}&includeBadgeSkills=false")
 
         then:
         directResponse.statusCode == HttpStatus.OK

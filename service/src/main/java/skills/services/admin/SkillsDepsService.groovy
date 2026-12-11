@@ -52,8 +52,6 @@ import skills.utils.Props
 
 import java.util.concurrent.atomic.AtomicInteger
 
-import static skills.storage.repos.SkillEventsSupportRepo.*
-
 @Service
 @Slf4j
 class SkillsDepsService {
@@ -205,7 +203,9 @@ class SkillsDepsService {
     }
 
     @Transactional(readOnly = true)
-    SkillsGraphRes getUserDependentSkillsGraph(String projectId, String userId, Integer version=null, String prerequisiteProjectId=null, String prerequisiteSkillId=null) {
+    SkillsGraphRes getUserDependentSkillsGraph(String projectId, String userId, Integer version = null,
+                                               String prerequisiteProjectId = null, String prerequisiteSkillId = null,
+                                               boolean includeBadgeSkills = true) {
         List<Object[]> rows = skillRelDefRepo.getGraph(projectId, SkillRelDef.RelationshipType.Dependence, version, prerequisiteProjectId, prerequisiteSkillId)
         Set<String> referencedProjectIds = rows.collectMany { [it[5] as String, it[15] as String] }.toSet()
         Set<String> accessibleProjectIds = getAccessibleProjectIds(projectId, referencedProjectIds)
@@ -215,7 +215,7 @@ class SkillsDepsService {
         Set<String> progressProjects = accessibleProjectIds.findAll { String id -> canReadProjectProgress(id, userId) }
         Set<Integer> readableShared = visibleRows.any { it[15] != projectId } ?
                 dependencyValidator.readableSharedPrerequisiteIds(projectId, userId) : Collections.emptySet()
-        return convertToSkillsGraphRes(mapGraphEdges(visibleRows, userId, version, progressProjects, readableShared))
+        return convertToSkillsGraphRes(mapGraphEdges(visibleRows, userId, version, progressProjects, readableShared, includeBadgeSkills))
     }
 
     @Transactional(readOnly = true)
@@ -388,20 +388,30 @@ class SkillsDepsService {
     }
 
     private List<GraphSkillDefEdge> mapGraphEdges(List<Object[]> edges, String userId, Integer version,
-                                                 Set<String> progressProjects = null, Set<Integer> readableShared = []) {
+                                                 Set<String> progressProjects = null, Set<Integer> readableShared = [],
+                                                 boolean includeBadgeSkills = true) {
         if (!edges) {
             return []
         }
 
-        List<TinyUserAchievement> achievedSkillsAndBadges = []
         Set<String> projectIds = progressProjects == null ? edges.collectMany { [it[5], it[15]] }.toSet() : progressProjects
-        if (userId && projectIds) {
-            achievedSkillsAndBadges = skillEventsSupportRepo.findTinyUserAchievementsForSkillsAndBadgesByUserIdAndProjectIds(userId, projectIds)
-        }
-        Set<Integer> achievedSkillRefIds = achievedSkillsAndBadges.collect { it.skillRefId }.toSet()
-        Set<Integer> sharedNodes = edges.collectMany { row -> [row[0], row[10]] }.toSet().intersect(readableShared)
-        sharedNodes.toList().collate(500).each { List<Integer> ids ->
-            achievedSkillRefIds.addAll(userAchievedLevelRepo.findAchievedSkillRefIds(userId, ids))
+        Set<Integer> sharedNodes = readableShared ? edges.collectMany { row -> [row[0], row[10]] }.toSet().intersect(readableShared) : Collections.emptySet()
+        Set<Integer> achievedSkillRefIds = []
+        if (userId) {
+            Set<Integer> achievementRefs = new HashSet<>(sharedNodes)
+            if (!includeBadgeSkills) {
+                // A detail page needs only these nodes' achievements, not progress for every skill in their projects.
+                Set<SkillDef.ContainerType> achievementTypes = [SkillDef.ContainerType.Skill, SkillDef.ContainerType.Badge]
+                edges.each { Object[] row ->
+                    if (projectIds.contains(row[5]) && achievementTypes.contains(row[9])) achievementRefs.add(row[0] as Integer)
+                    if (projectIds.contains(row[15]) && achievementTypes.contains(row[19])) achievementRefs.add(row[10] as Integer)
+                }
+            } else if (projectIds) {
+                achievedSkillRefIds.addAll(skillEventsSupportRepo.findTinyUserAchievementsForSkillsAndBadgesByUserIdAndProjectIds(userId, projectIds)*.skillRefId)
+            }
+            achievementRefs.toList().collate(500).each { List<Integer> ids ->
+                achievedSkillRefIds.addAll(userAchievedLevelRepo.findAchievedSkillRefIds(userId, ids))
+            }
         }
         Map<Integer, List<SkillDefGraphRes>> badgeSkillsById = [:]
 
@@ -423,7 +433,7 @@ class SkillsDepsService {
                     achieved: (projectIds.contains(row[5]) || sharedNodes.contains(row[0])) ? achievedSkillRefIds.contains(row[0]) : null
             )
 
-            if(row[9] == SkillDef.ContainerType.Badge) {
+            if (includeBadgeSkills && row[9] == SkillDef.ContainerType.Badge) {
                 from.containedSkills = badgeSkillsById.computeIfAbsent(row[0] as Integer) {
                     getSkillsForLearningPathItem(row[5] as String, row[6] as String, row[2] as String,
                             projectIds.contains(row[5]) ? achievedSkillRefIds : null, version)
@@ -445,7 +455,7 @@ class SkillsDepsService {
                     achieved: (projectIds.contains(row[15]) || sharedNodes.contains(row[10])) ? achievedSkillRefIds.contains(row[10]) : null
             )
 
-            if(row[19] == SkillDef.ContainerType.Badge) {
+            if (includeBadgeSkills && row[19] == SkillDef.ContainerType.Badge) {
                 to.containedSkills = badgeSkillsById.computeIfAbsent(row[10] as Integer) {
                     getSkillsForLearningPathItem(row[15] as String, row[16] as String, row[12] as String,
                             projectIds.contains(row[15]) ? achievedSkillRefIds : null, version)

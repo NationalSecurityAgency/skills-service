@@ -495,11 +495,12 @@ class UserSkillsController {
                                                      @RequestParam(name = "userId", required = false) String userIdParam,
                                                      @RequestParam(name = "idType", required = false) String idType,
                                                      @RequestParam(name = "version", required = false) Integer version,
-                                                     @RequestParam(name = "crossProjectId", required = false) String crossProjectId) {
+                                                     @RequestParam(name = "crossProjectId", required = false) String crossProjectId,
+                                                     @RequestParam(name = "includeBadgeSkills", defaultValue = "true") boolean includeBadgeSkills) {
         SkillsValidator.isNotBlank(projectId, "Project Id");
         SkillsValidator.isNotBlank(skillId, "Skill Id");
         String userId = userInfoService.getUserName(userIdParam, true, idType);
-        return skillLearningPathLoader.load(projectId, userId, skillId, getProvidedVersionOrReturnDefault(version), crossProjectId);
+        return skillLearningPathLoader.load(projectId, userId, skillId, getProvidedVersionOrReturnDefault(version), crossProjectId, includeBadgeSkills);
     }
 
     @RequestMapping(value = "/projects/{projectId}/skills/{skillId}", method = {RequestMethod.PUT, RequestMethod.POST}, produces = "application/json")
