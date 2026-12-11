@@ -271,6 +271,44 @@ describe('Projects Admin Management Tests', () => {
             .should('not.exist');
     });
 
+    describe('HTML in the project description', () => {
+        const description = 'Before <pre>HTML example</pre> and <strong>bold text</strong>.';
+        const editor = '[data-cy="descriptionMarkdownEditor"]';
+        const editProject = '[data-cy="projectCard_proj1"] [data-cy="editProjBtn"]';
+        const modeSwitch = `${editor} .toastui-editor-mode-switch`;
+        const wysiwyg = `${editor} .toastui-editor-ww-container [contenteditable="true"]`;
+
+        beforeEach(() => {
+            cy.createProject(1);
+            cy.visit('/administrator');
+            cy.get(editProject).click();
+            cy.get(wysiwyg).should('be.visible');
+            cy.contains(`${modeSwitch} .tab-item`, 'Markdown').click();
+            cy.get(`${editor} .toastui-editor-md-container .toastui-editor`).should('be.visible');
+            cy.get(`${editor} .toastui-editor-md-container .toastui-editor textarea`)
+                .type(description, { force: true });
+        });
+
+        it('switches from Markdown preview to WYSIWYG with HTML in the description', () => {
+            cy.contains(`${editor} .toastui-editor-md-tab-container .tab-item`, 'Preview').click();
+            cy.get(`${editor} .toastui-editor-md-preview`)
+                .should('be.visible').and('contain.text', 'HTML example');
+
+            cy.contains(`${modeSwitch} .tab-item`, 'WYSIWYG').click();
+            cy.get(wysiwyg).should('be.visible').and('contain.text', 'HTML example');
+            cy.contains(`${wysiwyg} strong`, 'bold text').should('be.visible');
+        });
+
+        it('reopens the editor after saving an HTML description in Markdown mode', () => {
+            cy.clickSaveDialogBtn();
+            cy.get(editor).should('not.exist');
+
+            cy.get(editProject).click();
+            cy.get(wysiwyg).should('be.visible').and('contain.text', 'HTML example');
+            cy.contains(`${wysiwyg} strong`, 'bold text').should('be.visible');
+        });
+    });
+
     it('attachments are not allowed to be added when project is initially is created', () => {
         cy.createProject(2)
         const attachmentMarkdown = '[test-pdf.pdf](/api/download/8ab81f77-3484-4f5a-ae58-ae4e7143b449)'
