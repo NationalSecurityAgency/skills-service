@@ -21,15 +21,18 @@ import ch.qos.logback.core.read.ListAppender
 import org.apache.poi.ss.usermodel.Workbook
 import org.apache.poi.ss.usermodel.WorkbookFactory
 import org.apache.poi.ss.usermodel.Sheet
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.test.annotation.DirtiesContext
 import skills.intTests.utils.SkillsService
 import skills.services.userActions.DashboardItem
+import skills.storage.model.ArchivedUser
 import skills.storage.model.ProjectParticipation
 import skills.storage.model.ProjectParticipation.BackfillStatus
 import skills.storage.model.SkillDef
 import skills.storage.model.UserPoints
 import skills.storage.model.UserAchievement
 import skills.storage.model.UserAttrs
+import skills.storage.repos.ArchivedUsersRepo
 
 import static skills.intTests.utils.SkillsFactory.*
 
@@ -37,6 +40,8 @@ import static skills.intTests.utils.SkillsFactory.*
 // Close this context's scheduler before the dedicated IT context installs worker barriers.
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class CatalogParticipationCleanupSpecs extends CatalogCleanupIntSpec {
+    @Autowired ArchivedUsersRepo archivedUsersRepo
+
     def "cleanup logs committed and skipped outcomes with actor and explicit scope without storing user actions"() {
         Map setup = fixture(1)
         String user = getRandomUsers(1)[0]
@@ -217,7 +222,9 @@ class CatalogParticipationCleanupSpecs extends CatalogCleanupIntSpec {
             seedResidue(destination, users[6])
             seedResidue(destination, users[7], false, false)
             seedResidue(destination, users[8], true, false)
-            skillsService.archiveUsers([users[5], users[6]], destination.projectId)
+            skillsService.archiveUsers([users[5]], destination.projectId)
+            // Model a legacy archive with catalog residue and no destination membership.
+            archivedUsersRepo.save(new ArchivedUser(projectId: destination.projectId, userId: users[6]))
         }
         Map protectedRows = [:]
         Map memberships = [:]

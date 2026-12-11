@@ -145,6 +145,9 @@ class ProjAdminService {
     @Autowired
     ArchivedUsersRepo archivedUserRepo
 
+    @Autowired
+    UserPointsRepo userPointsRepo
+
     @Transactional()
     void saveProject(String originalProjectId, ProjectRequest projectRequest, String userIdParam = null) {
         assert projectRequest?.projectId
@@ -775,8 +778,20 @@ class ProjAdminService {
 
     @Transactional
     void archiveUsers(String projectId, ArchiveUsersRequest archiveUsersRequest) {
-        archivedUserRepo.saveAll(archiveUsersRequest.userIds.collect { new ArchivedUser(projectId: projectId, userId: it) })
-        userActionsHistoryService.saveUserActions(archiveUsersRequest.userIds.collect { userId ->
+        List<String> userIds = archiveUsersRequest.userIds
+        SkillsValidator.isNotNull(userIds, 'userIds', projectId)
+        if (userIds.isEmpty()) {
+            return
+        }
+
+        // Serialize with project-user removal so it cannot race the eligibility check and archive write.
+        lockingService.lockEventCompaction()
+        Set<String> projectUserIds = userPointsRepo.findProjectUserIds(projectId, userIds).toSet()
+        SkillsValidator.isTrue(projectUserIds.containsAll(userIds),
+                'All users must belong to the project before they can be archived', projectId)
+
+        archivedUserRepo.saveAll(userIds.collect { String userId -> new ArchivedUser(projectId: projectId, userId: userId) })
+        userActionsHistoryService.saveUserActions(userIds.collect { String userId ->
             return new UserActionInfo(
                 action: DashboardAction.ArchiveUser,
                 item: DashboardItem.Project,

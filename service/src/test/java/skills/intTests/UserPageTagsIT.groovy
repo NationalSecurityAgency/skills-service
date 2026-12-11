@@ -23,8 +23,10 @@ import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsFactory
 import skills.intTests.utils.SkillsService
+import skills.storage.model.ArchivedUser
 import skills.storage.model.SkillDef.SelfReportingType
 import skills.storage.model.auth.RoleName
+import skills.storage.repos.ArchivedUsersRepo
 import skills.storage.repos.ProjectParticipationRepo
 
 @SpringBootTest(properties = ['skills.config.ui.userPageTagsToDisplay=organization/Org|department/Department|organization/Org|missingLabel|emptyLabel/|/emptyKey|extra/label/part| |'],
@@ -33,6 +35,9 @@ class UserPageTagsIT extends DefaultIntSpec {
 
     @Autowired
     ProjectParticipationRepo projectParticipationRepo
+
+    @Autowired
+    ArchivedUsersRepo archivedUsersRepo
 
     Map project
     Map skill
@@ -82,12 +87,12 @@ class UserPageTagsIT extends DefaultIntSpec {
         rootUser.getUserTags(project.projectId, learner.userName).sort { Map tag -> "${tag.key}:${tag.value}" } == tags
     }
 
-    def "an archived-only account has a display identity for removal but no project user tags"() {
+    def "a legacy archive-only account has a display identity for removal but no project user tags"() {
         String userId = learner.userName.toLowerCase(Locale.ROOT)
         String displayId = "${userId} for display"
         Map otherProject = SkillsFactory.createProject(2)
         skillsService.createProject(otherProject)
-        skillsService.archiveUsers([userId], project.projectId)
+        archivedUsersRepo.save(new ArchivedUser(projectId: project.projectId, userId: userId))
 
         expect:
         !userPointsRepo.existsByProjectIdAndUserId(project.projectId, userId)

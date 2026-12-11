@@ -934,7 +934,7 @@ interface UserPointsRepo extends CrudRepository<UserPoints, Integer> {
             nativeQuery = true)
     Long countDistinctUserIdByProjectId(String projectId)
 
-    static final String PROJECT_USERS_CTE = '''WITH activity AS (
+    static final String PROJECT_USER_POPULATION_CTE = '''WITH activity AS (
 SELECT upa.user_id,
     min(case when skill.point_increment > 0 then upa.performed_on end) as first_earned,
     max(case when skill.point_increment > 0 then upa.performed_on end) as last_earned,
@@ -953,7 +953,12 @@ GROUP BY upa.user_id
     SELECT user_id FROM activity
     UNION
     SELECT user_id FROM project_participation WHERE project_id = :projectId
-), project_users AS (
+)'''
+
+    @Query(value = PROJECT_USER_POPULATION_CTE + ' SELECT user_id FROM population WHERE user_id IN (:userIds)', nativeQuery = true)
+    List<String> findProjectUserIds(@Param('projectId') String projectId, @Param('userIds') List<String> userIds)
+
+    static final String PROJECT_USERS_CTE = PROJECT_USER_POPULATION_CTE + ''', project_users AS (
 SELECT population.user_id as userId,
     least(activity.first_earned, participant.created) as firstUpdated,
     activity.last_earned as lastUpdated,
