@@ -174,7 +174,7 @@ const startGeneration = () => {
     isGenerating.value = true
     addChatItem(props.generationStartedMsg, ChatRole.ASSISTANT, true)
     announceSlowGenStatusStarted = false
-    announcer.polite('AI Generation Started')
+    announcer.polite(`${appConfig.aiLabel} Generation Started`)
     genWithStreaming(messages)
   })
 }
@@ -285,7 +285,7 @@ const startAnnounceSlowGenStatus = () => {
 const announceSlowGenStatus = () => {
   setTimeout(() => {
     if (isGenerating.value) {
-      announcer.polite(`AI Generation is in progress...`)
+      announcer.polite(`${appConfig.aiLabel} Generation is in progress...`)
       announceSlowGenStatus()
     } else {
       announceSlowGenStatusStarted = false
@@ -327,7 +327,7 @@ const genWithStreaming = (messages) => {
         setFinalMsgToLastChatItem(props.generationCompletedMsg)
         isGenerating.value = false
         focusOnInstructionsInput()
-        announcer.polite(`AI Generation Completed. To review the generated content, navigate to the 'Generated Content ${getGeneratedValueId(lastItem.id)}' section using your screen reader's landmark navigation.`)
+        announcer.polite(`${appConfig.aiLabel} Generation Completed. To review the generated content, navigate to the 'Generated Content ${getGeneratedValueId(lastItem.id)}' section using your screen reader's landmark navigation.`)
       },
       (error) => {
         isGenerating.value = false
@@ -424,7 +424,7 @@ const hasFooter = computed(() => appConfig.openaiFooterMsg || hasPoweredByInfo.v
       :maximizable="true"
       :maximized="true"
       v-model="model"
-      header="AI Assistant"
+      :header="`${appConfig.aiLabel} Assistant`"
       :loading="isLoading"
       :show-ok-button="false"
       :show-cancel-button="false"

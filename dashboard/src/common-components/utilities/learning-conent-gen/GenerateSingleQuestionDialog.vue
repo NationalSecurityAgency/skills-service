@@ -173,7 +173,7 @@ const handleGenerationCompleted = (generated) => {
     const generatedValue = `${questionsTitle}\n\n${question}\n\n${answersTitle}`
     if (QuestionType.isFillInTheBlank(props.questionType.selectedType?.id)) {
       try {
-        validateGeneratedBlanks(question, answers, appConfig.maxAnswersPerQuizQuestion)
+        validateGeneratedBlanks(question, answers, appConfig.maxAnswersPerQuizQuestion, appConfig.aiLabel)
       } catch (error) {
         // These validation messages explain how to correct the generated question.
         error.userMessage = error.message
@@ -196,7 +196,7 @@ const handleGenerationCompleted = (generated) => {
   } catch (e) {
     console.error(e)
     const error = new Error(`Failed to process generated question: ${e.message}`, { cause: e })
-    error.userMessage = e.userMessage || 'The AI returned answers in an invalid format. Please ask it to regenerate the question with a valid JSON array of answers.'
+    error.userMessage = e.userMessage || `The ${appConfig.aiLabel} returned answers in an invalid format. Please ask it to regenerate the question with a valid JSON array of answers.`
     throw error
   } finally {
     answersFound.value = false

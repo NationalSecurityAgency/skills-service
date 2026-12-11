@@ -35,6 +35,9 @@ class OpenAIProviderErrors {
     @Value('${skills.openai.logPromptAndResponseText:false}')
     boolean logPromptAndResponseText
 
+    @Value('${skills.config.ui.aiLabel:AI}')
+    String aiLabel
+
     ResponseStatusException translate(Throwable failure, String operation = 'chat', String model = null, String baseUrl = null) {
         List<Throwable> causes = []
         Throwable current = failure
@@ -49,13 +52,8 @@ class OpenAIProviderErrors {
         HttpStatus result = status == 429 ? HttpStatus.TOO_MANY_REQUESTS :
                 (timeout || status in [408, 504]) ? HttpStatus.GATEWAY_TIMEOUT :
                         (status >= 500 || causes.any { it instanceof ConnectException || it instanceof OpenAIIoException }) ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_GATEWAY
-        String message = result == HttpStatus.TOO_MANY_REQUESTS ? 'AI usage limit reached. Please try again later or contact your administrator.' :
-                result == HttpStatus.GATEWAY_TIMEOUT ? 'The AI provider timed out. Please try again.' :
-                        result == HttpStatus.SERVICE_UNAVAILABLE ? 'The AI provider is temporarily unavailable. Please try again later.' :
-                                'The AI provider could not complete the request. Please contact your administrator.'
-        if (status == 404) {
-            message = 'The AI provider returned HTTP 404 (Not Found). The requested API endpoint or model may be unavailable. Please contact your administrator.'
-        }
+        String message = providerMessage(result, status, aiLabel)
+        String diagnosticMessage = providerMessage(result, status, 'AI')
         String providerDetails = ''
         // Provider-controlled identifiers can contain sensitive text even when they match the allowed syntax.
         if (logPromptAndResponseText) {
@@ -68,9 +66,19 @@ class OpenAIProviderErrors {
         log.warn('AI provider request failed: operation=[{}], providerBaseUrl=[{}], model=[{}], exceptionType=[{}], providerStatus=[{}]{}. {}',
                 safeIdentifier(operation), safeBaseUrl(baseUrl), safeIdentifier(model), root.class.simpleName, status,
                 providerDetails,
-                status == 404 ? 'Verify skills.openai.host (including the API base path), gateway routing, and the selected model/deployment and its access permissions.' : message)
+                status == 404 ? 'Verify skills.openai.host (including the API base path), gateway routing, and the selected model/deployment and its access permissions.' : diagnosticMessage)
         String retryAfter = (upstream?.headers()?.values('retry-after') ?: restError?.responseHeaders?.get('Retry-After'))?.find { validRetryAfter(it) }
         return new ProviderException(result, message, retryAfter)
+    }
+
+    private static String providerMessage(HttpStatus result, int status, String label) {
+        if (status == 404) {
+            return "The ${label} provider returned HTTP 404 (Not Found). The requested API endpoint or model may be unavailable. Please contact your administrator."
+        }
+        return result == HttpStatus.TOO_MANY_REQUESTS ? "${label} usage limit reached. Please try again later or contact your administrator." :
+                result == HttpStatus.GATEWAY_TIMEOUT ? "The ${label} provider timed out. Please try again." :
+                        result == HttpStatus.SERVICE_UNAVAILABLE ? "The ${label} provider is temporarily unavailable. Please try again later." :
+                                "The ${label} provider could not complete the request. Please contact your administrator."
     }
 
     private static String readDiagnostic(Closure<String> read) {

@@ -18,6 +18,7 @@ package skills.intTests.ai
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 import groovy.util.logging.Slf4j
+import org.springframework.beans.factory.annotation.Value
 import skills.intTests.utils.EmailUtils
 import skills.intTests.utils.QuizDefFactory
 import skills.intTests.utils.SkillsClientException
@@ -36,6 +37,9 @@ import static skills.intTests.utils.SkillsFactory.*
 
 @Slf4j
 class TextInputAiGraderSpecs extends DefaultAiIntSpec {
+
+    @Value('${skills.config.ui.aiLabel:AI}')
+    String aiLabel
 
     private CountDownLatch releaseAiResponse
 
@@ -956,14 +960,14 @@ class TextInputAiGraderSpecs extends DefaultAiIntSpec {
         quizAttemptRes.questions[0].answers.aiGradingStatus.failed == [true]
 
         emailRes
-        emailRes.subj == "SkillTree Quiz AI Grading Failed!"
+        emailRes.subj == "SkillTree Quiz ${aiLabel} Grading Failed!"
         emailRes.recipients == [quizAdminUserAttrs.email]
-        emailRes.plainText.contains("SkillTree Quiz AI Grading Failed!")
-        emailRes.plainText.contains("The automated AI grading system for the [${quizInfo.name}] quiz encountered an error and could not complete the evaluation. This quiz now requires manual grading intervention. As a quiz administrator, please review the submitted responses and determine whether the user should pass or fail this quiz attempt.")
+        emailRes.plainText.contains("SkillTree Quiz ${aiLabel} Grading Failed!")
+        emailRes.plainText.contains("The automated ${aiLabel} grading system for the [${quizInfo.name}] quiz encountered an error and could not complete the evaluation. This quiz now requires manual grading intervention. As a quiz administrator, please review the submitted responses and determine whether the user should pass or fail this quiz attempt.")
         emailRes.plainText.contains("Grading URL: http://localhost:${localPort}/administrator/quizzes/${quiz.quizId}/grading")
 
-        emailRes.html.contains("<h1>SkillTree Quiz AI Grading Failed!</h1>")
-        emailRes.html.contains("<p>The automated AI grading system for the <b>${quizInfo.name}</b> quiz encountered an error and could not complete the evaluation. This quiz now requires manual grading intervention. As a quiz administrator, please review the submitted responses and determine whether the user should pass or fail this quiz attempt.</p>")
+        emailRes.html.contains("<h1>SkillTree Quiz ${aiLabel} Grading Failed!</h1>")
+        emailRes.html.contains("<p>The automated ${aiLabel} grading system for the <b>${quizInfo.name}</b> quiz encountered an error and could not complete the evaluation. This quiz now requires manual grading intervention. As a quiz administrator, please review the submitted responses and determine whether the user should pass or fail this quiz attempt.</p>")
         emailRes.html.contains("<a href=\"http://localhost:${localPort}/administrator/quizzes/${quiz.quizId}/grading\" class=\"button\">Review Answers</a>")
     }
 
@@ -1019,17 +1023,17 @@ class TextInputAiGraderSpecs extends DefaultAiIntSpec {
         quizAttemptRes.questions[0].answers.aiGradingStatus.failed == [true]
 
         emailRes
-        emailRes.subj == "SkillTree Quiz AI Grading Failed!"
+        emailRes.subj == "SkillTree Quiz ${aiLabel} Grading Failed!"
         emailRes.recipients == [quizAdminUserAttrs.email]
         emailRes.plainText.startsWith("Plain Text Header Attention All Dragons Members")
         emailRes.plainText.endsWith("Plain Text Footer Attention All Dragons Members")
-        emailRes.plainText.contains("SkillTree Quiz AI Grading Failed!")
-        emailRes.plainText.contains("The automated AI grading system for the [${quizInfo.name}] quiz encountered an error and could not complete the evaluation. This quiz now requires manual grading intervention. As a quiz administrator, please review the submitted responses and determine whether the user should pass or fail this quiz attempt.")
+        emailRes.plainText.contains("SkillTree Quiz ${aiLabel} Grading Failed!")
+        emailRes.plainText.contains("The automated ${aiLabel} grading system for the [${quizInfo.name}] quiz encountered an error and could not complete the evaluation. This quiz now requires manual grading intervention. As a quiz administrator, please review the submitted responses and determine whether the user should pass or fail this quiz attempt.")
         emailRes.plainText.contains("Grading URL: http://localhost:${localPort}/administrator/quizzes/${quiz.quizId}/grading")
 
-        emailRes.html.contains("<body class=\"overall-container\">\r\n<p>Header attention All Dragons Members</p>\r\n<h1>SkillTree Quiz AI Grading Failed!</h1>")
+        emailRes.html.contains("<body class=\"overall-container\">\r\n<p>Header attention All Dragons Members</p>\r\n<h1>SkillTree Quiz ${aiLabel} Grading Failed!</h1>")
         emailRes.html.contains("<p>Footer attention All Dragons Members</p>\r\n</body>")
-        emailRes.html.contains("<p>The automated AI grading system for the <b>${quizInfo.name}</b> quiz encountered an error and could not complete the evaluation. This quiz now requires manual grading intervention. As a quiz administrator, please review the submitted responses and determine whether the user should pass or fail this quiz attempt.</p>")
+        emailRes.html.contains("<p>The automated ${aiLabel} grading system for the <b>${quizInfo.name}</b> quiz encountered an error and could not complete the evaluation. This quiz now requires manual grading intervention. As a quiz administrator, please review the submitted responses and determine whether the user should pass or fail this quiz attempt.</p>")
         emailRes.html.contains("<a href=\"http://localhost:${localPort}/administrator/quizzes/${quiz.quizId}/grading\" class=\"button\">Review Answers</a>")
     }
 }

@@ -95,9 +95,7 @@ const manuallyGradedInfo = computed(() => {
   return props.question.answers[0].gradingResult
 })
 const isAiGraded = computed(() => {
-  const aiAssistant = 'AI Assistant'
-  const gradeInfo = manuallyGradedInfo.value
-  return gradeInfo?.graderUserIdForDisplay === aiAssistant || gradeInfo?.graderUserId === aiAssistant
+  return manuallyGradedInfo.value?.graderUserId === 'ai-grader'
 })
 const showOverrideGradeDialog = ref(false)
 const openOverrideGradeDialog = () => {
@@ -119,7 +117,7 @@ const onGradeOverridden = (res) => {
           <Tag severity="info">
             <div class="flex items-center gap-1" data-cy="queuedForAiGradingTag">
               <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
-              <div>Queued for AI grading</div>
+              <div>Queued for {{ appConfig.aiLabel }} grading</div>
             </div>
           </Tag>
         </div>
@@ -210,7 +208,7 @@ const onGradeOverridden = (res) => {
             <div class="text-xl font-semibold flex-1">
               <div v-if="isAiGraded" class="flex gap-2" data-cy="aiGraded">
                 <Avatar icon="fa-solid fa-wand-magic-sparkles" shape="circle" class="bg-indigo-600! text-purple-100!" aria-hidden="true"/>
-                <div>AI Graded</div>
+                <div>{{ appConfig.aiLabel }} Graded</div>
               </div>
               <div v-else class="flex gap-2" data-cy="adminGraded">
                 <Avatar icon="fa-solid fa-pen-to-square" shape="circle" class="bg-teal-600! text-teal-100!" aria-hidden="true"/>
@@ -230,7 +228,9 @@ const onGradeOverridden = (res) => {
 
             <div class="flex gap-4">
               <div class="flex-1" data-cy="grader">Grader:
-                {{ manuallyGradedInfo.graderUserIdForDisplay || manuallyGradedInfo.graderUserId }}
+                {{ isAiGraded
+                  ? `${appConfig.aiLabel} Assistant`
+                  : (manuallyGradedInfo.graderUserIdForDisplay || manuallyGradedInfo.graderUserId) }}
               </div>
               <div>On: {{ timeUtils.formatDate(manuallyGradedInfo.gradedOn) }}</div>
             </div>
@@ -244,7 +244,7 @@ const onGradeOverridden = (res) => {
             </div>
 
             <div v-if="doShowAiGradingMeta && typeof(manuallyGradedInfo.aiConfidenceLevel) === 'number'" class="mt-3">
-              <div class="flex gap-2 items-center"><span>AI Confidence Level:</span>
+              <div class="flex gap-2 items-center"><span>{{ appConfig.aiLabel }} Confidence Level:</span>
                 <div class="flex gap-2 items-center">
                   <span class="font-bold" data-cy="gradeResConfidence">{{ manuallyGradedInfo.aiConfidenceLevel }}%</span>
                   <ai-confidence-tag :confidence-percent="manuallyGradedInfo.aiConfidenceLevel" />

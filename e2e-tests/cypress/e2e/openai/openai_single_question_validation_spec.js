@@ -16,6 +16,14 @@
 import { completedMsg } from './openai_helper_commands';
 
 describe('AI Single Question Parsing and Validation', () => {
+    let aiLabel;
+
+    before(() => {
+        cy.request('/public/config').then(({ body }) => {
+            aiLabel = body.aiLabel || 'AI';
+        });
+    });
+
     beforeEach(() => {
         cy.intercept('GET', '/public/config', (req) => {
             req.reply((res) => {
@@ -74,16 +82,16 @@ describe('AI Single Question Parsing and Validation', () => {
     [
         {
             prompt: 'AI blank validation - mismatched answers',
-            error: 'The generated question has 3 blank(s), but 2 answer(s). Please close and reopen the AI assistant to start a new conversation'
+            error: (label) => `The generated question has 3 blank(s), but 2 answer(s). Please close and reopen the ${label} assistant to start a new conversation`
         },
         {
             prompt: 'AI blank validation - no blanks',
-            error: 'The generated question needs at least one blank (___). Please ask the AI to regenerate it.'
+            error: (label) => `The generated question needs at least one blank (___). Please ask the ${label} to regenerate it.`
         }
     ].forEach(({ prompt, error }) => {
         it(`rejects generated questions: ${prompt}`, () => {
             cy.get('[data-cy="instructionsInput"]').type(`${prompt}{enter}`);
-            cy.get('[data-cy="aiMsg-2"] [data-cy="finalSegment"]').should('be.visible').and('contain.text', error);
+            cy.get('[data-cy="aiMsg-2"] [data-cy="finalSegment"]').should('be.visible').and('contain.text', error(aiLabel));
             cy.get('[data-cy="useGenValueBtn-2"]').should('not.exist');
             cy.get('[data-cy="aiMsg-2"] [data-cy="generatedAnswers"]').should('not.exist');
             cy.get('[data-cy="questionDisplayCard-1"]').should('not.exist');

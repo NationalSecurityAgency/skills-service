@@ -204,6 +204,7 @@ export const useAppConfig = defineStore('dashboardAppConfig', () => {
   const maxAiPromptLength = computed(() => config.value.maxAiPromptLength)
   const delayBetweenScreenReaderAnnouncements = computed(() => config.value.delayBetweenScreenReaderAnnouncements || 2500)
   const openAiAnnounceGenStatusInterval = computed(() => config.value.openAiAnnounceGenStatusInterval || 6000)
+  const aiLabel = computed(() => config.value.aiLabel || "AI")
 
   const sdPointHistoryChartAchievementsCombinePct = computed(() => config.value.sdPointHistoryChartAchievementsCombinePct || 0.05)
   const audioAndVideoConfigExternalUrlWarningMsg = computed(() => config.value.audioAndVideoConfigExternalUrlWarningMsg || 'Video URL must link directly to WebM or MP4 files (no streaming or web pages).')
@@ -345,5 +346,6 @@ export const useAppConfig = defineStore('dashboardAppConfig', () => {
     sdPointHistoryChartAchievementsCombinePct,
     audioAndVideoConfigExternalUrlWarningMsg,
     numMillisPerSkillEventInBatchReporting,
+    aiLabel,
   }
 })

@@ -17,6 +17,7 @@ limitations under the License.
 import { computed, onMounted, ref } from 'vue'
 import SubPageHeader from '@/components/utils/pages/SubPageHeader.vue'
 import { useProjConfig } from '@/stores/UseProjConfig.js'
+import { useAppConfig } from '@/common-components/stores/UseAppConfig.js'
 import UsersService from '@/components/users/UsersService.js'
 import SkillsDisplayHome from '@/skills-display/components/SkillsDisplayHome.vue'
 import { useSkillsDisplayAttributesState } from '@/skills-display/stores/UseSkillsDisplayAttributesState.js'
@@ -26,6 +27,7 @@ import RemovalValidation from '@/components/utils/modal/RemovalValidation.vue'
 import { useDialogMessages } from '@/components/utils/modal/UseDialogMessages.js'
 import { useFocusState } from '@/stores/UseFocusState.js'
 
+const appConfig = useAppConfig()
 const projConfig = useProjConfig()
 
 const skillsDisplayAttributes = useSkillsDisplayAttributesState()
@@ -142,7 +144,7 @@ const isLoading = computed(() => checkingAccess.value || skillsDisplayAttributes
         <p class="font-semibold mb-2">Additional effects, if applicable:</p>
         <ul class="list-disc pl-5 space-y-3">
           <li data-cy="removeProjectUserQuizWarning">
-            <strong>Quizzes:</strong> This user's passed attempts and submissions awaiting manual or AI grading for quizzes associated with this project will be permanently deleted, including answers and partial grading. This also affects those submissions and quiz progress in other projects using the same quizzes.
+            <strong>Quizzes:</strong> This user's passed attempts and submissions awaiting manual or {{ appConfig.aiLabel }} grading for quizzes associated with this project will be permanently deleted, including answers and partial grading. This also affects those submissions and quiz progress in other projects using the same quizzes.
           </li>
           <li data-cy="removeProjectUserCatalogWarning">
             <strong>Skills Catalog:</strong> If this project exports skills to the Skills Catalog, removing this user's progress may also remove their points and achievements in other projects that import those skills.

@@ -17,7 +17,11 @@
 describe('Display quiz that has ai-graded answers', () => {
 
     const otherUser = 'user1@skills.net'
+    let aiLabel;
     before(() => {
+        cy.request('/public/config').then(({ body }) => {
+            aiLabel = body.aiLabel || 'AI';
+        });
         Cypress.expose('disableResetDb', true);
         cy.resetDb();
         cy.fixture('vars.json')
@@ -90,7 +94,7 @@ describe('Display quiz that has ai-graded answers', () => {
 
         cy.get('[data-cy="manuallyGradedInfo"] [data-cy="aiGraded"]')
         cy.get('[data-cy="manuallyGradedInfo"] [data-cy="adminGraded"]').should('not.exist')
-        cy.get('[data-cy="manuallyGradedInfo"] [data-cy="grader"]').should('have.text', 'Grader: AI Assistant')
+        cy.get('[data-cy="manuallyGradedInfo"] [data-cy="grader"]').should('have.text', `Grader: ${aiLabel} Assistant`)
         cy.get('[data-cy="manuallyGradedInfo"] [data-cy="feedback"]').contains('Your answer has confidence level of 92')
         cy.get('[data-cy="aiGradingFailedButHasRetriesMsg"]').should('not.exist')
         cy.get('[data-cy="aiGradingFailedMsg"]').should('not.exist')
@@ -103,7 +107,7 @@ describe('Display quiz that has ai-graded answers', () => {
         cy.get('[data-cy="quizCompletedMsg"]').contains('You have passed This is quiz 1 Quiz')
         cy.get('[data-cy="questionDisplayCard-1"] [data-cy="manuallyGradedInfo"] [data-cy="aiGraded"]')
         cy.get('[data-cy="questionDisplayCard-1"] [data-cy="manuallyGradedInfo"] [data-cy="adminGraded"]').should('not.exist')
-        cy.get('[data-cy="questionDisplayCard-1"] [data-cy="manuallyGradedInfo"] [data-cy="grader"]').should('have.text', 'Grader: AI Assistant')
+        cy.get('[data-cy="questionDisplayCard-1"] [data-cy="manuallyGradedInfo"] [data-cy="grader"]').should('have.text', `Grader: ${aiLabel} Assistant`)
         cy.get('[data-cy="questionDisplayCard-1"] [data-cy="manuallyGradedInfo"] [data-cy="feedback"]').contains('Your answer has confidence level of 92')
         cy.get('[data-cy="aiGradingFailedButHasRetriesMsg"]').should('not.exist')
         cy.get('[data-cy="aiGradingFailedMsg"]').should('not.exist')
@@ -116,7 +120,7 @@ describe('Display quiz that has ai-graded answers', () => {
         cy.wrapIframe().find('[data-cy="quizCompletedMsg"]').contains('You have passed This is quiz 1 Quiz')
         cy.wrapIframe().find('[data-cy="questionDisplayCard-1"] [data-cy="manuallyGradedInfo"] [data-cy="aiGraded"]')
         cy.wrapIframe().find('[data-cy="questionDisplayCard-1"] [data-cy="manuallyGradedInfo"] [data-cy="adminGraded"]').should('not.exist')
-        cy.wrapIframe().find('[data-cy="questionDisplayCard-1"] [data-cy="manuallyGradedInfo"] [data-cy="grader"]').should('have.text', 'Grader: AI Assistant')
+        cy.wrapIframe().find('[data-cy="questionDisplayCard-1"] [data-cy="manuallyGradedInfo"] [data-cy="grader"]').should('have.text', `Grader: ${aiLabel} Assistant`)
         cy.wrapIframe().find('[data-cy="questionDisplayCard-1"] [data-cy="manuallyGradedInfo"] [data-cy="feedback"]').contains('Your answer has confidence level of 92')
     });
 
@@ -183,7 +187,7 @@ describe('Display quiz that has ai-graded answers', () => {
 
         cy.get('[data-cy="manuallyGradedInfo"] [data-cy="aiGraded"]')
         cy.get('[data-cy="manuallyGradedInfo"] [data-cy="adminGraded"]').should('not.exist')
-        cy.get('[data-cy="manuallyGradedInfo"] [data-cy="grader"]').should('have.text', 'Grader: AI Assistant')
+        cy.get('[data-cy="manuallyGradedInfo"] [data-cy="grader"]').should('have.text', `Grader: ${aiLabel} Assistant`)
         cy.get('[data-cy="manuallyGradedInfo"] [data-cy="feedback"]').contains('Your answer has confidence level of 92')
         cy.get('[data-cy="quizRequiresGradingMsg"]').should('not.exist')
         cy.get('[data-cy="aiGradingFailedButHasRetriesMsg"]').should('not.exist')

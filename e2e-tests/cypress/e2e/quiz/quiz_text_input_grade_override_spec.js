@@ -23,10 +23,12 @@ describe('Text Input question grading override', () => {
     })
 
     it('override correct status for ai-graded question', () => {
+        const aiLabel = 'Custom AI';
         cy.intercept('GET', '/public/config', (req) => {
             req.reply((res) => {
                 const conf = res.body;
                 conf.enableOpenAIIntegration = true;
+                conf.aiLabel = aiLabel;
                 res.send(conf);
             });
         }).as('getConfig');
@@ -59,9 +61,9 @@ describe('Text Input question grading override', () => {
         cy.get('[data-cy="numQuestionsToPass"]').contains('1 / 2')
         cy.get('[data-cy="questionDisplayCard-2"] [data-cy="wrongAnswer"]')
 
-        cy.get('[data-cy="questionDisplayCard-2"] [data-cy="manuallyGradedInfo"] [data-cy="aiGraded"]')
+        cy.get('[data-cy="questionDisplayCard-2"] [data-cy="manuallyGradedInfo"] [data-cy="aiGraded"]').should('be.visible').and('contain.text', `${aiLabel} Graded`)
         cy.get('[data-cy="questionDisplayCard-2"] [data-cy="manuallyGradedInfo"] [data-cy="adminGraded"]').should('not.exist')
-        cy.get('[data-cy="questionDisplayCard-2"] [data-cy="manuallyGradedInfo"] [data-cy="grader"]').should('have.text', 'Grader: AI Assistant')
+        cy.get('[data-cy="questionDisplayCard-2"] [data-cy="manuallyGradedInfo"] [data-cy="grader"]').should('have.text', `Grader: ${aiLabel} Assistant`)
         cy.get('[data-cy="questionDisplayCard-2"] [data-cy="manuallyGradedInfo"] [data-cy="feedback"]').contains('Your answer has confidence level of 51')
         cy.get('[data-cy="questionDisplayCard-2"] [data-cy="quizRequiresGradingMsg"]').should('not.exist')
         cy.get('[data-cy="questionDisplayCard-2"] [data-cy="aiGradingFailedButHasRetriesMsg"]').should('not.exist')

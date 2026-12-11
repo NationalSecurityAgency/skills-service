@@ -26,6 +26,7 @@ import GradeQuizzesPage  from "@/components/quiz/grade/GradeQuizzesPage.vue";
 import VideoConfigPage from "@/components/video/VideoConfigPage.vue";
 import SlidesConfigPage from "@/components/slides/SlidesConfigPage.vue";
 import AiGraderConfigPage from "@/components/quiz/testCreation/AiGraderConfigPage.vue";
+import { useAppConfig } from '@/common-components/stores/UseAppConfig.js';
 
 const createQuizRoutes = () => {
   return {
@@ -159,7 +160,9 @@ const createQuizRoutes = () => {
       meta: {
         requiresAuth: true,
         announcer: {
-          message: 'Configure AI Grader',
+          get message() {
+            return `Configure ${useAppConfig().aiLabel} Grader`;
+          },
         },
       },
       props: true,

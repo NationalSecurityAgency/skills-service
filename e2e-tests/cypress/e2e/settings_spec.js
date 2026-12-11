@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 describe('Settings Tests', () => {
-
     beforeEach(() => {
         const userInfo = {
             'first': 'Zack',
@@ -1464,6 +1463,30 @@ describe('Settings Tests', () => {
         cy.get('[data-cy=userPrefsSettingsSave]').should('be.enabled');
     });
 
+    it('AI Prompt Settings - navigation supports a display label containing quotes', () => {
+        const aiLabel = 'My "AI"';
+        cy.intercept('GET', '/public/config', (req) => {
+            req.reply((res) => {
+                res.body.enableOpenAIIntegration = true;
+                res.body.aiLabel = aiLabel;
+                res.send(res.body);
+            });
+        });
+        cy.visit('/administrator/', {
+            onBeforeLoad(win) {
+                win.localStorage.setItem('navigationCollapsed', 'false');
+            }
+        });
+        cy.navToSettings();
+
+        cy.get('[data-cy="nav-AiPromptSettings"]')
+            .should('be.visible')
+            .and('contain.text', `${aiLabel} Prompts`);
+        cy.get('[data-cy="nav-AiPromptSettings"]').click();
+        cy.get('[data-cy="aiPromptSetting-systemInstructions"] textarea').should('be.visible');
+        cy.get('[data-cy="aiPromptSettingsSave"]').should('be.disabled');
+    });
+
     it('AI Prompt Settings', () => {
         let defaultPromptSettings;
         cy.intercept('GET', '/public/config', (req) => {
@@ -1493,9 +1516,9 @@ describe('Settings Tests', () => {
         cy.get('[data-cy="nav-Security"]').should('exist');
         cy.get('[data-cy="nav-Email"]').should('exist');
         cy.get('[data-cy="nav-System"]').should('exist');
-        cy.get('[data-cy="nav-AI Prompts"]').should('exist');
+        cy.get('[data-cy="nav-AiPromptSettings"]').should('exist');
 
-        cy.get('[data-cy="nav-AI Prompts"]').click();
+        cy.get('[data-cy="nav-AiPromptSettings"]').click();
         
         // Get all default value tags and verify initial state
         cy.get('[data-cy^="isDefaultValueTag-"]').each(($defaultTag) => {
@@ -1581,9 +1604,9 @@ describe('Settings Tests', () => {
         cy.get('[data-cy="nav-Security"]').should('exist');
         cy.get('[data-cy="nav-Email"]').should('exist');
         cy.get('[data-cy="nav-System"]').should('exist');
-        cy.get('[data-cy="nav-AI Prompts"]').should('exist');
+        cy.get('[data-cy="nav-AiPromptSettings"]').should('exist');
 
-        cy.get('[data-cy="nav-AI Prompts"]').click();
+        cy.get('[data-cy="nav-AiPromptSettings"]').click();
 
         cy.get('[data-cy="aiPromptSettingsSave"').should('be.disabled')
 
@@ -1689,7 +1712,7 @@ describe('Settings Tests', () => {
           .as('loadSystemSettings');
         cy.get('[data-cy="nav-System"]').click()
         cy.wait('@loadSystemSettings');
-        cy.get('[data-cy="nav-AI Prompts"]').click();
+        cy.get('[data-cy="nav-AiPromptSettings"]').click();
 
         cy.get('[data-cy="updateSetting-systemInstructions"]').should('be.disabled')
         cy.get('[data-cy="resetToDefault-systemInstructions"]').should('be.enabled')
@@ -1739,9 +1762,9 @@ describe('Settings Tests', () => {
         cy.get('[data-cy="nav-Security"]').should('exist');
         cy.get('[data-cy="nav-Email"]').should('exist');
         cy.get('[data-cy="nav-System"]').should('exist');
-        cy.get('[data-cy="nav-AI Prompts"]').should('exist');
+        cy.get('[data-cy="nav-AiPromptSettings"]').should('exist');
 
-        cy.get('[data-cy="nav-AI Prompts"]').click();
+        cy.get('[data-cy="nav-AiPromptSettings"]').click();
 
         cy.get('[data-cy="aiPromptSettingsSave"').should('be.disabled')
 
@@ -1855,7 +1878,7 @@ describe('Settings Tests', () => {
           .as('loadSystemSettings');
         cy.get('[data-cy="nav-System"]').click()
         cy.wait('@loadSystemSettings');
-        cy.get('[data-cy="nav-AI Prompts"]').click();
+        cy.get('[data-cy="nav-AiPromptSettings"]').click();
 
         cy.get('[data-cy="updateSetting-systemInstructions"]').should('be.disabled')
         cy.get('[data-cy="resetToDefault-systemInstructions"]').should('be.enabled')
@@ -1905,7 +1928,7 @@ describe('Settings Tests', () => {
         cy.get('[data-cy="nav-Email"]').should('exist');
         cy.get('[data-cy="nav-System"]').should('exist');
 
-        cy.get('[data-cy="nav-AI Prompts"]').should('not.exist');
+        cy.get('[data-cy="nav-AiPromptSettings"]').should('not.exist');
     });
 
     it('Root Only Settings are not shown for non-root users', () => {
@@ -1945,6 +1968,6 @@ describe('Settings Tests', () => {
         cy.get('[data-cy="nav-Security"]').should('not.exist');
         cy.get('[data-cy="nav-Email"]').should('not.exist');
         cy.get('[data-cy="nav-System"]').should('not.exist');
-        cy.get('[data-cy="nav-AI Prompts"]').should('not.exist');
+        cy.get('[data-cy="nav-AiPromptSettings"]').should('not.exist');
     });
 });

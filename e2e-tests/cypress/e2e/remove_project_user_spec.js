@@ -15,6 +15,14 @@
  */
 
 describe('Remove a project user', () => {
+    let aiLabel;
+
+    before(() => {
+        cy.request('/public/config').then(({ body }) => {
+            aiLabel = body.aiLabel || 'AI';
+        });
+    });
+
     const removeButton = '[data-cy="removeProjectUserBtn"]';
     const confirmRemoval = () => {
         cy.openDialog(removeButton);
@@ -52,7 +60,7 @@ describe('Remove a project user', () => {
             .and('contain.text', 'This action cannot be undone and permanently deletes');
         cy.get('[data-cy="removeProjectUserQuizWarning"]').should('be.visible')
             .and('contain.text', 'Quizzes:')
-            .and('contain.text', "This user's passed attempts and submissions awaiting manual or AI grading")
+            .and('contain.text', `This user's passed attempts and submissions awaiting manual or ${aiLabel} grading`)
             .and('contain.text', 'for quizzes associated with this project will be permanently deleted, including answers and partial grading')
             .and('contain.text', 'This also affects those submissions and quiz progress in other projects using the same quizzes');
         cy.get('[data-cy="removeProjectUserCatalogWarning"]').should('be.visible')

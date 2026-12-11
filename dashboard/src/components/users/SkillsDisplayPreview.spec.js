@@ -29,6 +29,7 @@ vi.mock('vue-router', () => ({
   useRouter: () => ({ push: mocks.push })
 }))
 vi.mock('@/stores/UseProjConfig.js', () => ({ useProjConfig: () => mocks.config }))
+vi.mock('@/common-components/stores/UseAppConfig.js', () => ({ useAppConfig: () => ({ aiLabel: 'AI' }) }))
 vi.mock('@/skills-display/stores/UseSkillsDisplayAttributesState.js', () => ({ useSkillsDisplayAttributesState: () => mocks.attributes }))
 vi.mock('@/skills-display/stores/UseSkillsDisplayThemeState.js', () => ({ useSkillsDisplayThemeState: () => mocks.theme }))
 vi.mock('@/components/utils/modal/UseDialogMessages.js', () => ({ useDialogMessages: () => ({ msgOk: mocks.msgOk }) }))

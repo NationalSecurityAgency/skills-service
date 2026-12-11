@@ -17,6 +17,14 @@
 import { completedMsg, stopMsg } from './openai_helper_commands'
 
 describe('AI question conversation history and recovery', () => {
+    let aiLabel;
+
+    before(() => {
+        cy.request('/public/config').then(({ body }) => {
+            aiLabel = body.aiLabel || 'AI';
+        });
+    });
+
     const editor = '[data-cy="questionText"] [data-cy="markdownEditorInput"]'
     const savedQuestion = '[data-cy="questionDisplayCard-1"]'
     const updatedAnswers = [
@@ -171,7 +179,7 @@ describe('AI question conversation history and recovery', () => {
                 cy.get('[data-cy="genQuestionTypeSelector"]').should('have.class', 'p-disabled')
                 cy.get('[data-cy="sendAndStopBtn"]').should('be.enabled').click()
             }
-            const error = failure === 'cancelled' ? stopMsg : 'The AI returned answers in an invalid format.'
+            const error = failure === 'cancelled' ? stopMsg : `The ${aiLabel} returned answers in an invalid format.`
             cy.get('[data-cy="aiMsg-4"] [data-cy="finalSegment"]').should('contain.text', error)
             cy.get('[data-cy="useGenValueBtn-4"]').should('not.exist')
             cy.get('[data-cy="instructionsInput"]').should('be.enabled').and('have.focus')
