@@ -23,6 +23,7 @@ import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsFactory
 import skills.intTests.utils.SkillsService
+import skills.storage.model.SkillDef.SelfReportingType
 import skills.storage.model.auth.RoleName
 import skills.storage.repos.ProjectParticipationRepo
 
@@ -115,6 +116,49 @@ class UserPageTagsIT extends DefaultIntSpec {
         then:
         removal.success
         skillsService.getArchivedUsers(project.projectId).totalCount == 0
+    }
+
+    def "an approval-only learner has a project-local removal identity and no user tags"() {
+        String userId = learner.userName.toLowerCase(Locale.ROOT)
+        Map otherProject = SkillsFactory.createProject(2)
+        skillsService.createProject(otherProject)
+        skillsService.updateSkill(skill + [selfReportingType: SelfReportingType.Approval])
+        learner.addSkill(skill)
+
+        when:
+        Map identity = skillsService.getUserInfoForProject(project.projectId, userId)
+
+        then:
+        identity.findAll { String key, Object value -> value != null } == [
+                userId: userId,
+                userIdForDisplay: "${userId} for display".toString(),
+        ]
+        skillsService.getUserTags(project.projectId, userId) == []
+        !projectParticipationRepo.existsByProjectIdAndUserId(project.projectId, userId)
+
+        when:
+        skillsService.getUserInfoForProject(otherProject.projectId, userId)
+
+        then:
+        SkillsClientException otherProjectIdentity = thrown()
+        otherProjectIdentity.httpStatus == HttpStatus.OK
+        !otherProjectIdentity.resBody
+
+        when:
+        skillsService.getUserTags(otherProject.projectId, userId)
+
+        then:
+        SkillsClientException otherProjectTags = thrown()
+        otherProjectTags.httpStatus == HttpStatus.BAD_REQUEST
+
+        when:
+        skillsService.removeUserFromProject(project.projectId, userId)
+        skillsService.getUserInfoForProject(project.projectId, userId)
+
+        then:
+        SkillsClientException removedIdentity = thrown()
+        removedIdentity.httpStatus == HttpStatus.OK
+        !removedIdentity.resBody
     }
 
     def "an admin of another project cannot retrieve tags for this project's user"() {

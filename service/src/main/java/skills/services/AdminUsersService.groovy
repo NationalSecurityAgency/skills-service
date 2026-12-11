@@ -39,6 +39,7 @@ import skills.storage.model.UserTag
 import skills.storage.repos.ArchivedUsersRepo
 import skills.storage.repos.ProjDefRepo
 import skills.storage.repos.ProjectParticipationRepo
+import skills.storage.repos.SkillApprovalRepo
 import skills.storage.repos.SkillDefRepo
 import skills.storage.repos.UserAchievedLevelRepo
 import skills.storage.repos.UserPointsRepo
@@ -61,6 +62,9 @@ class AdminUsersService {
 
     @Autowired
     ArchivedUsersRepo archivedUsersRepo
+
+    @Autowired
+    SkillApprovalRepo skillApprovalRepo
 
     @Autowired
     ProjDefRepo projDefRepo
@@ -272,8 +276,9 @@ class AdminUsersService {
         if (hasProjectProgressOrParticipation(projectId, userId)) {
             return accessSettingsStorageService.loadUserInfo(userId)
         }
-        UserAttrs archivedUser = archivedUsersRepo.findUserAttrsByProjectIdAndUserId(projectId, userId)
-        return archivedUser ? new UserInfoRes(userId: archivedUser.userId, userIdForDisplay: archivedUser.userIdForDisplay) : null
+        UserAttrs userForRemoval = archivedUsersRepo.findUserAttrsByProjectIdAndUserId(projectId, userId) ?:
+                skillApprovalRepo.findUserAttrsByProjectIdAndUserId(projectId, userId)
+        return userForRemoval ? new UserInfoRes(userId: userForRemoval.userId, userIdForDisplay: userForRemoval.userIdForDisplay) : null
     }
 
     private boolean hasProjectProgressOrParticipation(String projectId, String userId) {
@@ -284,9 +289,10 @@ class AdminUsersService {
     @Transactional(readOnly = true)
     List<UserTagResult> getUserTagsForProject(String projectId, String userId) {
         if (!hasProjectProgressOrParticipation(projectId, userId)) {
-            SkillsValidator.isTrue(archivedUsersRepo.existsByProjectIdAndUserId(projectId, userId),
+            SkillsValidator.isTrue(archivedUsersRepo.existsByProjectIdAndUserId(projectId, userId) ||
+                    skillApprovalRepo.existsByProjectIdAndUserId(projectId, userId),
                     "User [${userId}] is not an existing user of project [${projectId}]", projectId)
-            // An archive entry supports the user page without granting access to tags.
+            // Archive entries and approval records support removal without granting access to tags.
             return []
         }
 

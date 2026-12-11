@@ -337,6 +337,7 @@ class ProjectUserRemovalSpecs extends CatalogBackfillSpecBase {
         skillsService.getProjectUsers('TestProject1').count == 0
         skillsService.getPerformedSkills(users[0], 'TestProject1').totalCount == 0
         skillsService.getApprovals('TestProject1', 10, 1, 'requestedOn', false).count == 1
+        skillsService.getUserInfoForProject('TestProject1', users[0]).userId == users[0]
 
         when:
         if (removeFromProject) {
