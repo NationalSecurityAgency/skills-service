@@ -497,6 +497,8 @@ class AdminAttributionIT extends DefaultIntSpec {
         Map project = createProject()
         users[0].createProject(project)
         users[0].addProjectAdmin(project.projectId, users[1].userName)
+        users[1].initializeProjectProgress(project.projectId)
+        users[2].initializeProjectProgress(project.projectId)
         List<String> archivedUsers = [users[1].userName, users[2].userName]*.toLowerCase(Locale.ROOT)
 
         when:
