@@ -60,7 +60,7 @@ class QuizSettingsSpecs extends DefaultIntSpec {
 
         skills[1].selfReportingType = SkillDef.SelfReportingType.Quiz
         skills[1].quizId = quiz2.quizId
-        skillsService.createSkill(skills[1])
+        otherUser.createSkill(skills[1])
 
         int numTimes = 100
         AtomicInteger exceptioncount = new AtomicInteger()
