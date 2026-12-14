@@ -15,9 +15,10 @@
  */
 package skills.services.openai
 
-import org.springframework.beans.factory.annotation.Value
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Component
+import skills.UIConfigProperties
 
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -25,8 +26,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** Fixed-window, per-instance admission control; no lock is held while streaming. */
 @Component
 class OpenAIUsageLimiter {
-    @Value('${skills.config.ui.aiLabel:AI}')
-    String aiLabel
+    @Autowired
+    UIConfigProperties uiConfigProperties
 
     private static final long WINDOW = TimeUnit.MINUTES.toNanos(1)
     private static final int MAX_TRACKED_USERS = 10_000
@@ -49,13 +50,13 @@ class OpenAIUsageLimiter {
         // Expire only elapsed windows; capacity pressure must never reset a live quota.
         users.entrySet().removeIf { expired(it.value, now) }
         Counter user = users[userId] ?: new Counter(started: now)
-        checkRate(global, limits.requestsPerMinuteGlobal, now, "Global ${aiLabel} request rate exceeded")
-        checkRate(user, limits.requestsPerMinutePerUser, now, "User ${aiLabel} request rate exceeded")
+        checkRate(global, limits.requestsPerMinuteGlobal, now, "Global ${uiConfigProperties.aiLabel} request rate exceeded")
+        checkRate(user, limits.requestsPerMinutePerUser, now, "User ${uiConfigProperties.aiLabel} request rate exceeded")
         if (active >= limits.maxConcurrentRequestsGlobal) {
-            reject("${aiLabel} concurrent request limit exceeded", null)
+            reject("${uiConfigProperties.aiLabel} concurrent request limit exceeded", null)
         }
         if (!users.containsKey(userId) && users.size() >= MAX_TRACKED_USERS) {
-            reject("${aiLabel} request tracking capacity exceeded", '60')
+            reject("${uiConfigProperties.aiLabel} request tracking capacity exceeded", '60')
         }
         // Commit both allowances only after all checks succeed.
         global.count++

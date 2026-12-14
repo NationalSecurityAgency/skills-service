@@ -475,7 +475,8 @@ const hasFooter = computed(() => appConfig.openaiFooterMsg || hasPoweredByInfo.v
             </section>
             <div v-if="historyItem.finalMsg" data-cy="finalSegment">
               <Message :closable="false" :severity="finalMsgSeverity(historyItem)" aria-live="polite">
-                <markdown-text :text="historyItem.finalMsg" :instanceId="`${historyItem.id}-finalMsg`" aria-hidden="true"/>
+                <span v-if="historyItem.failedToGenerate" class="whitespace-pre-wrap" aria-hidden="true">{{ historyItem.finalMsg }}</span>
+                <markdown-text v-else :text="historyItem.finalMsg" :instanceId="`${historyItem.id}-finalMsg`" aria-hidden="true"/>
               </Message>
               <Message v-if="historyItem.applyError" :closable="false" severity="error" data-cy="applyGeneratedError">
                 {{ historyItem.applyError }}

@@ -15,7 +15,7 @@
  */
 package skills.controller.exceptions
 
-import org.springframework.beans.factory.annotation.Value
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.core.Ordered
 import org.springframework.core.annotation.Order
 import org.springframework.http.MediaType
@@ -24,14 +24,15 @@ import org.springframework.http.converter.HttpMessageNotReadableException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.server.ResponseStatusException
+import skills.UIConfigProperties
 import skills.controller.OpenAiController
 
 /** Errors before SSE starts must remain JSON even when the client only accepts event streams. */
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @RestControllerAdvice(assignableTypes = OpenAiController)
 class OpenAIExceptionHandler {
-    @Value('${skills.config.ui.aiLabel:AI}')
-    String aiLabel
+    @Autowired
+    UIConfigProperties uiConfigProperties
 
     @ExceptionHandler(SkillException)
     ResponseEntity<?> invalidRequest(SkillException exception) {
@@ -48,6 +49,6 @@ class OpenAIExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException)
     ResponseEntity<?> unreadableRequest(HttpMessageNotReadableException ignored) {
         return ResponseEntity.badRequest().contentType(MediaType.APPLICATION_JSON)
-                .body(new RestExceptionHandler.BasicErrBody(explanation: "Invalid ${aiLabel} chat request", errorCode: ErrorCode.BadParam))
+                .body(new RestExceptionHandler.BasicErrBody(explanation: "Invalid ${uiConfigProperties.aiLabel} chat request", errorCode: ErrorCode.BadParam))
     }
 }

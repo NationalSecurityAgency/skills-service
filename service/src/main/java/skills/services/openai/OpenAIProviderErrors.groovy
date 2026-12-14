@@ -18,12 +18,14 @@ package skills.services.openai
 import com.openai.errors.OpenAIServiceException
 import com.openai.errors.OpenAIIoException
 import groovy.util.logging.Slf4j
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClientResponseException
 import org.springframework.web.server.ResponseStatusException
+import skills.UIConfigProperties
 
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -35,8 +37,8 @@ class OpenAIProviderErrors {
     @Value('${skills.openai.logPromptAndResponseText:false}')
     boolean logPromptAndResponseText
 
-    @Value('${skills.config.ui.aiLabel:AI}')
-    String aiLabel
+    @Autowired
+    UIConfigProperties uiConfigProperties
 
     ResponseStatusException translate(Throwable failure, String operation = 'chat', String model = null, String baseUrl = null) {
         List<Throwable> causes = []
@@ -52,7 +54,7 @@ class OpenAIProviderErrors {
         HttpStatus result = status == 429 ? HttpStatus.TOO_MANY_REQUESTS :
                 (timeout || status in [408, 504]) ? HttpStatus.GATEWAY_TIMEOUT :
                         (status >= 500 || causes.any { it instanceof ConnectException || it instanceof OpenAIIoException }) ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.BAD_GATEWAY
-        String message = providerMessage(result, status, aiLabel)
+        String message = providerMessage(result, status, uiConfigProperties.aiLabel)
         String diagnosticMessage = providerMessage(result, status, 'AI')
         String providerDetails = ''
         // Provider-controlled identifiers can contain sensitive text even when they match the allowed syntax.

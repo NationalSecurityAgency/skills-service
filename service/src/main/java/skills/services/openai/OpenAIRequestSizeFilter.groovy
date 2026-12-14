@@ -22,15 +22,16 @@ import jakarta.servlet.ServletInputStream
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletRequestWrapper
 import jakarta.servlet.http.HttpServletResponse
-import org.springframework.beans.factory.annotation.Value
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
 import org.springframework.web.filter.OncePerRequestFilter
+import skills.UIConfigProperties
 
 /** Bounds allocation before Jackson reads the chat history, including requests without a length header. */
 @Component
 class OpenAIRequestSizeFilter extends OncePerRequestFilter {
-    @Value('${skills.config.ui.aiLabel:AI}')
-    String aiLabel
+    @Autowired
+    UIConfigProperties uiConfigProperties
 
     private final OpenAIUsageLimitsProperties limits
 
@@ -48,7 +49,7 @@ class OpenAIRequestSizeFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) {
         int limit = limits.maxRequestBytes
         if (request.contentLengthLong > limit) {
-            reject(response, aiLabel)
+            reject(response, uiConfigProperties.aiLabel)
             return
         }
         ByteArrayOutputStream buffer = new ByteArrayOutputStream(Math.min(limit, 8192))
@@ -56,7 +57,7 @@ class OpenAIRequestSizeFilter extends OncePerRequestFilter {
         int count
         while ((count = request.inputStream.read(chunk, 0, (int) Math.min(chunk.length as long, (long) limit - buffer.size() + 1))) != -1) {
             if ((long) buffer.size() + count > limit) {
-                reject(response, aiLabel)
+                reject(response, uiConfigProperties.aiLabel)
                 return
             }
             buffer.write(chunk, 0, count)

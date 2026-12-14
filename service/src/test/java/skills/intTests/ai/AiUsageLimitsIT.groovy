@@ -16,7 +16,6 @@
 package skills.intTests.ai
 
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
@@ -45,9 +44,6 @@ class AiUsageLimitsIT extends DefaultAiIntSpec {
     TestLimiter limiter
     ChatClient client
 
-    @Value('${skills.config.ui.aiLabel:AI}')
-    String aiLabel
-
     def setup() {
         limiter.now.addAndGet(TimeUnit.MINUTES.toNanos(2))
         client = new ChatClient(localPort, certificateRegistry)
@@ -63,7 +59,7 @@ class AiUsageLimitsIT extends DefaultAiIntSpec {
 
         then:
         response.statusCode.value() == 429
-        response.body.contains("User ${aiLabel} request rate exceeded")
+        response.body.contains('User SI request rate exceeded')
         response.headers.getFirst('Retry-After') == '60'
         mockLlmServer.mockServer.verify(2, postRequestedFor(urlEqualTo('/v1/chat/completions')))
 
@@ -99,7 +95,7 @@ class AiUsageLimitsIT extends DefaultAiIntSpec {
 
         then:
         response.statusCode.value() == 429
-        response.body.contains("Global ${aiLabel} request rate exceeded")
+        response.body.contains('Global SI request rate exceeded')
         mockLlmServer.mockServer.verify(3, postRequestedFor(urlEqualTo('/v1/chat/completions')))
     }
 

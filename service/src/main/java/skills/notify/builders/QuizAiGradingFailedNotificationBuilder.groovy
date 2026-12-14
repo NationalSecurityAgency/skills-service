@@ -17,10 +17,10 @@ package skills.notify.builders
 
 import groovy.json.JsonSlurper
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
 import org.thymeleaf.context.Context
 import org.thymeleaf.spring6.SpringTemplateEngine
+import skills.UIConfigProperties
 import skills.storage.model.Notification
 
 @Component
@@ -28,8 +28,8 @@ class QuizAiGradingFailedNotificationBuilder implements NotificationEmailBuilder
 
     JsonSlurper jsonSlurper = new JsonSlurper()
 
-    @Value('${skills.config.ui.aiLabel:AI}')
-    String aiLabel
+    @Autowired
+    UIConfigProperties uiConfigProperties
 
     @Autowired
     SpringTemplateEngine thymeleafTemplateEngine;
@@ -42,6 +42,7 @@ class QuizAiGradingFailedNotificationBuilder implements NotificationEmailBuilder
     @Override
     Res build(Notification notification, Formatting formatting) {
         def parsed = jsonSlurper.parseText(notification.encodedParams)
+        String aiLabel = uiConfigProperties.aiLabel
         Context context = buildThymeleafContext(parsed, formatting, aiLabel)
         String htmlBody = thymeleafTemplateEngine.process("quiz_ai_grading_failed.html", context)
         String plainText = buildPlainText(parsed, formatting, aiLabel)

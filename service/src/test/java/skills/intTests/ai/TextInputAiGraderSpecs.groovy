@@ -18,7 +18,8 @@ package skills.intTests.ai
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 import groovy.util.logging.Slf4j
-import org.springframework.beans.factory.annotation.Value
+import org.springframework.beans.factory.annotation.Autowired
+import skills.UIConfigProperties
 import skills.intTests.utils.EmailUtils
 import skills.intTests.utils.QuizDefFactory
 import skills.intTests.utils.SkillsClientException
@@ -38,8 +39,8 @@ import static skills.intTests.utils.SkillsFactory.*
 @Slf4j
 class TextInputAiGraderSpecs extends DefaultAiIntSpec {
 
-    @Value('${skills.config.ui.aiLabel:AI}')
-    String aiLabel
+    @Autowired
+    UIConfigProperties uiConfigProperties
 
     private CountDownLatch releaseAiResponse
 
@@ -916,6 +917,7 @@ class TextInputAiGraderSpecs extends DefaultAiIntSpec {
     }
 
     def "AI grade text input - failure notifications are sent on ERROR"() {
+        String aiLabel = uiConfigProperties.aiLabel
         def quiz = QuizDefFactory.createQuiz(1, "Fancy Description")
         skillsService.createQuizDef(quiz)
         def questions = QuizDefFactory.createTextInputQuestion(1, 1)
@@ -972,6 +974,7 @@ class TextInputAiGraderSpecs extends DefaultAiIntSpec {
     }
 
     def "header and footer is properly applied to the email"() {
+        String aiLabel = uiConfigProperties.aiLabel
         SkillsService rootSkillsService = createRootSkillService()
         rootSkillsService.saveEmailHeaderAndFooterSettings(
                 '<p>Header attention {{ community.descriptor }} Members</p>',

@@ -1463,6 +1463,34 @@ describe('Settings Tests', () => {
         cy.get('[data-cy=userPrefsSettingsSave]').should('be.enabled');
     });
 
+    ['unset', 'empty'].forEach((labelState) => {
+        it(`AI Prompt Settings - ${labelState} label falls back to SI`, () => {
+            cy.intercept('GET', '/public/config', (req) => {
+                req.reply((res) => {
+                    res.body.enableOpenAIIntegration = true;
+                    if (labelState === 'unset') {
+                        delete res.body.aiLabel;
+                    } else {
+                        res.body.aiLabel = '';
+                    }
+                    res.send(res.body);
+                });
+            });
+            cy.visit('/administrator/', {
+                onBeforeLoad(win) {
+                    win.localStorage.setItem('navigationCollapsed', 'false');
+                }
+            });
+            cy.navToSettings();
+
+            cy.get('[data-cy="nav-AiPromptSettings"]')
+                .should('be.visible')
+                .and('contain.text', 'SI Prompts');
+            cy.get('[data-cy="nav-AiPromptSettings"]').click();
+            cy.get('[data-cy="aiPromptSetting-systemInstructions"] textarea').should('be.visible');
+        });
+    });
+
     it('AI Prompt Settings - navigation supports a display label containing quotes', () => {
         const aiLabel = 'My "AI"';
         cy.intercept('GET', '/public/config', (req) => {

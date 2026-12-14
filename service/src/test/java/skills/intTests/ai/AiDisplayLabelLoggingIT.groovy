@@ -22,19 +22,24 @@ import groovy.json.JsonSlurper
 import org.slf4j.LoggerFactory
 import org.springframework.http.ResponseEntity
 import org.springframework.test.context.TestPropertySource
+import skills.intTests.utils.EmailUtils
+import skills.intTests.utils.QuizDefFactory
+import skills.intTests.utils.SkillsService
+import skills.notify.EmailNotifier
 import skills.services.openai.OpenAIProviderErrors
 import skills.services.openai.OpenAIRequestValidator
+import skills.utils.WaitFor
 import spock.lang.Unroll
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*
 
 @TestPropertySource(properties = [
-        'skills.config.ui.aiLabel=Assistant {}\\nOperations',
+        'skills.config.ui.aiLabel=Assistant {}\\r\\nOperations',
         'skills.openai.limits.allowedModels=model1',
         'skills.openai.limits.maxOutputTokens=64'
 ])
 class AiDisplayLabelLoggingIT extends DefaultAiIntSpec {
-    private static final String DISPLAY_LABEL = 'Assistant {}\nOperations'
+    private static final String DISPLAY_LABEL = 'Assistant {} Operations'
 
     ChatClient client
     Logger providerLogger = (Logger) LoggerFactory.getLogger(OpenAIProviderErrors)
@@ -64,6 +69,59 @@ class AiDisplayLabelLoggingIT extends DefaultAiIntSpec {
         appender.list*.formattedMessage == [
                 'AI chat input sizes: model=[model1], messageCount=[2], totalCharacters=[7], largestMessageCharacters=[5], maxOutputTokens=[64]'
         ]
+    }
+
+    def 'public configuration exposes the configured display label'() {
+        expect:
+        skillsService.getPublicConfigs().aiLabel == DISPLAY_LABEL
+    }
+
+    def 'malformed requests use the configured display label'() {
+        when:
+        ResponseEntity<String> response = client.exchangeRaw('{', false)
+
+        then:
+        response.statusCode.value() == 400
+        new JsonSlurper().parseText(response.body).explanation == "Invalid ${DISPLAY_LABEL} chat request"
+    }
+
+    def 'grading failure notification subject and log entry use a single-line label'() {
+        given:
+        Logger notificationLogger = (Logger) LoggerFactory.getLogger(EmailNotifier)
+        ListAppender<ILoggingEvent> notificationAppender = new ListAppender<>()
+        notificationAppender.start()
+        notificationLogger.addAppender(notificationAppender)
+        startEmailServer()
+        Map quiz = QuizDefFactory.createQuiz(1)
+        skillsService.createQuizDef(quiz)
+        skillsService.createQuizQuestionDefs([QuizDefFactory.createTextInputQuestion(1, 1)])
+        Map question = skillsService.getQuizQuestionDefs(quiz.quizId).questions[0]
+        skillsService.saveQuizTextInputAiGraderConfigs(quiz.quizId, question.id, 'This is the correct answer.', 95, true)
+        SkillsService learner = createService(getRandomUsers(1, true)[0])
+        Map attempt = learner.startQuizAttempt(quiz.quizId).body
+        learner.reportQuizAnswer(quiz.quizId, attempt.id, attempt.questions[0].answerOptions[0].id,
+                [isSelected: true, answerText: 'This answer should fail no-gradingDecisionReason'])
+
+        when:
+        learner.completeQuizAttempt(quiz.quizId, attempt.id)
+        waitForAsyncTasksCompletion.waitForAllScheduleTasks()
+        assert WaitFor.wait { greenMail.receivedMessages.size() == 1 }
+        EmailUtils.EmailRes email = EmailUtils.getEmail(greenMail)
+        List<String> notificationLogs = notificationAppender.list.findAll { ILoggingEvent event ->
+            event.formattedMessage.startsWith('Sending notification:')
+        }.collect { ILoggingEvent event -> event.formattedMessage }
+
+        then:
+        email.subj == 'SkillTree Quiz Assistant {} Operations Grading Failed!'
+        email.html.contains('The automated Assistant {} Operations grading system')
+        email.plainText.contains('The automated Assistant {} Operations grading system')
+        notificationLogs.size() == 1
+        notificationLogs[0].contains('subject [SkillTree Quiz Assistant {} Operations Grading Failed!]')
+        !(notificationLogs[0] =~ /\R/).find()
+
+        cleanup:
+        notificationLogger.detachAppender(notificationAppender)
+        notificationAppender.stop()
     }
 
     @Unroll

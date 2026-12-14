@@ -42,6 +42,7 @@ class UIConfigProperties {
 
     @PostConstruct
     void copyConfigToUi() {
+        ui.put("aiLabel", ui.get("aiLabel")?.replaceAll(/\R+/, ' ')?.trim() ?: "SI")
         ui.put("maxDailyUserEvents", compactDailyEventsOlderThan)
         ui.put("dbUpgradeInProgress", dbUpgradeInProgress)
         ui.put("maxAttachmentSize", maxAttachmentSize.toBytes().toString())
@@ -49,6 +50,10 @@ class UIConfigProperties {
         ui.put("allowedAttachmentMimeTypes", allowedAttachmentMimeTypes.collect {it.toString()})
         ui.put("allowedVideoUploadMimeTypes", allowedVideoUploadMimeTypes)
         ui.put("allowedSlidesUploadMimeTypes", allowedSlidesUploadMimeTypes)
+    }
+
+    String getAiLabel() {
+        return ui.get("aiLabel")
     }
 
     @PostConstruct
