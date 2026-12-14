@@ -126,7 +126,8 @@ class QuizApi_AuthSpecs extends DefaultIntSpec {
         def skills = createSkills(3, 1, 1, 100, 1)
         skills[0].selfReportingType = SkillDef.SelfReportingType.Quiz
         skills[0].quizId = quiz.quizId
-        otherUser.createProjectAndSubjectAndSkills(proj, subj, skills)
+        skillsService.createProjectAndSubjectAndSkills(proj, subj, skills)
+        skillsService.addProjectAdmin(proj.projectId, otherUser.userName)
 
         when:
         def quizAttempt =  otherUser.startQuizAttempt(quiz.quizId, skillsService.userName).body
@@ -143,17 +144,16 @@ class QuizApi_AuthSpecs extends DefaultIntSpec {
         def questions = QuizDefFactory.createChoiceQuestions(1, 2, 2)
         skillsService.createQuizQuestionDefs(questions)
 
-        SkillsService otherUser = super.createService("otherUser")
         def proj = createProject(1)
         def subj = createSubject(1, 1)
         def skills = createSkills(3, 1, 1, 100, 1)
         skills[0].selfReportingType = SkillDef.SelfReportingType.Quiz
         skills[0].quizId = quiz.quizId
-        otherUser.createProjectAndSubjectAndSkills(proj, subj, skills)
+        skillsService.createProjectAndSubjectAndSkills(proj, subj, skills)
 
         String approverUserName = getRandomUsers(1).first()
         SkillsService approverUser = super.createService(approverUserName)
-        otherUser.addUserRole(approverUser.userName, proj.projectId, RoleName.ROLE_PROJECT_APPROVER.toString())
+        skillsService.addUserRole(approverUser.userName, proj.projectId, RoleName.ROLE_PROJECT_APPROVER.toString())
 
         when:
         def quizAttempt =  approverUser.startQuizAttempt(quiz.quizId, skillsService.userName).body

@@ -19,8 +19,11 @@ import callStack.profiler.Profile
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.data.domain.PageRequest
+import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import skills.auth.UserAuthService
+import skills.auth.UserInfoService
 import skills.controller.exceptions.ErrorCode
 import skills.controller.exceptions.SkillQuizException
 import skills.controller.request.model.SkillImportRequest
@@ -83,11 +86,23 @@ class QuizToSkillService {
     @Autowired
     UserCommunityService userCommunityService
 
+    @Autowired
+    UserAuthService userAuthService
+
+    @Autowired
+    UserInfoService userInfoService
+
     @Autowired CatalogParticipantBackfillService catalogBackfillService
     @Autowired LockingService lockingService
 
     @Transactional
     void handleQuizToSkillRelationship(SkillDef savedSkill, SkillRequest skillRequest){
+        boolean isSkillCatalogImport = skillRequest instanceof SkillImportRequest
+        if (savedSkill.copiedFrom != null && !isSkillCatalogImport) {
+            // Edits to imported skills preserve the quiz inherited from the source skill.
+            return
+        }
+
         QuizDef quizDef = getQuizDef(skillRequest.quizId)
 
         if (userCommunityService.isUserCommunityOnlyQuiz(quizDef.quizId) && !userCommunityService.isUserCommunityOnlyProject(savedSkill.projectId)) {
@@ -95,7 +110,6 @@ class QuizToSkillService {
             throw new SkillQuizException(msg, quizDef.quizId, ErrorCode.AccessDenied)
         }
 
-        boolean isSkillCatalogImport = skillRequest instanceof SkillImportRequest
         if (!isSkillCatalogImport) {
             saveQuizToSkillAssignment(savedSkill, quizDef)
             boolean isProjectCopyRequest = skillRequest instanceof SkillProjectCopyRequest
@@ -111,22 +125,24 @@ class QuizToSkillService {
         }
     }
 
-    private boolean saveQuizToSkillAssignment(SkillDef savedSkill, QuizDef quizDef) {
+    private void saveQuizToSkillAssignment(SkillDef savedSkill, QuizDef quizDef) {
         Integer skillRef = savedSkill.id
 
         QuizToSkillDefRepo.QuizNameAndId quizNameAndId = quizToSkillDefRepo.getQuizIdBySkillIdRef(skillRef)
-        boolean quizIdUpdated = quizNameAndId && quizNameAndId.getQuizId() != quizDef.quizId
-        if (quizIdUpdated) {
+        if (quizNameAndId?.quizId == quizDef.quizId) {
+            return
+        }
+
+        // The association grants project admins read access to the quiz, including its runs.
+        if (!userAuthService.isUserQuizAdmin(userInfoService.currentUser, quizDef.quizId)) {
+            throw new AccessDeniedException("Quiz administrator access is required to assign quiz [${quizDef.quizId}] to a skill")
+        }
+
+        if (quizNameAndId) {
             quizToSkillDefRepo.deleteBySkillRefId(skillRef)
             quizToSkillDefRepo.flush()
         }
-
-        if (!quizNameAndId || quizIdUpdated) {
-            quizToSkillDefRepo.save(new QuizToSkillDef(quizRefId: quizDef.id, skillRefId: skillRef))
-            return true;
-        }
-
-        return false
+        quizToSkillDefRepo.save(new QuizToSkillDef(quizRefId: quizDef.id, skillRefId: skillRef))
     }
 
     @Profile

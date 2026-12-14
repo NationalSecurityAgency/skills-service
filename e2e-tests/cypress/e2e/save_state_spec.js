@@ -16,6 +16,16 @@
 describe('Save State Tests', () => {
   const descriptionInput = '[data-cy="markdownEditorInput"] .toastui-editor-ww-container [contenteditable="true"]';
 
+  const pasteDescription = (description) => {
+    cy.get(descriptionInput).should('be.visible').click().then(($editor) => {
+      const editor = $editor[0];
+      const win = editor.ownerDocument.defaultView;
+      const clipboardData = new win.DataTransfer();
+      clipboardData.setData('text/plain', description);
+      editor.dispatchEvent(new win.ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    });
+  };
+
   const waitForDraftDescription = (draftId, description) => {
     // The editor can render text before its change handler persists the draft.
     cy.window().then((win) => {
@@ -107,6 +117,7 @@ describe('Save State Tests', () => {
   })
 
   it('Saves and discards new project state', () => {
+    const description = 'test description';
     cy.intercept('GET', '/app/projects')
        .as('loadProjects');
     cy.visit('/administrator/projects/');
@@ -116,15 +127,16 @@ describe('Save State Tests', () => {
 
     cy.get('[data-cy="newProjectButton"]').click();
     cy.get('[data-cy="projectName"]').type('Test Project')
-    cy.get(descriptionInput).type('test description');
-    cy.get(descriptionInput).should('have.text', 'test description');
+    pasteDescription(description);
+    cy.get(descriptionInput).should('have.text', description);
+    waitForDraftDescription('newProjectDialog', description);
 
     cy.visit('/administrator/');
     cy.wait('@loadProjects');
 
     cy.get('[data-cy="newProjectButton"]').click();
     cy.get('[data-cy="projectName"]').should('have.value', 'Test Project');
-    cy.get(descriptionInput).should('have.text', 'test description');
+    cy.get(descriptionInput).should('have.text', description);
     cy.get('[data-cy=closeDialogBtn]').click();
 
     cy.get('[data-cy="newProjectButton"]').click();
@@ -353,13 +365,7 @@ describe('Save State Tests', () => {
 
     cy.get('[data-cy=btn_Subjects]').click();
     cy.get('[data-cy="subjectName"]').type('Subject One')
-    cy.get(descriptionInput).should('be.visible').click().then(($editor) => {
-      const editor = $editor[0];
-      const win = editor.ownerDocument.defaultView;
-      const clipboardData = new win.DataTransfer();
-      clipboardData.setData('text/plain', description);
-      editor.dispatchEvent(new win.ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
-    });
+    pasteDescription(description);
     cy.get(descriptionInput).should('have.text', description);
     waitForDraftDescription('newSubjectDialog', description);
 
@@ -407,6 +413,7 @@ describe('Save State Tests', () => {
   })
 
   it('Redirect to error page does not show discard popup', () => {
+    const description = 'test description';
     cy.intercept('GET', '/app/projects')
        .as('loadProjects');
     cy.visit('/administrator/projects/');
@@ -416,16 +423,16 @@ describe('Save State Tests', () => {
 
     cy.get('[data-cy="newProjectButton"]').click();
     cy.get('[data-cy="projectName"]').type('Test Project')
-    cy.get(descriptionInput).type('test description');
-    cy.get(descriptionInput).should('have.text', 'test description');
-    waitForDraftDescription('newProjectDialog', 'test description');
+    pasteDescription(description);
+    cy.get(descriptionInput).should('have.text', description);
+    waitForDraftDescription('newProjectDialog', description);
 
     cy.visit('/administrator/');
     cy.wait('@loadProjects');
 
     cy.get('[data-cy="newProjectButton"]').click();
     cy.get('[data-cy="projectName"]').should('have.value', 'Test Project');
-    cy.get(descriptionInput).should('have.text', 'test description');
+    cy.get(descriptionInput).should('have.text', description);
     cy.visit('/error');
 
     cy.get('[data-cy="errorPage"]').should('be.visible');

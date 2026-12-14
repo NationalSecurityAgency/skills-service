@@ -402,12 +402,21 @@ describe('Subjects Tests', () => {
         cy.get('[data-cy="subjectName"]').type('Great Name');
         cy.get('[data-cy="saveDialogBtn"]').should('be.enabled');
 
-        const descriptionInput = '[data-cy="markdownEditorInput"] .toastui-editor-contents[contenteditable="true"]';
-        cy.get(descriptionInput).type('ldkj aljdl aj{enter}{enter}jabberwocky');
+        const descriptionInput = '[data-cy="markdownEditorInput"] .toastui-editor-ww-container [contenteditable="true"]';
+        cy.get(descriptionInput).should('be.visible').click().then(($editor) => {
+            const editor = $editor[0];
+            const win = editor.ownerDocument.defaultView;
+            const clipboardData = new win.DataTransfer();
+            clipboardData.setData('text/plain', 'First paragraph\n\njabberwocky');
+            editor.dispatchEvent(new win.ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+        });
+        cy.get(descriptionInput).should('contain.text', 'jabberwocky');
         cy.get('[data-cy="descriptionError"]').contains('Subject Description - paragraphs may not contain jabberwocky');
         cy.get('[data-cy="saveDialogBtn"]').should('be.disabled');
 
-        cy.get(descriptionInput).type('{backspace}');
+        cy.get(descriptionInput).click().type('{moveToEnd}{backspace}');
+        cy.get(descriptionInput).should('contain.text', 'jabberwock');
+        cy.get('[data-cy="subjectName"]').should('have.value', 'Great Name');
         cy.get('[data-cy="saveDialogBtn"]').should('be.enabled');
     });
 
@@ -457,9 +466,7 @@ describe('Subjects Tests', () => {
         });
 
         cy.intercept('GET', '/admin/projects/proj1/subjects/subj1').as('loadSubject1');
-        cy.intercept('POST', '/admin/projects/proj1/subjects/subj1').as('saveSubject1');
         cy.intercept('POST', '/admin/projects/proj1/subjects/entirelyNewId/skills/skill1').as('saveSkill');
-        cy.intercept('GET', '/admin/projects/proj1/subjects/entirelyNewId').as('loadSubject2');
         cy.intercept('POST', '/admin/projects/proj1/subjects/entirelyNewId/skills/copy_of_skill1').as('saveSkill2');
         cy.intercept('DELETE', '/admin/projects/proj1/subjects/entirelyNewId/skills/skill1').as('deleteSkill');
 
@@ -467,26 +474,28 @@ describe('Subjects Tests', () => {
         cy.wait('@loadSubject1');
         cy.contains('SUBJECT: Subject 1').should('be.visible');
         cy.get('[data-cy=btn_edit-subject]').click();
-        cy.get('input[data-cy=subjectName]').type('{selectall}Edited Subject Name');
-        cy.get('[data-cy=saveDialogBtn]').click();
-        cy.wait('@saveSubject1');
+        cy.get('[data-cy=subjectName]').should('have.value', 'Subject 1').and('be.enabled').clear();
+        cy.get('[data-cy=subjectName]').should('have.value', '').type('Edited Subject Name');
+        cy.get('[data-cy=subjectName]').should('have.value', 'Edited Subject Name');
+        cy.get('[data-cy=saveDialogBtn]').should('be.enabled').click();
         cy.contains('Editing Existing Subject').should('not.exist');
-        cy.wait(300);
+        cy.get('[data-cy=pageHeader] [data-cy=title]').should('have.text', 'SUBJECT: Edited Subject Name');
         cy.get('[data-cy=btn_edit-subject]').should('have.focus');
-        cy.contains('SUBJECT: Subject 1').should('not.exist');
-        cy.contains('SUBJECT: Edited Subject Name').should('be.visible');
         cy.contains('ID: subj1').should('be.visible');
         cy.get('[data-cy=breadcrumb-subj1]').should('be.visible');
 
         cy.get('[data-cy=btn_edit-subject]').click();
+        cy.get('[data-cy=subjectName]').should('have.value', 'Edited Subject Name');
         cy.get('[data-cy=enableIdInput]').click();
-        cy.get('input[data-cy=idInputValue]').type('{selectall}entirelyNewId');
-        cy.get('[data-cy=saveDialogBtn]').click();
-        cy.wait('@saveSubject1');
+        cy.get('[data-cy=idInputValue]').should('have.value', 'subj1').and('be.enabled').clear();
+        cy.get('[data-cy=idInputValue]').should('have.value', '').type('entirelyNewId');
+        cy.get('[data-cy=idInputValue]').should('have.value', 'entirelyNewId');
+        cy.get('[data-cy=subjectName]').should('have.value', 'Edited Subject Name');
+        cy.get('[data-cy=saveDialogBtn]').should('be.enabled').click();
         cy.contains('Editing Existing Subject').should('not.exist');
-        cy.wait(300);
+        cy.location('pathname').should('include', '/subjects/entirelyNewId');
+        cy.get('[data-cy=pageHeader] [data-cy=title]').should('have.text', 'SUBJECT: Edited Subject Name');
         cy.get('[data-cy=btn_edit-subject]').should('have.focus');
-        cy.contains('SUBJECT: Edited Subject Name').should('be.visible');
         cy.contains('ID: subj1').should('not.exist');
         cy.get('[data-cy=breadcrumb-subj1]').should('not.exist');
         cy.contains('ID: entirelyNewId').should('be.visible');
@@ -501,7 +510,6 @@ describe('Subjects Tests', () => {
         cy.get('[data-cy=manageSkillLink_skill1]').click();
         cy.get('[data-cy=breadcrumb-entirelyNewId]').should('be.visible');
         cy.get('[data-cy=breadcrumb-entirelyNewId]').click();
-        cy.wait('@loadSubject2');
         cy.contains('SUBJECT: Edited Subject Name').should('be.visible');
 
         cy.get('[data-cy=copySkillButton_skill1]').click();

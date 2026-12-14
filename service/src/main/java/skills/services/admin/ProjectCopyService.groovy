@@ -27,6 +27,7 @@ import org.springframework.data.domain.PageRequest
 import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import skills.auth.UserAuthService
 import skills.auth.UserInfo
 import skills.auth.UserInfoService
 import skills.auth.UserSkillsGrantedAuthority
@@ -75,6 +76,9 @@ class ProjectCopyService {
 
     @Autowired
     UserInfoService userInfoService
+
+    @Autowired
+    UserAuthService userAuthService
 
     @Autowired
     SubjAdminService subjAdminService
@@ -192,6 +196,7 @@ class ProjectCopyService {
 
         List<SkillIdAndName> itemsToCheck = itemsToCopy.collect { new SkillIdAndName(skillId: it.skillId, skillName: it.name, description: it.description) }
         List<String> validationErrors = checkForSkillIdAndNameCollisions(itemsToCheck, otherProjectId, projectId)
+        validateQuizCopyAccess(itemsToCopy, validationErrors)
 
         int currentSubjectSkillCount = skillRelDefRepo.countSubjectSkillsIncDisabled(otherSubject.projectId, otherSubject.skillId)
         if (currentSubjectSkillCount + itemsToCopy?.size() > maxSkillsPerSubject) {
@@ -280,6 +285,7 @@ class ProjectCopyService {
 
         List<SkillIdAndName> itemsToCheck = itemsToCopy.collect { new SkillIdAndName(skillId: it.skillId, skillName: it.skillName, description: it.description) }
         List<String> validationErrors = checkForSkillIdAndNameCollisions(itemsToCheck, otherProjectId, projectId)
+        validateQuizCopyAccess(getCopyChildren(subject.projectId, subject.skillId), validationErrors)
         int currentSubjectCount = skillDefRepo.countByProjectIdAndType(otherProjectId, SkillDef.ContainerType.Subject)
 
         if (currentSubjectCount + itemsToCopy.size() > maxSubjectsPerProject) {
@@ -290,6 +296,26 @@ class ProjectCopyService {
 
         CopyValidationRes res = new CopyValidationRes(isAllowed: validationErrors?.isEmpty(), validationErrors: validationErrors)
         return res
+    }
+
+    private void validateQuizCopyAccess(List<SkillDefWithExtra> skillsToCopy, List<String> validationErrors) {
+        List<Integer> quizSkillRefIds = collectQuizSkillRefIds(skillsToCopy)
+        if (quizSkillRefIds) {
+            UserInfo user = userInfoService.currentUser
+            List<String> quizIds = quizToSkillDefRepo.findQuizIdsBySkillRefIds(quizSkillRefIds)
+            if (quizIds.any { String quizId -> !userAuthService.isUserQuizAdmin(user, quizId) }) {
+                validationErrors.add('Quiz or survey administrator access is required to copy the selected items.')
+            }
+        }
+    }
+
+    private List<Integer> collectQuizSkillRefIds(List<SkillDefWithExtra> skillsToCopy) {
+        return skillsToCopy.findAll { it.copiedFrom == null }.collectMany { SkillDefWithExtra skill ->
+            if (skill.type == SkillDef.ContainerType.SkillsGroup) {
+                return collectQuizSkillRefIds(getCopyChildren(skill.projectId, skill.skillId))
+            }
+            return skill.selfReportingType == SkillDef.SelfReportingType.Quiz ? [skill.id] : []
+        }
     }
 
     private static class SkillIdAndName {
@@ -661,6 +687,9 @@ class ProjectCopyService {
         handleItemFailure(t, item.type.toString().toLowerCase(), item.projectId, item.skillId)
     }
     private static void handleItemFailure(Throwable t, String itemType, String projectId, String skillId = SkillException.NA) {
+        if (t instanceof AccessDeniedException) {
+            throw t
+        }
         ErrorCode errorCode = ErrorCode.InternalError
         String msg = "Error copying ${itemType}: ${skillId}"
         if (t instanceof SkillException) {
@@ -703,11 +732,14 @@ class ProjectCopyService {
 
     @Profile
     private void createSkills(String originalProjectId, String desProjectId, String subjectId, List<SkillInfo> allCollectedSkills, String groupId = null, boolean validateNameAndIdCollisions = false) {
-        String parentId = groupId ?: subjectId
-        List<SkillDefWithExtra> skillDefs = skillRelDefRepo.getChildrenWithExtraAttrs(originalProjectId, parentId,
-                [SkillRelDef.RelationshipType.RuleSetDefinition, SkillRelDef.RelationshipType.SkillsGroupRequirement])
+        List<SkillDefWithExtra> skillDefs = getCopyChildren(originalProjectId, groupId ?: subjectId)
         List<SkillDefWithExtra> skillDefsSorted = skillDefs?.sort { it.displayOrder }
         createSkills(skillDefsSorted, originalProjectId, desProjectId, subjectId, allCollectedSkills, groupId, validateNameAndIdCollisions)
+    }
+
+    private List<SkillDefWithExtra> getCopyChildren(String projectId, String parentId) {
+        return skillRelDefRepo.getChildrenWithExtraAttrs(projectId, parentId,
+                [SkillRelDef.RelationshipType.RuleSetDefinition, SkillRelDef.RelationshipType.SkillsGroupRequirement])
     }
 
     @Profile

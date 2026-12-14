@@ -112,6 +112,11 @@ interface QuizToSkillDefRepo extends JpaRepository<QuizToSkillDef, Long> {
         group by q.quiz_id, qToS.skill_ref_id, qToS.skill_ref_id, q.quiz_id''', nativeQuery = true)
     List<QuizNameAndId> getQuizInfoSkillIdRef(List<Integer> skillIdRef)
 
+    @Query('''select distinct quiz.quizId
+            from QuizToSkillDef assignment, QuizDef quiz
+            where assignment.quizRefId = quiz.id and assignment.skillRefId in ?1''')
+    List<String> findQuizIdsBySkillRefIds(List<Integer> skillRefIds)
+
     void deleteBySkillRefId(Integer skillRefId)
 
     Integer countByQuizRefId(Integer quizRefId)
