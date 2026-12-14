@@ -121,6 +121,52 @@ class QuizSkillAssignmentSpecs extends DefaultIntSpec {
         skillsService.getSkillsForQuiz(quiz.quizId).projectId == [project.projectId]
     }
 
+    def "copy preflight requires quiz administrator access for a #itemToCopy"() {
+        SkillsService projectAdmin = createService(getRandomUsers(1).first())
+        Map quiz = QuizDefFactory.createQuiz(1)
+        skillsService.createQuizDef(quiz)
+        Map source = createProject(1)
+        Map sourceSubject = createSubject(1, 1)
+        Map skill = createSkill(1, 1, 1, 1, 1, 480, 200) +
+                [selfReportingType: SkillDef.SelfReportingType.Quiz, quizId: quiz.quizId]
+        Map group = createSkillsGroup(1, 1, 3)
+        boolean copyGroupedSkill = itemToCopy != 'skill'
+        skillsService.createProjectAndSubjectAndSkills(source, sourceSubject, [copyGroupedSkill ? group : skill])
+        if (copyGroupedSkill) {
+            skillsService.assignSkillToSkillsGroup(group.skillId, skill)
+        }
+        Map destination = createProject(2)
+        Map destinationSubject = createSubject(2, 2)
+        skillsService.createProjectAndSubjectAndSkills(destination, destinationSubject, [])
+        skillsService.addProjectAdmin(source.projectId, projectAdmin.userName)
+        skillsService.addProjectAdmin(destination.projectId, projectAdmin.userName)
+        Closure<Map> validateCopy = {
+            if (itemToCopy == 'subject') {
+                return projectAdmin.validateCopySubjectDefIntoAnotherProject(source.projectId, sourceSubject.subjectId, destination.projectId)
+            }
+            String skillId = copyGroupedSkill ? group.skillId : skill.skillId
+            return projectAdmin.validateCopySkillDefsIntoAnotherProject(source.projectId, [skillId], destination.projectId, destinationSubject.subjectId)
+        }
+
+        when:
+        Map denied = validateCopy()
+
+        then:
+        !denied.isAllowed
+        denied.validationErrors == ['Quiz or survey administrator access is required to copy the selected items.']
+
+        when:
+        skillsService.addQuizUserRole(quiz.quizId, projectAdmin.userName, RoleName.ROLE_QUIZ_ADMIN.name())
+        Map allowed = validateCopy()
+
+        then:
+        allowed.isAllowed
+        allowed.validationErrors.isEmpty()
+
+        where:
+        itemToCopy << ['skill', 'group', 'subject']
+    }
+
     def "catalog project admin can edit imported skill points without creating a separate quiz assignment"() {
         SkillsService projectAdmin = createService(getRandomUsers(1).first())
         Map quiz = QuizDefFactory.createQuiz(1)
