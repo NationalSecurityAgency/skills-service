@@ -26,15 +26,16 @@ class CssGenerator {
         String css = ""
 
         customIcons?.each{
-            // Stored icons predate upload validation; never interpolate an untrusted URI into CSS.
-            if (!IconImagePolicy.isSafeDataUri(it.dataUri)) {
+            // Stored icons predate upload validation; only interpolate a rebuilt, validated URI.
+            String dataUri = IconImagePolicy.canonicalDataUri(it.dataUri)
+            if (dataUri == null) {
                 return
             }
             String cssClassName = IconCssNameUtil.getCssClass(it.projectId ?: it.globalBadgeId, it.filename)
             List<String> lines = []
             String cssClass = ".${cssClassName} {"
             lines.add(cssClass)
-            lines.add("\tbackground-image: url(\"${it.dataUri}\");".toString())
+            lines.add("\tbackground-image: url(\"${dataUri}\");".toString())
             lines.add("\tbackground-repeat: no-repeat;")
             lines.add("\tbackground-size: contain;")
             lines.add("\twidth: ${it.width}px;".toString())

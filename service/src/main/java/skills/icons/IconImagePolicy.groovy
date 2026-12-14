@@ -30,14 +30,27 @@ class IconImagePolicy {
             'image/gif': 'gif',
             'image/webp': 'webp',
             'image/bmp': 'bmp',
+            'image/tiff': 'tiff',
+            'image/vnd.wap.wbmp': 'wbmp',
             'image/x-icon': 'ico',
             'image/vnd.microsoft.icon': 'ico',
     ].asImmutable()
 
+    private static final Map<String, String> MIME_ALIASES = [
+            'image/x-png': 'image/png',
+            'image/jpg': 'image/jpeg',
+            'image/pjpeg': 'image/jpeg',
+            'image/x-bmp': 'image/bmp',
+            'image/x-ms-bmp': 'image/bmp',
+            'image/tif': 'image/tiff',
+            'image/x-tif': 'image/tiff',
+            'image/x-tiff': 'image/tiff',
+            'image/wbmp': 'image/vnd.wap.wbmp',
+    ].asImmutable()
+
     // Possessive repetition avoids recursive regex backtracking over large image payloads.
-    private static final Pattern SAFE_DATA_URI = Pattern.compile('\\Adata:(?:' +
-            RASTER_FORMATS.keySet().collect { String type -> Pattern.quote(type) }.join('|') +
-            ');base64,(?:[A-Za-z0-9+/]{4})*+(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?\\z')
+    private static final Pattern BASE64_PAYLOAD = Pattern.compile(
+            '\\A(?:[A-Za-z0-9+/]{4})*+(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?\\z')
 
     static String canonicalContentType(String contentType) {
         if (!contentType) {
@@ -51,6 +64,7 @@ class IconImagePolicy {
         } catch (InvalidMediaTypeException ignored) {
             throw new InvalidContentTypeException('Invalid image content-type')
         }
+        canonical = MIME_ALIASES.get(canonical) ?: canonical
         if (!RASTER_FORMATS.containsKey(canonical)) {
             throw new InvalidContentTypeException('Unsupported image content-type')
         }
@@ -58,10 +72,29 @@ class IconImagePolicy {
     }
 
     static boolean matchesImageFormat(String canonicalContentType, String formatName) {
-        return formatName != null && formatName.equalsIgnoreCase(RASTER_FORMATS.get(canonicalContentType))
+        // The JDK TIFF reader reports "tif"; other readers may report "tiff".
+        String canonicalFormat = formatName?.equalsIgnoreCase('tif') ? 'tiff' : formatName
+        return canonicalFormat != null && canonicalFormat.equalsIgnoreCase(RASTER_FORMATS.get(canonicalContentType))
     }
 
-    static boolean isSafeDataUri(String dataUri) {
-        return dataUri != null && !dataUri.endsWith(';base64,') && SAFE_DATA_URI.matcher(dataUri).matches()
+    static String canonicalDataUri(String dataUri) {
+        if (!dataUri?.startsWith('data:')) {
+            return null
+        }
+        int separator = dataUri.lastIndexOf(';base64,')
+        if (separator < 5) {
+            return null
+        }
+        String payload = dataUri.substring(separator + ';base64,'.length())
+        if (payload.isEmpty() || !BASE64_PAYLOAD.matcher(payload).matches()) {
+            return null
+        }
+        try {
+            // Legacy records retain the original MIME header. Rebuild it rather than emitting it.
+            String contentType = canonicalContentType(dataUri.substring(5, separator))
+            return "data:${contentType};base64,${payload}"
+        } catch (InvalidContentTypeException ignored) {
+            return null
+        }
     }
 }

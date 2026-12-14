@@ -77,7 +77,12 @@ class CssGeneratorSpec extends Specification {
         dataUri << [
                 null, '',
                 'data:image/png;x=");}body{color:red}/*;base64,YQ==',
-                'data:image/png;note="safe";base64,YQ==',
+                'data:image/png;note="safe";base64,YQ=="',
+                'data:image/png;charset=UTF-8;base64,Y Q==',
+                'data:IMAGE/PNG;base64,YQ==");}body{color:red}/*',
+                'data:image/png,YQ==',
+                'data:;base64,YQ==',
+                'data:image/png;note="safe";base64,',
                 'data:image/svg+xml;base64,YQ==',
                 'data:text/html;base64,YQ==',
                 'https://example.com/image.png',
@@ -100,8 +105,53 @@ class CssGeneratorSpec extends Specification {
         new CssGenerator().cssify([icon]).contains("background-image: url(\"${uri}\")")
 
         where:
-        [mimeType, base64] << [['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp', 'image/x-icon', 'image/vnd.microsoft.icon'],
+        [mimeType, base64] << [['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp', 'image/tiff',
+                              'image/vnd.wap.wbmp', 'image/x-icon', 'image/vnd.microsoft.icon'],
                              ['YQ==', 'YWI=', 'YWJj', '+/8=']].combinations()
+    }
+
+    def 'normalizes legacy MIME header #contentType without changing the stored URI'() {
+        String uri = "data:${contentType};base64,YQ=="
+        CustomIcon icon = new CustomIcon(projectId: 'proj', filename: 'safe.png', width: 48, height: 48, dataUri: uri)
+        CustomIcon canonical = new CustomIcon(projectId: 'proj', filename: 'safe.png', width: 48, height: 48,
+                dataUri: 'data:image/png;base64,YQ==')
+
+        expect:
+        new CssGenerator().cssify([icon]) == new CssGenerator().cssify([canonical])
+        icon.dataUri == uri
+
+        where:
+        contentType << [
+                'IMAGE/PNG',
+                'image/png;charset=UTF-8',
+                'image/png;note="safe"',
+                'IMAGE/PNG; charset=UTF-8; note="safe"',
+                'image/png;note="safe, value"',
+                'image/png;note=";base64,YQ=="',
+                'image/png;note=");}body{color:red}/*"',
+        ]
+    }
+
+    def 'normalizes legacy raster alias #contentType to #canonicalContentType'() {
+        String uri = "data:${contentType};base64,YQ=="
+        CustomIcon icon = new CustomIcon(projectId: 'proj', filename: 'safe', width: 48, height: 48, dataUri: uri)
+
+        expect:
+        new CssGenerator().cssify([icon]).contains("background-image: url(\"data:${canonicalContentType};base64,YQ==\")")
+        icon.dataUri == uri
+
+        where:
+        contentType                               | canonicalContentType
+        'image/x-png'                             | 'image/png'
+        'IMAGE/X-PNG; note=");}body{color:red}/*"' | 'image/png'
+        'image/jpg'                               | 'image/jpeg'
+        'image/pjpeg'                             | 'image/jpeg'
+        'image/x-bmp'                             | 'image/bmp'
+        'image/x-ms-bmp'                          | 'image/bmp'
+        'image/tif'                               | 'image/tiff'
+        'image/x-tif'                             | 'image/tiff'
+        'IMAGE/X-TIFF; charset=UTF-8'              | 'image/tiff'
+        'image/wbmp'                              | 'image/vnd.wap.wbmp'
     }
 
     def 'handles large base64 payloads without regex stack overflow'() {
