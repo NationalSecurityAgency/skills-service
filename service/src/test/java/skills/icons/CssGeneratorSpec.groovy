@@ -18,6 +18,9 @@ package skills.icons
 import spock.lang.Specification
 import skills.storage.model.CustomIcon
 
+import javax.imageio.ImageIO
+import javax.imageio.ImageReader
+
 class CssGeneratorSpec extends Specification {
 
     def "generates css"(){
@@ -105,7 +108,7 @@ class CssGeneratorSpec extends Specification {
         new CssGenerator().cssify([icon]).contains("background-image: url(\"${uri}\")")
 
         where:
-        [mimeType, base64] << [['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp', 'image/tiff',
+        [mimeType, base64] << [['image/png', 'image/apng', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp', 'image/tiff',
                               'image/vnd.wap.wbmp', 'image/x-icon', 'image/vnd.microsoft.icon'],
                              ['YQ==', 'YWI=', 'YWJj', '+/8=']].combinations()
     }
@@ -132,6 +135,25 @@ class CssGeneratorSpec extends Specification {
         ]
     }
 
+    def 'supports MIME type #mimeType advertised by installed ImageIO readers'() {
+        String canonicalContentType = IconImagePolicy.canonicalContentType(mimeType)
+        CustomIcon icon = new CustomIcon(projectId: 'proj', filename: 'legacy', width: 48, height: 48,
+                dataUri: "data:${mimeType};base64,YQ==")
+
+        expect:
+        new CssGenerator().cssify([icon]).contains("background-image: url(\"data:${canonicalContentType};base64,YQ==\")")
+        ImageIO.getImageReadersByMIMEType(mimeType).every { ImageReader reader ->
+            try {
+                return IconImagePolicy.matchesImageFormat(canonicalContentType, reader.formatName)
+            } finally {
+                reader.dispose()
+            }
+        }
+
+        where:
+        mimeType << ImageIO.readerMIMETypes.toList().sort()
+    }
+
     def 'normalizes legacy raster alias #contentType to #canonicalContentType'() {
         String uri = "data:${contentType};base64,YQ=="
         CustomIcon icon = new CustomIcon(projectId: 'proj', filename: 'safe', width: 48, height: 48, dataUri: uri)
@@ -144,6 +166,9 @@ class CssGeneratorSpec extends Specification {
         contentType                               | canonicalContentType
         'image/x-png'                             | 'image/png'
         'IMAGE/X-PNG; note=");}body{color:red}/*"' | 'image/png'
+        'IMAGE/APNG; charset=UTF-8'               | 'image/apng'
+        'image/vnd.mozilla.apng'                 | 'image/apng'
+        'IMAGE/VND.MOZILLA.APNG; note="safe"'     | 'image/apng'
         'image/jpg'                               | 'image/jpeg'
         'image/pjpeg'                             | 'image/jpeg'
         'image/x-bmp'                             | 'image/bmp'

@@ -92,10 +92,15 @@ class CustomIconSecuritySpecs extends DefaultIntSpec {
 
     def 'supported raster #format with MIME #contentType uploads and renders legacy records for global badge=#globalBadge via #method'() {
         Map owner = createOwner(globalBadge)
-        ByteArrayOutputStream output = new ByteArrayOutputStream()
-        int imageType = format == 'wbmp' ? BufferedImage.TYPE_BYTE_BINARY : BufferedImage.TYPE_INT_RGB
-        assert ImageIO.write(new BufferedImage(2, 3, imageType), format, output)
-        byte[] image = output.toByteArray()
+        byte[] image
+        if (format == 'apng') {
+            image = apng()
+        } else {
+            ByteArrayOutputStream output = new ByteArrayOutputStream()
+            int imageType = format == 'wbmp' ? BufferedImage.TYPE_BYTE_BINARY : BufferedImage.TYPE_INT_RGB
+            assert ImageIO.write(new BufferedImage(2, 3, imageType), format, output)
+            image = output.toByteArray()
+        }
         String base64 = Base64.encoder.encodeToString(image)
         String expectedUri = "data:${canonicalContentType};base64,${base64}"
         String originalUri = "data:${contentType};base64,${base64}"
@@ -137,6 +142,10 @@ class CustomIconSecuritySpecs extends DefaultIntSpec {
                 [false, true], [HttpMethod.POST, HttpMethod.PUT], [
                         ['png', 'image/png', 'image/png'],
                         ['png', 'IMAGE/X-PNG; note=");}body{outline:7px solid red}/*"', 'image/png'],
+                        ['apng', 'image/apng', 'image/apng'],
+                        ['apng', 'IMAGE/APNG; charset=UTF-8', 'image/apng'],
+                        ['apng', 'image/vnd.mozilla.apng', 'image/apng'],
+                        ['apng', 'IMAGE/VND.MOZILLA.APNG; note="safe"', 'image/apng'],
                         ['jpeg', 'image/jpeg', 'image/jpeg'],
                         ['jpeg', 'image/jpg', 'image/jpeg'],
                         ['jpeg', 'image/pjpeg', 'image/jpeg'],
@@ -277,5 +286,10 @@ class CustomIconSecuritySpecs extends DefaultIntSpec {
 
     private byte[] png() {
         return new ClassPathResource('/dot.png').inputStream.withCloseable { InputStream input -> input.readAllBytes() }
+    }
+
+    private byte[] apng() {
+        // Two 2x3 RGB frames (red, then blue), including acTL, fcTL, and fdAT animation chunks.
+        return Base64.decoder.decode('iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAIAAAA2iEnWAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAACAAAAAwAAAAAAAAAAAAEAAQAAXfroCQAAABBJREFUeJxj+M/AAEQMKBQARNAF+6TP3oAAAAAaZmNUTAAAAAEAAAACAAAAAwAAAAAAAAAAAAEAAQAAxokC3QAAABNmZEFUAAAAAnicY2Bg+A9GyBQAONwF+45S6KAAAAAASUVORK5CYII=')
     }
 }

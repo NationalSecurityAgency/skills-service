@@ -26,6 +26,7 @@ import java.util.regex.Pattern
 class IconImagePolicy {
     private static final Map<String, String> RASTER_FORMATS = [
             'image/png': 'png',
+            'image/apng': 'png',
             'image/jpeg': 'jpeg',
             'image/gif': 'gif',
             'image/webp': 'webp',
@@ -38,6 +39,7 @@ class IconImagePolicy {
 
     private static final Map<String, String> MIME_ALIASES = [
             'image/x-png': 'image/png',
+            'image/vnd.mozilla.apng': 'image/apng',
             'image/jpg': 'image/jpeg',
             'image/pjpeg': 'image/jpeg',
             'image/x-bmp': 'image/bmp',
