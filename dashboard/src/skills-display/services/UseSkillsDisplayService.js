@@ -257,7 +257,7 @@ export const useSkillsDisplayService = () => {
 
   const getSkillLearningPath = (skillId, crossProjectId) => {
     return axios.get(`${attributes.serviceUrl}${servicePath}/${encodeURIComponent(attributes.projectId)}/skills/${encodeURIComponent(skillId)}/learningPath`, {
-      params: { ...getUserIdAndVersionParams(), crossProjectId }
+      params: { ...getUserIdAndVersionParams(), crossProjectId, includeBadgeSkills: false }
     }).then((result) => result.data)
   }
 

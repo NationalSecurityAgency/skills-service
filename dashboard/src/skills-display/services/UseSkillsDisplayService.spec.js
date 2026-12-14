@@ -54,3 +54,14 @@ describe('skills display media source routing', () => {
     )
   })
 })
+
+it('requests learning-path details without badge member skills', async () => {
+  const learningPath = { dependencies: [], nextItems: [] }
+  axios.get.mockResolvedValueOnce({ data: learningPath })
+
+  expect(await useSkillsDisplayService().getSkillLearningPath('skill/21', 'sourceProject')).toEqual(learningPath)
+  expect(axios.get).toHaveBeenLastCalledWith(
+    '/skilltree/api/projects/viewingProject/skills/skill%2F21/learningPath',
+    { params: expect.objectContaining({ crossProjectId: 'sourceProject', includeBadgeSkills: false }) },
+  )
+})

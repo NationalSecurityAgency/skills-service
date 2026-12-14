@@ -316,7 +316,8 @@ class NextLearningPathRecommendationSpec extends DefaultIntSpec {
         when:
         Map own = path(fixture)
         Map preview = skillsService.wsHelper.apiGet(
-                "/projects/${fixture.project.projectId}/skills/${fixture.skills[0].skillId}/learningPath", [userId: userId, idType: 'ID'])
+                "/projects/${fixture.project.projectId}/skills/${fixture.skills[0].skillId}/learningPath",
+                [userId: userId, idType: 'ID', includeBadgeSkills: false])
 
         then:
         own.nextAvailableItem.projectId == sourceProject.projectId
@@ -340,7 +341,9 @@ class NextLearningPathRecommendationSpec extends DefaultIntSpec {
 
     private static Map path(Map fixture, Integer version = null) {
         SkillsService learner = fixture.learner
+        Map params = [includeBadgeSkills: false]
+        if (version != null) params.version = version
         return learner.wsHelper.apiGet("/projects/${fixture.project.projectId}/skills/${fixture.skills[0].skillId}/learningPath",
-                version == null ? [:] : [version: version])
+                params)
     }
 }
