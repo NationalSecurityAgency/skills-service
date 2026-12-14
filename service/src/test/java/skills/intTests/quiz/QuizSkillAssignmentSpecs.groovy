@@ -45,6 +45,107 @@ class QuizSkillAssignmentSpecs extends DefaultIntSpec {
     @Autowired
     QuizDefService quizDefService
 
+    def "project admin cannot assign a quiz they do not administer to a new skill"() {
+        SkillsService projectAdmin = createService(getRandomUsers(1).first())
+        Map quiz = QuizDefFactory.createQuiz(1)
+        skillsService.createQuizDef(quiz)
+        Map project = createProject(1)
+        Map subject = createSubject(1, 1)
+        projectAdmin.createProjectAndSubjectAndSkills(project, subject, [])
+        Map skill = createSkill(1, 1, 1, 1, 1, 480, 200)
+        skill.selfReportingType = SkillDef.SelfReportingType.Quiz
+        skill.quizId = quiz.quizId
+
+        when:
+        projectAdmin.createSkill(skill)
+
+        then:
+        SkillsClientException e = thrown()
+        e.httpStatus == HttpStatus.FORBIDDEN
+        projectAdmin.getSkillsForSubject(project.projectId, subject.subjectId).isEmpty()
+        skillsService.getSkillsForQuiz(quiz.quizId).isEmpty()
+    }
+
+    def "project admin can edit a quiz-based skill but cannot replace its quiz with one they do not administer"() {
+        SkillsService projectAdmin = createService(getRandomUsers(1).first())
+        Map quiz = QuizDefFactory.createQuiz(1)
+        Map replacement = QuizDefFactory.createQuizSurvey(2)
+        skillsService.createQuizDef(quiz)
+        skillsService.createQuizDef(replacement)
+        Map project = createProject(1)
+        Map subject = createSubject(1, 1)
+        Map skill = createSkill(1, 1, 1, 1, 1, 480, 200)
+        skill.selfReportingType = SkillDef.SelfReportingType.Quiz
+        skill.quizId = quiz.quizId
+        skillsService.createProjectAndSubjectAndSkills(project, subject, [skill])
+        skillsService.addProjectAdmin(project.projectId, projectAdmin.userName)
+
+        when:
+        projectAdmin.updateSkill(skill + [quizId: replacement.quizId])
+
+        then:
+        SkillsClientException e = thrown()
+        e.httpStatus == HttpStatus.FORBIDDEN
+        projectAdmin.getSkill(skill).quizId == quiz.quizId
+        skillsService.getSkillsForQuiz(replacement.quizId).isEmpty()
+
+        when:
+        projectAdmin.updateSkill(skill + [name: 'Updated quiz-based skill'])
+
+        then:
+        Map updatedSkill = projectAdmin.getSkill(skill)
+        updatedSkill.name == 'Updated quiz-based skill'
+        updatedSkill.quizId == quiz.quizId
+    }
+
+    def "project admin cannot copy a quiz assignment for a quiz they do not administer"() {
+        SkillsService projectAdmin = createService(getRandomUsers(1).first())
+        Map quiz = QuizDefFactory.createQuiz(1)
+        skillsService.createQuizDef(quiz)
+        Map project = createProject(1)
+        Map subject = createSubject(1, 1)
+        Map skill = createSkill(1, 1, 1, 1, 1, 480, 200)
+        skill.selfReportingType = SkillDef.SelfReportingType.Quiz
+        skill.quizId = quiz.quizId
+        skillsService.createProjectAndSubjectAndSkills(project, subject, [skill])
+        skillsService.addProjectAdmin(project.projectId, projectAdmin.userName)
+        Map copy = createProject(2)
+
+        when:
+        projectAdmin.copyProject(project.projectId, copy)
+
+        then:
+        SkillsClientException e = thrown()
+        e.httpStatus == HttpStatus.FORBIDDEN
+        !projectAdmin.getProjects().projectId.contains(copy.projectId)
+        skillsService.getSkillsForQuiz(quiz.quizId).projectId == [project.projectId]
+    }
+
+    def "catalog project admin can edit imported skill points without creating a separate quiz assignment"() {
+        SkillsService projectAdmin = createService(getRandomUsers(1).first())
+        Map quiz = QuizDefFactory.createQuiz(1)
+        skillsService.createQuizDef(quiz)
+        Map source = createProject(1)
+        Map skill = createSkill(1, 1, 1, 1, 1, 480, 200)
+        skill.selfReportingType = SkillDef.SelfReportingType.Quiz
+        skill.quizId = quiz.quizId
+        skillsService.createProjectAndSubjectAndSkills(source, createSubject(1, 1), [skill])
+        skillsService.exportSkillToCatalog(source.projectId, skill.skillId)
+        Map destination = createProject(2)
+        Map subject = createSubject(2, 1)
+        projectAdmin.createProjectAndSubjectAndSkills(destination, subject, [])
+        projectAdmin.importSkillFromCatalogAndFinalize(destination.projectId, subject.subjectId, source.projectId, skill.skillId)
+
+        when:
+        projectAdmin.updateImportedSkill(destination.projectId, skill.skillId, 300)
+
+        then:
+        Map importedSkill = projectAdmin.getSkill(skill + [projectId: destination.projectId, subjectId: subject.subjectId])
+        importedSkill.pointIncrement == 300
+        importedSkill.quizId == quiz.quizId
+        skillsService.getSkillsForQuiz(quiz.quizId).projectId == [source.projectId]
+    }
+
     def "assign quiz to skill"() {
         def quiz = skillsService.createQuizDef(QuizDefFactory.createQuiz(1))
 

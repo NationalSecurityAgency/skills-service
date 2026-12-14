@@ -661,6 +661,9 @@ class ProjectCopyService {
         handleItemFailure(t, item.type.toString().toLowerCase(), item.projectId, item.skillId)
     }
     private static void handleItemFailure(Throwable t, String itemType, String projectId, String skillId = SkillException.NA) {
+        if (t instanceof AccessDeniedException) {
+            throw t
+        }
         ErrorCode errorCode = ErrorCode.InternalError
         String msg = "Error copying ${itemType}: ${skillId}"
         if (t instanceof SkillException) {
