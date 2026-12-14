@@ -15,14 +15,9 @@
  */
 package skills.icons
 
-import callStack.profiler.Profile
 import groovy.transform.CompileStatic
 import org.springframework.stereotype.Component
 import skills.storage.model.CustomIcon
-
-import javax.imageio.ImageIO
-import java.awt.image.BufferedImage
-import java.util.concurrent.TimeUnit
 
 @Component
 @CompileStatic
@@ -31,6 +26,10 @@ class CssGenerator {
         String css = ""
 
         customIcons?.each{
+            // Stored icons predate upload validation; never interpolate an untrusted URI into CSS.
+            if (!IconImagePolicy.isSafeDataUri(it.dataUri)) {
+                return
+            }
             String cssClassName = IconCssNameUtil.getCssClass(it.projectId ?: it.globalBadgeId, it.filename)
             List<String> lines = []
             String cssClass = ".${cssClassName} {"

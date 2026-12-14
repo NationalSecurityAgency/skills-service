@@ -40,12 +40,6 @@ class CustomIconAdminController {
             @RequestParam("customIcon") MultipartFile icon) {
         String iconFilename = icon.originalFilename
         byte[] file = icon.bytes
-        icon.contentType
-
-        if (!icon.contentType?.toLowerCase()?.startsWith("image/")) {
-            throw new skills.controller.exceptions.InvalidContentTypeException("content-type [${icon.contentType}] is unacceptable, only image/ content-types are allowed")
-        }
-
         if (file.length > maxIconFileSize) {
             throw new skills.controller.exceptions.MaxIconSizeExceeded("[${file.length}] exceeds the maximum icon size of [${FileUtils.byteCountToDisplaySize(maxIconFileSize)}]")
         }

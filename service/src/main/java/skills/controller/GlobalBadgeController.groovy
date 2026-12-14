@@ -26,7 +26,6 @@ import org.springframework.web.bind.annotation.*
 import org.springframework.web.multipart.MultipartFile
 import org.springframework.web.servlet.ModelAndView
 import skills.PublicProps
-import skills.controller.exceptions.InvalidContentTypeException
 import skills.controller.exceptions.MaxIconSizeExceeded
 import skills.controller.exceptions.SkillsValidator
 import skills.controller.request.model.ActionPatchRequest
@@ -228,12 +227,6 @@ class GlobalBadgesController {
                                      @RequestParam("customIcon") MultipartFile icon) {
         String iconFilename = icon.originalFilename
         byte[] file = icon.bytes
-        icon.contentType
-
-        if (!icon.contentType?.toLowerCase()?.startsWith("image/")) {
-            throw new InvalidContentTypeException("content-type [${icon.contentType}] is unacceptable, only image/ content-types are allowed")
-        }
-
         if (file.length > CustomIconAdminController.maxIconFileSize) {
             throw new MaxIconSizeExceeded("[${file.length}] exceeds the maximum icon size of [${FileUtils.byteCountToDisplaySize(CustomIconAdminController.maxIconFileSize)}]")
         }

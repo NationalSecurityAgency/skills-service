@@ -21,6 +21,7 @@ import org.apache.commons.lang3.Validate
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import skills.controller.exceptions.InvalidContentTypeException
 import skills.controller.result.model.CustomIconResult
 import skills.services.IconService
 import skills.storage.model.CustomIcon
@@ -29,6 +30,8 @@ import skills.storage.accessors.ProjDefAccessor
 import skills.storage.repos.SkillDefRepo
 
 import javax.imageio.ImageIO
+import javax.imageio.ImageReader
+import javax.imageio.stream.ImageInputStream
 import java.awt.image.BufferedImage
 
 @Service
@@ -119,17 +122,19 @@ class CustomIconFacade {
         Validate.notNull(iconFilename, "iconFilename is required")
         Validate.notNull(file, "file is required")
 
+        String canonicalContentType = IconImagePolicy.canonicalContentType(contentType)
+
         try {
-            String dataUri = "data:${contentType};base64,${Base64.getEncoder().encodeToString(file)}"
+            String dataUri = "data:${canonicalContentType};base64,${Base64.getEncoder().encodeToString(file)}"
 
 
-            def imageDimensions = getImageDimensions(file);
+            Map<String, Integer> imageDimensions = getImageDimensions(file, canonicalContentType)
 
             CustomIcon customIcon = new CustomIcon(
                 projectId: projectId,
                 globalBadgeId: globalBadgeId,
                 filename: iconFilename,
-                contentType: contentType,
+                contentType: canonicalContentType,
                 width: imageDimensions['width'] as Integer,
                 height: imageDimensions['height'] as Integer,
                 dataUri: dataUri)
@@ -156,17 +161,25 @@ class CustomIconFacade {
         return iconService.getGlobalBadgeCustomIcons(globalBadgeId)
     }
 
-    private def getImageDimensions(byte[] imageBytes) {
-        ByteArrayInputStream bis = null;
-        try {
-            bis = new ByteArrayInputStream(imageBytes);
-            BufferedImage image = ImageIO.read(bis);
-            return [
-                width: image.getWidth(),
-                height: image.getHeight(),
-            ];
-        } finally {
-            bis.close();
+    private Map<String, Integer> getImageDimensions(byte[] imageBytes, String contentType) {
+        try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(imageBytes))) {
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(input)
+            if (!readers.hasNext()) {
+                throw new InvalidContentTypeException('The icon must contain a supported raster image')
+            }
+            ImageReader reader = readers.next()
+            try {
+                if (!IconImagePolicy.matchesImageFormat(contentType, reader.formatName)) {
+                    throw new InvalidContentTypeException('The icon content-type does not match its image format')
+                }
+                reader.setInput(input)
+                BufferedImage image = reader.read(0)
+                return [width: image.width, height: image.height]
+            } finally {
+                reader.dispose()
+            }
+        } catch (IOException ignored) {
+            throw new InvalidContentTypeException('The icon must contain a valid raster image')
         }
     }
 

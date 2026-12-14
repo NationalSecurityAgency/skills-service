@@ -34,6 +34,8 @@ import skills.settings.EmailSettingsService
 import skills.storage.model.auth.RoleName
 import skills.utils.GroovyToJavaByteUtils
 
+import java.nio.charset.StandardCharsets
+
 @Slf4j
 class SkillsService {
 
@@ -1146,6 +1148,24 @@ class SkillsService {
         Map body = [:]
         body.put("customIcon", icon)
         wsHelper.adminUpload("/badges/${props.badgeId}/icons/upload", body, throwException)
+    }
+
+    // Send the part header verbatim so security tests can exercise malformed MIME values, too.
+    ResponseEntity<String> uploadIconWithContentType(Map props, byte[] image, String contentType,
+                                                    HttpMethod method = HttpMethod.POST, String filename = 'dot.png') {
+        String boundary = "icon-${UUID.randomUUID()}"
+        ByteArrayOutputStream body = new ByteArrayOutputStream()
+        String partHeaders = "--${boundary}\r\nContent-Disposition: form-data; name=\"customIcon\"; filename=\"${filename}\"\r\n"
+        if (contentType != null) {
+            partHeaders += "Content-Type: ${contentType}\r\n"
+        }
+        body.write((partHeaders + '\r\n').getBytes(StandardCharsets.UTF_8))
+        body.write(image)
+        body.write("\r\n--${boundary}--\r\n".getBytes(StandardCharsets.UTF_8))
+        HttpHeaders headers = new HttpHeaders()
+        headers.set(HttpHeaders.CONTENT_TYPE, "multipart/form-data; boundary=${boundary}")
+        String endpoint = props.projectId ? "projects/${props.projectId}" : "badges/${props.badgeId}"
+        return wsHelper.rawRequest(method, "admin/${endpoint}/icons/upload", new HttpEntity<byte[]>(body.toByteArray(), headers))
     }
     def uploadAttachment(String fileName, String fileContents, String projectId=null, String skillId=null, String quizId=null){
         Resource resource = GroovyToJavaByteUtils.toByteArrayResource(fileContents, fileName)
