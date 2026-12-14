@@ -27,6 +27,7 @@ import skills.intTests.utils.EmailUtils
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsFactory
 import skills.intTests.utils.SkillsService
+import skills.notify.EmailNotifier
 import skills.services.ContactUsersService
 import skills.services.UserAttrsService
 import skills.utils.WaitFor
@@ -42,6 +43,9 @@ class ContactUsersServiceSpec extends DefaultIntSpec {
 
     @Autowired
     UserAttrsService userAttrsService
+
+    @Autowired
+    EmailNotifier emailNotifier
 
     def setup() {
         startEmailServer()
@@ -190,6 +194,52 @@ class ContactUsersServiceSpec extends DefaultIntSpec {
         subjectLevelNotSkills == 0
         notAchieved == 3
         achievedSkill6 + notAchievedSkill6 == allUsers
+    }
+
+    def "#filter uses achievements from the selected project for counts and email recipients"() {
+        Map selectedProject = SkillsFactory.createProject(1)
+        Map otherProject = SkillsFactory.createProject(2)
+        String projectId = selectedProject.projectId
+        Map selectedSubject = SkillsFactory.createSubject(1, 1)
+        Map selectedSkill = SkillsFactory.createSkill(1, 1, 1) + [pointIncrement: 100]
+        Map otherProjectSkill = SkillsFactory.createSkill(2, 1, 1) + [pointIncrement: 100]
+        Map participationSkill = SkillsFactory.createSkill(1, 2, 1) + [pointIncrement: 100]
+
+        skillsService.createProject(selectedProject)
+        skillsService.createProject(otherProject)
+        skillsService.createSubject(selectedSubject)
+        skillsService.createSubject(SkillsFactory.createSubject(2, 1))
+        skillsService.createSubject(SkillsFactory.createSubject(1, 2))
+        skillsService.createSkills([selectedSkill, otherProjectSkill, participationSkill])
+
+        List<String> users = getRandomUsers(2, true)
+        String selectedProjectLearner = users[0]
+        String otherProjectLearner = users[1]
+        skillsService.addSkill(selectedSkill, selectedProjectLearner)
+        skillsService.addSkill(otherProjectSkill, otherProjectLearner)
+        skillsService.addSkill(participationSkill, selectedProjectLearner)
+        skillsService.addSkill(participationSkill, otherProjectLearner)
+
+        List<String> achievedSkillIds = requireParticipationSkill ? [participationSkill.skillId] : null
+        List<String> notAchievedSkillIds = filterByNotAchievedSkill ? [selectedSkill.skillId] : null
+        List<Map> subjectLevels = filterBySubjectLevel ? [[subjectId: selectedSubject.subjectId, level: 1]] : null
+        String expectedEmail = userAttrsService.findByUserId(users[expectedRecipientIndex].toLowerCase()).email
+
+        when:
+        Long previewCount = skillsService.countProjectUsers(projectId, false, achievedSkillIds, notAchievedSkillIds, subjectLevels)
+        skillsService.contactProjectUsers(projectId, 'Project update', 'A message for matching learners.',
+                false, achievedSkillIds, notAchievedSkillIds, subjectLevels)
+        emailNotifier.dispatchNotifications()
+
+        then:
+        previewCount == 1
+        EmailUtils.getEmails(greenMail)*.recipients == [[expectedEmail]]
+
+        where:
+        filter                                 | filterBySubjectLevel | filterByNotAchievedSkill | requireParticipationSkill || expectedRecipientIndex
+        'subject level'                        | true                 | false                    | false                     || 0
+        'not-achieved skill'                   | false                | true                     | false                     || 1
+        'achieved and not-achieved skills'      | false                | true                     | true                      || 1
     }
 
     def "test count query with archived users"(){
