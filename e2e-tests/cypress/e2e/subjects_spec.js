@@ -401,12 +401,13 @@ describe('Subjects Tests', () => {
 
         cy.get('[data-cy="subjectName"]').type('Great Name');
         cy.get('[data-cy="saveDialogBtn"]').should('be.enabled');
-        //
-        cy.get('[data-cy="markdownEditorInput"]').type('ldkj aljdl aj\n\njabberwocky');
+
+        const descriptionInput = '[data-cy="markdownEditorInput"] .toastui-editor-contents[contenteditable="true"]';
+        cy.get(descriptionInput).type('ldkj aljdl aj{enter}{enter}jabberwocky');
         cy.get('[data-cy="descriptionError"]').contains('Subject Description - paragraphs may not contain jabberwocky');
         cy.get('[data-cy="saveDialogBtn"]').should('be.disabled');
 
-        cy.get('[data-cy="markdownEditorInput"]').type('{backspace}');
+        cy.get(descriptionInput).type('{backspace}');
         cy.get('[data-cy="saveDialogBtn"]').should('be.enabled');
     });
 

@@ -36,6 +36,11 @@ interface ArchivedUsersRepo extends CrudRepository<ArchivedUser, Long> {
     Page<ArchivedUserWithAttrs> findAllByProjectId(String projectId, Pageable pageable)
 
     @Nullable
+    @Query('''SELECT ua from UserAttrs ua, ArchivedUser au
+        where ua.userId = au.userId and au.projectId = ?1 and au.userId = ?2''')
+    UserAttrs findUserAttrsByProjectIdAndUserId(String projectId, String userId)
+
+    @Nullable
     ArchivedUser findByProjectIdAndUserId(String projectId, String userId)
 
     Boolean existsByProjectIdAndUserId(String projectId, String userId)

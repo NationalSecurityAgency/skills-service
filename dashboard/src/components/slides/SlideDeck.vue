@@ -153,13 +153,16 @@ const loadPdf = () => {
   })
 }
 
-const renderWithDebounce = useDebounceFn((pageNum, newWidth) => {
-  renderPage(pageNum, newWidth)
+const renderAfterWidthChange = useDebounceFn(() => {
+  // The slide or fullscreen state may have changed while this render was pending.
+  if (!isFullscreen.value) {
+    renderPage(currentPage.value)
+  }
 }, 350)
 
 watch(() => props.maxWidth, () => {
-  if (!isInitLoading.value) {
-    renderWithDebounce(currentPage.value, null)
+  if (!isInitLoading.value && !isFullscreen.value) {
+    renderAfterWidthChange()
   }
 })
 
@@ -364,6 +367,8 @@ const downloadPdf = () => {
             />
           </div>
           <div ref="containerRef" :id="`${slidesId}Container`"
+               data-cy="slidesViewport"
+               :aria-busy="isInitLoading || isRendingPage"
                class="border-r-1 border-l-1 relative hover-resize-container"
                :class="{'presentation-mode bg-surface-700 w-screen h-screen': isFullscreen}"
                :style="slidesContainerStyle">

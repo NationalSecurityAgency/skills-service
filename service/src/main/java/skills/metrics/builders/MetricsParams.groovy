@@ -32,7 +32,6 @@ class MetricsParams {
     public static final String P_SUBJECT_ID = "subjectId"
     public static final String P_PROJECT_IDS = "projIds"
     public static final String P_QUIZ_IDS = "quizIds"
-    public static final String P_PROJECT_IDS_AND_LEVEL = "projIdsAndLevel"
     public static final String P_START_TIMESTAMP = "start"
     public static final String P_ACHIEVEMENT_TYPES = "achievementTypes"
     public static final String P_USERNAME_FILTER = "usernameFilter"

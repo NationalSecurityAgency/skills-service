@@ -464,6 +464,49 @@ class CatalogBackfillQualificationSpecs extends CatalogBackfillSpecBase {
     }
 
 
+    def "first approval of a local self-reported skill backfills earned catalog credit"() {
+        Map fixture = catalogFixture()
+        Map approvalSkill = fixture.local + [selfReportingType: SkillDef.SelfReportingType.Approval]
+        String projectId = approvalSkill.projectId
+        String userId = users[0]
+        SkillsService learner = createService(userId)
+        skillsService.createSkill(approvalSkill)
+        earnSource(fixture, userId)
+        queueBackfill()
+
+        when: 'the learner submits the self-report'
+        Map report = learner.addSkill(approvalSkill).body
+        Map approvals = skillsService.getApprovals(projectId, 10, 1, 'requestedOn', false)
+
+        then:
+        report.explanation == 'Skill was submitted for approval'
+        approvals.totalCount == 1
+        approvals.data[0].userId == userId
+        approvals.data[0].skillId == approvalSkill.skillId
+        !participationRepo.existsByProjectIdAndUserId(projectId, userId)
+        !backfillTasks()
+
+        when: 'the first self-report is approved'
+        skillsService.approve(projectId, [approvals.data[0].id])
+
+        then:
+        participationRepo.readStatus(projectId, userId) == BackfillStatus.PENDING
+        backfillTasks().size() == 1
+        learner.getSkillsSummaryForCurrentUser(projectId).points == 100
+
+        when: 'the queued backfill completes'
+        releaseBackfill()
+        waitForAsyncTasksCompletion.waitForAllScheduleTasks()
+        Map summary = learner.getSkillsSummaryForCurrentUser(projectId)
+
+        then:
+        participationRepo.readStatus(projectId, userId) == BackfillStatus.COMPLETED
+        summary.points == 500
+        summary.skillsAchieved == 2
+        fixture.sourceSkills.every { Map skill -> achievement(projectId, userId, skill.skillId)?.achievedOn == completionDate }
+    }
+
+
     def "reporting a local skill for multiple users schedules one backfill per user"() {
         Map fixture = catalogFixture()
         users.take(3).each { String userId -> earnSource(fixture, userId) }

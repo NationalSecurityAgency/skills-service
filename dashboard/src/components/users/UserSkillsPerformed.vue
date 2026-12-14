@@ -134,7 +134,7 @@ const loadTableFields = () => {
 onMounted(() => {
   projConfig.afterProjConfigStateLoaded().then(() => {
     loadTableFields()
-    projectUserState.loadUserDetailsState(projectId.value, route.params.userId)
+    projectUserState.loadUserDetailsState(projectId.value, userId.value)
     loadData();
   });
 })

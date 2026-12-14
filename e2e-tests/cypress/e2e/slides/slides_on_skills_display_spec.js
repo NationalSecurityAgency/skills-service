@@ -43,8 +43,8 @@ describe('Slides Resize Tests', () => {
         cy.get('[data-cy="slidesDownloadPdfBtn"]').should('be.enabled')
 
         cy.get('[data-cy="slidesFullscreenBtn"]').realClick()
-        cy.wait(2000)
-        cy.get('[data-cy="slidesFullscreenMsg"]')
+        cy.get('[data-cy="slidesFullscreenMsg"]').should('exist')
+        cy.waitForSlideRender()
 
         cy.get('[data-cy="slidesFullscreenMsg"] [data-cy="prevSlideBtn"]').should('be.disabled')
         cy.get('[data-cy="slidesFullscreenMsg"] [data-cy="nextSlideBtn"]').should('be.enabled')
@@ -100,6 +100,7 @@ describe('Slides Resize Tests', () => {
         cy.get('[data-cy="slidesFullscreenMsg"] [data-cy="nextSlideBtn"]').should('be.enabled')
         cy.get(`${containerId}  #text-layer`).contains('First cool slide')
 
+        cy.get('[data-cy="slidesFullscreenMsg"]').realHover()
         cy.get('[data-cy="slidesFullscreenMsg"] [data-cy="prevSlideBtn"]').click()
         cy.get('[data-cy="slidesFullscreenMsg"] [data-cy="currentSlideMsg"]').should('have.text', 'Slide 1 of 5')
         cy.get('[data-cy="slidesFullscreenMsg"] [data-cy="prevSlideBtn"]').should('be.disabled')
@@ -125,8 +126,8 @@ describe('Slides Resize Tests', () => {
         cy.get('[data-cy="slidesDownloadPdfBtn"]').should('be.enabled')
 
         cy.get('[data-cy="slidesFullscreenBtn"]').realClick()
-        cy.wait(2000)
-        cy.get('[data-cy="slidesFullscreenMsg"]')
+        cy.get('[data-cy="slidesFullscreenMsg"]').should('exist')
+        cy.waitForSlideRender()
 
         cy.get('[data-cy="slidesFullscreenMsg"] [data-cy="prevSlideBtn"]').should('be.disabled')
         cy.get('[data-cy="slidesFullscreenMsg"] [data-cy="nextSlideBtn"]').should('be.enabled')
@@ -142,22 +143,25 @@ describe('Slides Resize Tests', () => {
 
         cy.get('[data-cy="slidesFullscreenMsg"] [data-cy="slidesExitFullscreenBtn"]').realPress('Escape')
         cy.get('[data-cy="slidesFullscreenMsg"]').should('not.exist')
+        cy.waitForSlideRender()
         cy.get('[data-cy="prevSlideBtn"]').should('be.enabled')
         cy.get('[data-cy="nextSlideBtn"]').should('be.enabled')
         cy.get('[data-cy="currentSlideMsg"]').should('have.text', 'Slide 2 of 5')
         cy.get(`${containerId}  #text-layer`).contains('First cool slide')
 
         cy.get('[data-cy="slidesFullscreenBtn"]').realClick()
-        cy.wait(2000)
-        cy.get('[data-cy="slidesFullscreenMsg"]')
+        cy.get('[data-cy="slidesFullscreenMsg"]').should('exist')
+        cy.waitForSlideRender()
 
         cy.get('[data-cy="slidesFullscreenMsg"] [data-cy="currentSlideMsg"]').should('have.text', 'Slide 2 of 5')
         cy.get('[data-cy="slidesFullscreenMsg"] [data-cy="prevSlideBtn"]').should('be.enabled')
         cy.get('[data-cy="slidesFullscreenMsg"] [data-cy="nextSlideBtn"]').should('be.enabled')
         cy.get(`${containerId}  #text-layer`).contains('First cool slide')
 
+        cy.get('[data-cy="slidesFullscreenMsg"] [data-cy="slidesExitFullscreenBtn"]').realHover()
         cy.get('[data-cy="slidesFullscreenMsg"] [data-cy="slidesExitFullscreenBtn"]').click()
         cy.get('[data-cy="slidesFullscreenMsg"]').should('not.exist')
+        cy.waitForSlideRender()
         cy.get('[data-cy="prevSlideBtn"]').should('be.enabled')
         cy.get('[data-cy="nextSlideBtn"]').should('be.enabled')
         cy.get('[data-cy="currentSlideMsg"]').should('have.text', 'Slide 2 of 5')

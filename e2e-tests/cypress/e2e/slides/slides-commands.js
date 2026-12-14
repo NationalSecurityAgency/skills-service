@@ -31,6 +31,10 @@ Cypress.Commands.add("visitQuizSlidesConfPage", (quizNum = 1) => {
     cy.get('.spinner-border').should('not.exist')
 });
 
+Cypress.Commands.add('waitForSlideRender', () => {
+    cy.get('[data-cy="slidesViewport"]').should('have.attr', 'aria-busy', 'false')
+});
+
 Cypress.Commands.add("navThroughSlides", (navBackToStart = false, containerId = '#proj1-skill1Container') => {
     cy.get('#pdfCanvasId').should('be.visible')
     cy.get('[data-cy="slidesFullscreenBtn"]').should('be.enabled')

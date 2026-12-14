@@ -99,6 +99,7 @@ describe('Slide hyperlinks', () => {
                 expect($resized[0].getBoundingClientRect().width).to.be.greaterThan(originalWidth);
             });
         });
+        cy.waitForSlideRender();
         assertAbsoluteLinkAlignment();
         stubFullscreen();
         cy.get('[data-cy="slidesFullscreenBtn"]').click();
@@ -109,6 +110,7 @@ describe('Slide hyperlinks', () => {
             expect($canvas[0].getBoundingClientRect().width)
                 .to.be.closeTo(Math.min(win.innerWidth, win.innerHeight * 600 / 400), 1);
         });
+        cy.waitForSlideRender();
         assertAbsoluteLinkAlignment();
         cy.get(internalLink).eq(3).focus();
         cy.realPress('Enter');
@@ -116,12 +118,16 @@ describe('Slide hyperlinks', () => {
         assertAbsoluteLinkAlignment();
         cy.get('[data-cy="slidesExitFullscreenBtn"]').click();
         cy.get('[data-cy="slidesFullscreenBtn"]').should('be.visible');
+        cy.waitForSlideRender();
         assertAbsoluteLinkAlignment();
         cy.get(internalLink).eq(2).click();
         cy.get('[data-cy="currentSlideMsg"]').should('have.text', 'Slide 1 of 3');
     });
 
     it('clips oversized and negative-coordinate links without intercepting surrounding controls', () => {
+        // A wide viewport leaves space outside the slide in fullscreen as well.
+        cy.viewport(1200, 600);
+        const fullscreenWidth = 900;
         const url = `${Cypress.config('baseUrl')}/static/link-tests/slides/out-of-bounds.pdf`;
         cy.intercept('GET', '**/static/link-tests/slides/out-of-bounds.pdf', {
             fixture: 'slides-out-of-bounds-links.pdf,null',
@@ -157,14 +163,14 @@ describe('Slide hyperlinks', () => {
                 expect($canvas[0].getBoundingClientRect().width).to.be.greaterThan(originalWidth);
             });
         });
+        cy.waitForSlideRender();
         assertClipping();
-        // A wide viewport leaves space outside the slide in fullscreen as well.
-        cy.viewport(1200, 600);
         stubFullscreen();
         cy.get('[data-cy="slidesFullscreenBtn"]').click();
         cy.get('#pdfCanvasId').should(($canvas) => {
-            expect($canvas[0].getBoundingClientRect().width).to.be.closeTo(900, 1);
+            expect($canvas[0].getBoundingClientRect().width).to.be.closeTo(fullscreenWidth, 1);
         });
+        cy.waitForSlideRender();
         cy.get('#proj1-skill1Container').scrollIntoView();
         assertClipping();
         // These trusted controls overlap the slide. Clipping alone cannot protect
@@ -184,10 +190,17 @@ describe('Slide hyperlinks', () => {
         });
         cy.get('[data-cy="prevSlideBtn"]').should('be.enabled').click();
         cy.get('[data-cy="currentSlideMsg"]').should('have.text', 'Slide 1 of 2');
+        // The fullscreen toolbar can auto-hide once we leave the last slide.
+        cy.get('[data-cy="nextSlideBtn"]').realHover();
         cy.get('[data-cy="nextSlideBtn"]').should('be.enabled').click();
         cy.get('[data-cy="currentSlideMsg"]').should('have.text', 'Slide 2 of 2');
         cy.get('[data-cy="slidesExitFullscreenBtn"]').click();
         cy.get('[data-cy="slidesFullscreenBtn"]').should('be.visible');
+        // The windowed controls can return before the fullscreen canvas and links are replaced.
+        cy.get('#pdfCanvasId').should(($canvas) => {
+            expect($canvas[0].getBoundingClientRect().width).to.be.lessThan(fullscreenWidth);
+        });
+        cy.waitForSlideRender();
         assertClipping();
         cy.get('[data-cy="prevSlideBtn"]').click();
         cy.get('[data-cy="currentSlideMsg"]').should('have.text', 'Slide 1 of 2');
@@ -197,6 +210,7 @@ describe('Slide hyperlinks', () => {
         stubFullscreen();
         cy.get('[data-cy="slidesFullscreenBtn"]').click();
         cy.get('[data-cy="slidesExitFullscreenBtn"]').should('be.visible');
+        cy.waitForSlideRender();
         cy.get(internalLink).focus();
         cy.realPress('Enter');
         cy.get('[data-cy="currentSlideMsg"]').should('have.text', 'Slide 3 of 3');
