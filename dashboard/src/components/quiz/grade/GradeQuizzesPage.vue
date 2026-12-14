@@ -238,12 +238,12 @@ const isAiGradingFailed = (quizInfo) => {
                     v-if="isAiGradingPending(slotProps.data)"
                     class="mt-3"
                     data-cy="queuedForAiGradingMsg"
-                    icon="fa-solid fa-wand-magic-sparkles">Queued for AI grading</InlineMessage>
+                    icon="fa-solid fa-wand-magic-sparkles">Queued for {{ appConfig.aiLabel }} grading</InlineMessage>
                 <InlineMessage
                     v-if="isAiGradingFailed(slotProps.data)"
                     class="mt-3"
                     data-cy="aiGradingFailedMsg"
-                    severity="error">AI grading failed - manual review needed</InlineMessage>
+                    severity="error">{{ appConfig.aiLabel }} grading failed - manual review needed</InlineMessage>
               </template>
             </Column>
             <Column header="Date" field="completed" :sortable="true" :class="{'flex': responsive.md.value }">

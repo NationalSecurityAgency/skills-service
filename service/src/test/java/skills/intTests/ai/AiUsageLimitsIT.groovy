@@ -59,7 +59,7 @@ class AiUsageLimitsIT extends DefaultAiIntSpec {
 
         then:
         response.statusCode.value() == 429
-        response.body.contains('User AI request rate exceeded')
+        response.body.contains('User SI request rate exceeded')
         response.headers.getFirst('Retry-After') == '60'
         mockLlmServer.mockServer.verify(2, postRequestedFor(urlEqualTo('/v1/chat/completions')))
 
@@ -95,7 +95,7 @@ class AiUsageLimitsIT extends DefaultAiIntSpec {
 
         then:
         response.statusCode.value() == 429
-        response.body.contains('Global AI request rate exceeded')
+        response.body.contains('Global SI request rate exceeded')
         mockLlmServer.mockServer.verify(3, postRequestedFor(urlEqualTo('/v1/chat/completions')))
     }
 
@@ -114,7 +114,7 @@ class AiUsageLimitsIT extends DefaultAiIntSpec {
         CountDownLatch firstChunk = new CountDownLatch(1)
         CompletableFuture<List<String>> first = client.stream(chatRequest(['controlled stream']))
                 .doOnNext { firstChunk.countDown() }.collectList().toFuture()
-        assert firstChunk.await(10, TimeUnit.SECONDS): 'Controlled AI stream did not emit its first chunk'
+        assert firstChunk.await(10, TimeUnit.SECONDS): "Controlled AI stream did not emit its first chunk"
         assert !first.isDone()
 
         when:

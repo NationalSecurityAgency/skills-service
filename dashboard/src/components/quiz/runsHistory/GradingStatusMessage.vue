@@ -50,7 +50,7 @@ const hasFailedAttempts = computed(() => {
       severity="error"
       data-cy="aiGradingFailedButHasRetriesMsg"
       :closable="false">
-    AI Assistant failed to grade this question. It will retry automatically. <Tag>{{ aiGradingInfo.attemptsLeft }}</Tag> attempts remaining out of <Tag severity="secondary">{{
+    {{ appConfig.aiLabel }} Assistant failed to grade this question. It will retry automatically. <Tag>{{ aiGradingInfo.attemptsLeft }}</Tag> attempts remaining out of <Tag severity="secondary">{{
       aiGradingInfo.attemptCount + aiGradingInfo.attemptsLeft
     }}</Tag>. The
     system will continue trying. You can manually grade this question if needed.
@@ -60,14 +60,14 @@ const hasFailedAttempts = computed(() => {
       severity="error"
       data-cy="aiGradingFailedMsg"
       :closable="false">
-    AI Assistant failed to grade this question after <Tag severity="danger">{{ aiGradingInfo.attemptCount }}</Tag> attempts. Manual grading is now required. The system will
+    {{ appConfig.aiLabel }} Assistant failed to grade this question after <Tag severity="danger">{{ aiGradingInfo.attemptCount }}</Tag> attempts. Manual grading is now required. The system will
     not attempt further automatic grading.
   </Message>
   <InlineMessage
       v-if="pendingGradingMsg && !hasFailedAttempts && !aiGradingInfo?.failed"
       class="mt-2"
       data-cy="aiManualGradingLongMsg"
-      severity="warn">AI grading is enabled for this question. Manual grading is available but not recommended.</InlineMessage>
+      severity="warn">{{ appConfig.aiLabel }} grading is enabled for this question. Manual grading is available but not recommended.</InlineMessage>
 </div>
 
 </template>

@@ -15,14 +15,19 @@
  */
 package skills.services.openai
 
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
 import groovy.util.logging.Slf4j
+import skills.UIConfigProperties
 import skills.controller.exceptions.SkillsValidator
 import skills.controller.request.model.AiChatRequest
 
 @Component
 @Slf4j
 class OpenAIRequestValidator {
+    @Autowired
+    UIConfigProperties uiConfigProperties
+
     private final OpenAIUsageLimitsProperties limits
 
     OpenAIRequestValidator(OpenAIUsageLimitsProperties limits) {
@@ -36,18 +41,18 @@ class OpenAIRequestValidator {
         SkillsValidator.isNotNull(request.modelTemperature, 'genDescRequest.modelTemperature')
         SkillsValidator.isTrue(Double.isFinite(request.modelTemperature) && request.modelTemperature >= 0 && request.modelTemperature <= 2,
                 'genDescRequest.modelTemperature must be >= 0 and <= 2')
-        SkillsValidator.isTrue(!limits.allowedModels || limits.allowedModels.contains(request.model), 'Requested AI model is not allowed')
-        checkLimit(request.messages.size(), limits.maxMessages, 'AI message count')
+        SkillsValidator.isTrue(!limits.allowedModels || limits.allowedModels.contains(request.model), "Requested ${uiConfigProperties.aiLabel} model is not allowed")
+        checkLimit(request.messages.size(), limits.maxMessages, "${uiConfigProperties.aiLabel} message count")
         long totalCharacters = 0
         int largestMessageCharacters = 0
         request.messages.each { AiChatRequest.ChatMessage message ->
             SkillsValidator.isNotNull(message, 'message')
             SkillsValidator.isNotNull(message.role, 'message.role')
             SkillsValidator.isNotNull(message.content, 'message.content')
-            checkLimit(message.content.length(), limits.maxMessageCharacters, 'AI message characters')
+            checkLimit(message.content.length(), limits.maxMessageCharacters, "${uiConfigProperties.aiLabel} message characters")
             totalCharacters += message.content.length()
             largestMessageCharacters = Math.max(largestMessageCharacters, message.content.length())
-            checkLimit(totalCharacters, limits.maxTotalMessageCharacters, 'AI total message characters')
+            checkLimit(totalCharacters, limits.maxTotalMessageCharacters, "${uiConfigProperties.aiLabel} total message characters")
         }
         log.info('AI chat input sizes: model=[{}], messageCount=[{}], totalCharacters=[{}], largestMessageCharacters=[{}], maxOutputTokens=[{}]',
                 request.model, request.messages.size(), totalCharacters, largestMessageCharacters, limits.maxOutputTokens)

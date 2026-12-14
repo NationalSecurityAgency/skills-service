@@ -522,7 +522,7 @@ const numberOfBlanks = computed(() => {
       <div class="flex justify-end">
         <SkillsButton v-if="showAiButton"
                       icon="fa-solid fa-wand-magic-sparkles"
-                      label="AI"
+                      :label="appConfig.aiLabel"
                       size="small"
                       data-cy="aiButton"
                       @click="startAiAssistant"/>

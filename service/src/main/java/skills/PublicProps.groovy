@@ -75,7 +75,8 @@ class PublicProps {
         motivationalSkillWarningGracePeriod,
         maxGraderFeedbackMessageLength,
         maxRolePageSize,
-        maxSkillBatchSize
+        maxSkillBatchSize,
+        aiLabel
     }
 
     @Autowired

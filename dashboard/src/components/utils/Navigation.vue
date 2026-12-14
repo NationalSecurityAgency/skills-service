@@ -111,7 +111,7 @@ watch(() => props.navItems, () => {
                           @click="(e) => { navigate(e); }"
                           :aria-label="`Navigate to ${navItem.name} page`"
                           :aria-current="isExactActive ? 'page' : false"
-                          :data-cy="`nav-${navItem.name}`">
+                          :data-cy="navItem.dataCy || `nav-${navItem.name}`">
                     <div class="flex justify-start items-center w-full"
                          :class="{'mr-4': !showCollapsed, 'text-zinc-100 dark:text-slate-900': isExactActive }">
                       <i :class="`${navItem.iconClass} ${colors.getTextClass(index)}${isExactActive ? ' text-primary bg-primary-contrast rounded-border border py-1' : ''}${!showCollapsed ? ' mr-2' : ' text-[1.3rem]'} `"

@@ -18,6 +18,7 @@ package skills.intTests.ai
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
+import groovy.json.JsonSlurper
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.test.context.TestPropertySource
@@ -39,6 +40,21 @@ class AiProviderErrorsIT extends DefaultAiIntSpec {
 
     def setup() {
         client = new ChatClient(localPort, certificateRegistry)
+    }
+
+    def 'public configuration and provider errors use the default display label'() {
+        given:
+        mockLlmServer.mockServer.stubFor(post(urlPathEqualTo('/v1/chat/completions')).atPriority(1)
+                .willReturn(aResponse().withStatus(503).withHeader('Content-Type', 'application/json')
+                        .withBody('{"error":{"message":"unavailable"}}')))
+
+        when:
+        def response = client.exchange(chatRequest())
+
+        then:
+        skillsService.getPublicConfigs().aiLabel == 'SI'
+        response.statusCode.value() == 503
+        new JsonSlurper().parseText(response.body).explanation == 'The SI provider is temporarily unavailable. Please try again later.'
     }
 
     @Unroll

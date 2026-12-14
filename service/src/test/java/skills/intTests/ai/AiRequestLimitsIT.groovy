@@ -16,6 +16,7 @@
 package skills.intTests.ai
 
 import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
 import org.springframework.test.context.TestPropertySource
 import spock.lang.Unroll
 
@@ -63,11 +64,11 @@ class AiRequestLimitsIT extends DefaultAiIntSpec {
 
         where:
         description       | payload                                                                           | reason
-        'model'           | chatRequest(['hi'], 'model3')                                                     | 'model is not allowed'
-        'model case'      | chatRequest(['hi'], 'MODEL1')                                                     | 'model is not allowed'
-        'message count'   | chatRequest(['1', '2', '3', '4'])                                                 | 'message count'
-        'message length'  | chatRequest(['12345678901'])                                                      | 'message characters'
-        'total length'    | chatRequest(['1234567890', '1234567890', '1'])                                    | 'total message characters'
+        'model'           | chatRequest(['hi'], 'model3')                                                     | 'Requested SI model is not allowed'
+        'model case'      | chatRequest(['hi'], 'MODEL1')                                                     | 'Requested SI model is not allowed'
+        'message count'   | chatRequest(['1', '2', '3', '4'])                                                 | 'SI message count'
+        'message length'  | chatRequest(['12345678901'])                                                      | 'SI message characters'
+        'total length'    | chatRequest(['1234567890', '1234567890', '1'])                                    | 'SI total message characters'
         'null messages'   | [model: 'model1', modelTemperature: 1, messages: null]                             | 'messages'
         'empty messages'  | chatRequest([])                                                                   | 'at least one message'
         'null message'    | [model: 'model1', modelTemperature: 1, messages: [null]]                           | 'message'
@@ -90,7 +91,7 @@ class AiRequestLimitsIT extends DefaultAiIntSpec {
 
         then:
         response.statusCode.value() == 413
-        response.body.contains('byte limit')
+        new JsonSlurper().parseText(response.body).explanation == 'SI request body exceeds configured byte limit'
         mockLlmServer.mockServer.verify(1, postRequestedFor(urlEqualTo('/v1/chat/completions')))
 
         where:
@@ -118,5 +119,14 @@ class AiRequestLimitsIT extends DefaultAiIntSpec {
     def 'model discovery only advertises allowed provider models'() {
         expect:
         skillsService.getAiModels().models.model == ['model1', 'model2']
+    }
+
+    def 'malformed requests use the default display label'() {
+        when:
+        def response = client.exchangeRaw('{', false)
+
+        then:
+        response.statusCode.value() == 400
+        new JsonSlurper().parseText(response.body).explanation == 'Invalid SI chat request'
     }
 }

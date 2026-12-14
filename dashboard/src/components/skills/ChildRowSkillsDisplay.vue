@@ -292,9 +292,9 @@ const onDialogShow = () => {
           <div v-else>
             Self reporting is <b class="text-primary">disabled</b> for this skill.
             <div v-if="description && appConfig.enableOpenAIIntegration" class="mt-2">
-              <span class="mr-2">Generate a Quiz for this skill using AI </span>
+              <span class="mr-2">Generate a Quiz for this skill using {{ appConfig.aiLabel}} </span>
               <SkillsButton icon="fa-solid fa-wand-magic-sparkles"
-                            label="AI"
+                            :label="appConfig.aiLabel"
                             size="small"
                             data-cy="generateQuizBtn"
                             @click="showGenerateQuizDialog = true"/>

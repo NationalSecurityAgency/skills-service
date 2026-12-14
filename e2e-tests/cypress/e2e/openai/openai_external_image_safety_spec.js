@@ -16,7 +16,15 @@ limitations under the License.
 import { completedMsg } from './openai_helper_commands'
 
 describe('AI external image safety', () => {
-    const rejection = 'The AI included external or unsupported images.'
+    let rejection;
+
+    before(() => {
+        cy.request('/public/config').then(({ body }) => {
+            const aiLabel = body.aiLabel || 'AI';
+            rejection = `The ${aiLabel} included external or unsupported images.`;
+        });
+    });
+
     const assertNoCollectorRequests = () => {
         cy.get('@externalCollector.all').should((requests) => {
             expect(requests, `external image requests: ${JSON.stringify(requests.map(({ request }) => request.url))}`).to.have.length(0)

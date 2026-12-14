@@ -14,18 +14,20 @@
  * limitations under the License.
  */
 import axios from "axios";
+import {useAppConfig} from "@/common-components/stores/UseAppConfig.js";
 
 // Prefer structured explanations; known HTTP statuses also have actionable messages.
 const getUserMessage = (details) => [details?.explanation, details?.message]
     .find((message) => typeof message === 'string' && message.trim());
 
-const statusMessages = {
-    429: 'AI usage limit reached. Please try again later or contact your administrator.',
-    503: 'The AI provider is temporarily unavailable. Please try again later.',
-    504: 'The AI provider timed out. Please try again.',
-};
-
 export const useOpenaiService = () => {
+    const appConfig = useAppConfig();
+
+    const getStatusMessage = (status) => ({
+        429: `${appConfig.aiLabel} usage limit reached. Please try again later or contact your administrator.`,
+        503: `The ${appConfig.aiLabel} provider is temporarily unavailable. Please try again later.`,
+        504: `The ${appConfig.aiLabel} provider timed out. Please try again.`,
+    })[status];
 
     let currentRequestController = null;
 
@@ -49,7 +51,7 @@ export const useOpenaiService = () => {
             // Check if the response is not OK (status code 200-299)
             if (!response.ok) {
                 let errorMessage = `Server responded with status ${response.status}`;
-                let userMessage = statusMessages[response.status];
+                let userMessage = getStatusMessage(response.status);
                 // Try to get error details from response if available
                 try {
                     const errorData = await response.json();
@@ -77,7 +79,7 @@ export const useOpenaiService = () => {
                 if (eventType === 'error') {
                     const details = JSON.parse(content);
                     const userMessage = getUserMessage(details);
-                    const error = new Error(userMessage || 'AI generation failed. Please try again.');
+                    const error = new Error(userMessage || `${appConfig.aiLabel} generation failed. Please try again.`);
                     error.userMessage = userMessage;
                     error.retryAfter = details.retryAfter;
                     throw error;
@@ -102,7 +104,7 @@ export const useOpenaiService = () => {
                         }
                     }
                     if (done) {
-                        if (pending.trim()) throw new Error('The AI response was interrupted. Please try again.');
+                        if (pending.trim()) throw new Error(`The ${appConfig.aiLabel} response was interrupted. Please try again.`);
                         currentRequestController = null;
                         if (onComplete) onComplete();
                         break;

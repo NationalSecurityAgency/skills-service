@@ -100,6 +100,7 @@ import SkillTagUsers from '@/components/skills/tags/SkillTagUsers.vue'
 import TaggedSkills from '@/components/skills/tags/TaggedSkills.vue'
 import FullDependencyGraph from '@/components/skills/dependencies/FullDependencyGraph.vue'
 import { useSkillsDisplayParentFrameState } from '@/skills-display/stores/UseSkillsDisplayParentFrameState.js'
+import {useAppConfig} from "@/common-components/stores/UseAppConfig.js";
 
 const routes = [
   {
@@ -342,7 +343,9 @@ const routes = [
           requiresAuth: true,
           nonAdmin: true,
           announcer: {
-            message: 'AI Prompt Settings',
+            get message() {
+              return `${useAppConfig().aiLabel} Prompt Settings`
+            },
           },
         },
       }, {

@@ -16,6 +16,14 @@
 import { completedMsg } from './openai_helper_commands';
 
 describe('AI Single Question Parsing and Validation', () => {
+    let aiLabel;
+
+    before(() => {
+        cy.request('/public/config').then(({ body }) => {
+            aiLabel = body.aiLabel || 'AI';
+        });
+    });
+
     beforeEach(() => {
         cy.intercept('GET', '/public/config', (req) => {
             req.reply((res) => {
@@ -24,15 +32,19 @@ describe('AI Single Question Parsing and Validation', () => {
             });
         });
         cy.createQuizDef(1);
+    });
+
+    const openQuestionGenerator = () => {
         cy.visit('/administrator/quizzes/quiz1');
         cy.get('[data-cy="btn_Questions"]').click();
         cy.get('[data-cy="aiButton"]').click();
         cy.get('[data-cy="genQuestionTypeSelector"]').click();
         cy.get('[data-cy="selectionItem_FillInTheBlank"]').click();
-    });
+    };
 
     [false, true].forEach((fencedAnswers) => {
         it(`preserves Markdown and code with ${fencedAnswers ? 'fenced' : 'unfenced'} JSON answers`, () => {
+            openQuestionGenerator();
             const answers = ['n // 2', '"https://example.org/*docs*/"'];
             cy.get('[data-cy="instructionsInput"]').type(`complex programming question with a code example - ${fencedAnswers ? 'fenced' : 'unfenced'} JSON answers{enter}`);
             cy.get('[data-cy="aiMsg-2"] [data-cy="finalSegment"]').should('contain.text', completedMsg);
@@ -74,21 +86,46 @@ describe('AI Single Question Parsing and Validation', () => {
     [
         {
             prompt: 'AI blank validation - mismatched answers',
-            error: 'The generated question has 3 blank(s), but 2 answer(s). Please close and reopen the AI assistant to start a new conversation'
+            error: (label) => `The generated question has 3 blank(s), but 2 answer(s). Please close and reopen the ${label} assistant to start a new conversation`
         },
         {
             prompt: 'AI blank validation - no blanks',
-            error: 'The generated question needs at least one blank (___). Please ask the AI to regenerate it.'
+            error: (label) => `The generated question needs at least one blank (___). Please ask the ${label} to regenerate it.`
         }
     ].forEach(({ prompt, error }) => {
         it(`rejects generated questions: ${prompt}`, () => {
+            openQuestionGenerator();
             cy.get('[data-cy="instructionsInput"]').type(`${prompt}{enter}`);
-            cy.get('[data-cy="aiMsg-2"] [data-cy="finalSegment"]').should('be.visible').and('contain.text', error);
+            cy.get('[data-cy="aiMsg-2"] [data-cy="finalSegment"]').should('be.visible').and('contain.text', error(aiLabel));
             cy.get('[data-cy="useGenValueBtn-2"]').should('not.exist');
             cy.get('[data-cy="aiMsg-2"] [data-cy="generatedAnswers"]').should('not.exist');
             cy.get('[data-cy="questionDisplayCard-1"]').should('not.exist');
             cy.get('[data-cy="genQuestionTypeSelector"]').should('not.have.class', 'p-disabled');
             cy.get('[data-cy="instructionsInput"]').should('have.focus');
+        });
+    });
+
+    ['*Labs*', '[Labs](https://example.org)'].forEach((label) => {
+        it(`renders the display label literally in the title and generation errors: ${label}`, () => {
+            cy.intercept('GET', '/public/config', (req) => {
+                req.reply((res) => {
+                    res.body.enableOpenAIIntegration = true;
+                    res.body.aiLabel = label;
+                    res.send(res.body);
+                });
+            });
+            openQuestionGenerator();
+            cy.contains('[data-pc-section="title"]', `${label} Assistant`)
+                .should('be.visible').and('have.text', `${label} Assistant`);
+
+            // Reuse the WireMock fixture through the backend streaming path.
+            cy.get('[data-cy="instructionsInput"]').type('AI blank validation - no blanks{enter}');
+            cy.get('[data-cy="aiMsg-2"] [data-cy="finalSegment"]')
+                .should('be.visible')
+                .and('have.text', `The generated question needs at least one blank (___). Please ask the ${label} to regenerate it.`);
+            cy.get('[data-cy="aiMsg-2"] [data-cy="finalSegment"] em, [data-cy="aiMsg-2"] [data-cy="finalSegment"] a')
+                .should('not.exist');
+            cy.get('[data-cy="useGenValueBtn-2"]').should('not.exist');
         });
     });
 });

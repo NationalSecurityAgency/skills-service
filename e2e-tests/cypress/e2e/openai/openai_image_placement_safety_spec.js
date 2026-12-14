@@ -16,7 +16,15 @@
 import { completedMsg, existingDescWelcomeMsg, existingQuestionWelcomeMsg } from './openai_helper_commands'
 
 describe('AI image placement safety', () => {
-    const unsafePlacementMsg = 'The AI placed an image placeholder in an invalid location.'
+    let unsafePlacementMsg;
+
+    before(() => {
+        cy.request('/public/config').then(({ body }) => {
+            const aiLabel = body.aiLabel || 'AI';
+            unsafePlacementMsg = `The ${aiLabel} placed an image placeholder in an invalid location.`;
+        });
+    });
+
     const validPrompt = 'AI image placement safety - valid images'
     const safeText = 'Image placement is safe.'
     const assertImages = (selector, imageUrls, count = 12, withTitles = false) => {

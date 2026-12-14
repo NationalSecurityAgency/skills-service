@@ -39,8 +39,8 @@ limitations under the License.
 </head>
 <body class="overall-container">
 <div th:remove="tag" th:utext="${htmlHeader}" th:if= "${htmlHeader != null}">[[${htmlHeader}]]</div>
-<h1>SkillTree Quiz AI Grading Failed!</h1>
-<p>The automated AI grading system for the <b>[[${quizName}]]</b> quiz encountered an error and could not complete the evaluation. This quiz now requires manual grading intervention. As a quiz administrator, please review the submitted responses and determine whether the user should pass or fail this quiz attempt.</p>
+<h1>SkillTree Quiz [[${aiLabel}]] Grading Failed!</h1>
+<p>The automated [[${aiLabel}]] grading system for the <b>[[${quizName}]]</b> quiz encountered an error and could not complete the evaluation. This quiz now requires manual grading intervention. As a quiz administrator, please review the submitted responses and determine whether the user should pass or fail this quiz attempt.</p>
 
 <p style="font-weight: bold">
     <a th:href="@{${gradingUrl}}" class="button">Review Answers</a>

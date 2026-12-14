@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import {useLog} from "@/components/utils/misc/useLog.js";
+import {useAppConfig} from '@/common-components/stores/UseAppConfig.js';
 import Viewer from '@toast-ui/editor/dist/toastui-editor-viewer';
 import {useCommonMarkdownOptions} from '@/common-components/utilities/markdown/UseCommonMarkdownOptions.js';
 import {hasBlockedMarkdownImages, isAllowedInlineMarkdownImage} from '@/common-components/utilities/markdown/MarkdownImagePolicy.js';
@@ -21,6 +22,7 @@ import {hasBlockedMarkdownImages, isAllowedInlineMarkdownImage} from '@/common-c
 
 export const useImgHandler = () => {
 
+    const appConfig = useAppConfig()
     const log = useLog()
 
     /**
@@ -131,13 +133,13 @@ export const useImgHandler = () => {
 
     const generatedContentTooLongError = (maxLength) => {
         const error = new Error(`Generated content exceeds the maximum length of ${maxLength} characters after restoring images.`);
-        error.userMessage = 'The generated content exceeds the maximum allowed length. Please ask the AI to shorten it or use fewer images.';
+        error.userMessage = `The generated content exceeds the maximum allowed length. Please ask the ${appConfig.aiLabel} to shorten it or use fewer images.`;
         return error;
     }
 
     const unsafeImagePlacementError = () => {
         const error = new Error('Generated content placed an image placeholder in an unsafe context.');
-        error.userMessage = 'The AI placed an image placeholder in an invalid location. Please ask it to regenerate with image placeholders only where images should be displayed, not inside links, HTML attributes, or code.';
+        error.userMessage = `The ${appConfig.aiLabel} placed an image placeholder in an invalid location. Please ask it to regenerate with image placeholders only where images should be displayed, not inside links, HTML attributes, or code.`;
         return error;
     }
 
@@ -191,7 +193,7 @@ export const useImgHandler = () => {
         const { html, blockedNodes } = renderInertMarkdown(markdown, true);
         if (blockedNodes || hasBlockedMarkdownImages(html)) {
             const error = new Error('Generated content contains external or unsupported images.');
-            error.userMessage = 'The AI included external or unsupported images. Please ask it to regenerate without external images, using only the original inline images.';
+            error.userMessage = `The ${appConfig.aiLabel} included external or unsupported images. Please ask it to regenerate without external images, using only the original inline images.`;
             throw error;
         }
     }

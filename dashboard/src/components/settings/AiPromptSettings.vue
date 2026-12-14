@@ -204,9 +204,9 @@ const saveAiPromptSettings = (values, name = null) => {
   const settings = convertToSettings(name? { [name]: values[name] } : values)
   return SettingsService.saveAiPromptSettings(settings).then((result) => {
     aiPrompts.updateAiPromptSettings(result)
-    saveMessage.value = 'AI Prompt Settings Saved!'
+    saveMessage.value = `${appConfig.aiLabel} Prompt Settings Saved!`
   }).catch(() => {
-    saveMessage.value = 'Failed to Save the AI Prompt Settings!'
+    saveMessage.value = `Failed to Save the ${appConfig.aiLabel} Prompt Settings!`
   }).finally(() => {
     isSaving.value = false
   })

@@ -20,12 +20,16 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
 import org.thymeleaf.context.Context
 import org.thymeleaf.spring6.SpringTemplateEngine
+import skills.UIConfigProperties
 import skills.storage.model.Notification
 
 @Component
 class QuizAiGradingFailedNotificationBuilder implements NotificationEmailBuilder {
 
     JsonSlurper jsonSlurper = new JsonSlurper()
+
+    @Autowired
+    UIConfigProperties uiConfigProperties
 
     @Autowired
     SpringTemplateEngine thymeleafTemplateEngine;
@@ -38,18 +42,20 @@ class QuizAiGradingFailedNotificationBuilder implements NotificationEmailBuilder
     @Override
     Res build(Notification notification, Formatting formatting) {
         def parsed = jsonSlurper.parseText(notification.encodedParams)
-        Context context = buildThymeleafContext(parsed, formatting)
+        String aiLabel = uiConfigProperties.aiLabel
+        Context context = buildThymeleafContext(parsed, formatting, aiLabel)
         String htmlBody = thymeleafTemplateEngine.process("quiz_ai_grading_failed.html", context)
-        String plainText = buildPlainText(parsed, formatting)
+        String plainText = buildPlainText(parsed, formatting, aiLabel)
         return new Res(
-                subject: "SkillTree Quiz AI Grading Failed!",
+                subject: "SkillTree Quiz ${aiLabel} Grading Failed!",
                 html: htmlBody,
                 plainText: plainText,
                 replyToEmail: parsed.replyTo,
         )
     }
-    private static Context buildThymeleafContext(Object parsed, Formatting formatting) {
+    private static Context buildThymeleafContext(Object parsed, Formatting formatting, String aiLabel) {
         Context templateContext = new Context()
+        templateContext.setVariable("aiLabel", aiLabel)
         templateContext.setVariable("userRequesting", parsed.userRequesting)
         templateContext.setVariable("quizId", parsed.quizId)
         templateContext.setVariable("quizName", parsed.quizName)
@@ -61,9 +67,9 @@ class QuizAiGradingFailedNotificationBuilder implements NotificationEmailBuilder
         return templateContext
     }
 
-    private static String buildPlainText(Object parsed, Formatting formatting) {
-        String pt = "SkillTree Quiz AI Grading Failed!\n\n" +
-                "The automated AI grading system for the [${parsed.quizName}] quiz encountered an error and could not complete the evaluation. This quiz now requires manual grading intervention. As a quiz administrator, please review the submitted responses and determine whether the user should pass or fail this quiz attempt.\n\n" +
+    private static String buildPlainText(Object parsed, Formatting formatting, String aiLabel) {
+        String pt = "SkillTree Quiz ${aiLabel} Grading Failed!\n\n" +
+                "The automated ${aiLabel} grading system for the [${parsed.quizName}] quiz encountered an error and could not complete the evaluation. This quiz now requires manual grading intervention. As a quiz administrator, please review the submitted responses and determine whether the user should pass or fail this quiz attempt.\n\n" +
                 "Grading URL: ${parsed.gradingUrl}" +
                 "\n\n" +
                 "\nAlways yours," +

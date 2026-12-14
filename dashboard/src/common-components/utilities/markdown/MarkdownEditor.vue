@@ -529,7 +529,7 @@ defineExpose({
       </div>
       <SkillsButton v-if="showAiButton"
                     icon="fa-solid fa-wand-magic-sparkles"
-                    label="AI"
+                    :label="appConfig.aiLabel"
                     size="small"
                     data-cy="aiButton"
                     @click="showGenerateDescriptionDialog = true"/>
