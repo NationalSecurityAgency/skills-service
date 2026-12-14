@@ -34,10 +34,8 @@ class UserAchievedCustomRepoImpl implements UserAchievedCustomRepo {
         assert projectAndLevels.size() > 1
         assert projectAndLevels.size() <= 5
 
-        def projIdsWithIndex = projectAndLevels.withIndex()
-        String jpql = createJPQL(projIdsWithIndex, userIdSortAsc)
-
-        Query query = entityManager.createQuery(jpql.toString())
+        List<Tuple2<ProjectAndLevel, Integer>> projIdsWithIndex = projectAndLevels.withIndex()
+        Query query = createQuery(projIdsWithIndex, userIdSortAsc)
         query.setFirstResult(firstResult);
         query.setMaxResults(maxResults);
         List<UserAndLevel> res = []
@@ -56,24 +54,22 @@ class UserAchievedCustomRepoImpl implements UserAchievedCustomRepo {
         assert projectAndLevels.size() > 1
         assert projectAndLevels.size() <= 5
 
-        def projIdsWithIndex = projectAndLevels.withIndex()
-        String jpql = createJPQL(projIdsWithIndex, false, true)
-        Query query = entityManager.createQuery(jpql.toString())
+        Query query = createQuery(projectAndLevels.withIndex(), false, true)
         return query.getSingleResult()
     }
 
-    private String createJPQL(List<Tuple2<ProjectAndLevel, Integer>> projIdsWithIndex, boolean userIdSortAsc, boolean isCount = false) {
+    private Query createQuery(List<Tuple2<ProjectAndLevel, Integer>> projIdsWithIndex, boolean userIdSortAsc, boolean isCount = false) {
         String jpql =
                 "select " +
                         (isCount ?
                                 "count(distinct ua0.userId) as count\n"
                                 :
-                                "  userAttrs.userIdForDisplay as user, ${projIdsWithIndex.collect({ proj, index -> "max(ua${index}.level) as ${proj.projectId}Level" }).join(", ")} \n"
+                                "  userAttrs.userIdForDisplay as user, ${projIdsWithIndex.collect({ proj, index -> "max(ua${index}.level) as projectLevel${index}" }).join(", ")} \n"
                         ) +
                         "from  ${projIdsWithIndex.collect({ proj, index -> "UserAchievement as ua${index}" }).join(", ")}${isCount ? "" : ", UserAttrs userAttrs"}\n" +
                         "where \n" +
                         (isCount ? "" : "userAttrs.userId = ua0.userId and\n") +
-                        "${projIdsWithIndex.collect({ proj, index -> "ua${index}.projectId = '${proj.projectId}' and\nua${index}.skillId is null and\nua${index}.level >= ${proj.level} and\n" }).join("")}" +
+                        "${projIdsWithIndex.collect({ proj, index -> "ua${index}.projectId = :projectId${index} and\nua${index}.skillId is null and\nua${index}.level >= :minLevel${index} and\n" }).join("")}" +
                         "${(1..(projIdsWithIndex.size() - 1)).collect({ index -> "ua0.userId = ua${index}.userId" }).join(" and\n")}\n" +
                         (isCount ? "" :
                                 (
@@ -82,6 +78,11 @@ class UserAchievedCustomRepoImpl implements UserAchievedCustomRepo {
                                 )
                         );
         log.debug("findUsersWithMaxLevelForMultipleProjects jpql=[{}]", jpql)
-        return jpql
+        Query query = entityManager.createQuery(jpql)
+        projIdsWithIndex.each { ProjectAndLevel project, Integer index ->
+            query.setParameter("projectId${index}", project.projectId)
+            query.setParameter("minLevel${index}", project.level)
+        }
+        return query
     }
 }

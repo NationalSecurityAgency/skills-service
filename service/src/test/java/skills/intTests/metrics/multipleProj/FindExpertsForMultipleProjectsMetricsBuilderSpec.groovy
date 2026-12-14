@@ -28,6 +28,25 @@ class FindExpertsForMultipleProjectsMetricsBuilderSpec extends DefaultIntSpec {
 
     private static final String METRICS_ID = 'findExpertsForMultipleProjectsChartBuilder'
 
+    def "expert search rejects an invalid project ID on #endpoint"() {
+        given:
+        SkillsService caller = createService(getRandomUsers(1)[0])
+        Map props = [projIdsAndLevel: 'project1AndLevel1,invalid-projectAndLevel2',
+                     currentPage: 1, pageSize: 10, sortDesc: false]
+
+        when:
+        ResponseEntity<String> response = caller.wsHelper.rawGet("${endpoint}/${METRICS_ID}", props)
+
+        then:
+        response.statusCode == HttpStatus.BAD_REQUEST
+        Map body = new JsonSlurper().parseText(response.body) as Map
+        body.errorCode == 'BadParam'
+        body.explanation.contains('invalid project ID in projIdsAndLevel')
+
+        where:
+        endpoint << ['api/metrics', 'app/overall-metrics']
+    }
+
     def "expert search enforces #protection access with restricted project #position"() {
         given:
         List<String> users = getRandomUsers(3)

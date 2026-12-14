@@ -20,9 +20,11 @@ import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Component
 import skills.auth.UserInfoService
 import skills.controller.exceptions.SkillException
+import skills.controller.exceptions.SkillsValidator
 import skills.metrics.builders.GlobalMetricsBuilder
 import skills.metrics.builders.MetricsPagingParamsHelper
 import skills.metrics.builders.MetricsParams
+import skills.services.IdFormatValidator
 import skills.services.admin.InviteOnlyProjectService
 import skills.services.admin.UserCommunityService
 import skills.storage.repos.UserAchievedCustomRepo
@@ -102,12 +104,13 @@ class FindExpertsForMultipleProjectsMetricsBuilder implements GlobalMetricsBuild
             if (lastIndex < 0){
                 throw new SkillException("Metrics[${id}]: projectId and level must be separted by '${PARAM_SEP}', full param=[${paramVal}]")
             }
-            String id = it.substring(0, lastIndex)
+            String projectId = it.substring(0, lastIndex)
+            SkillsValidator.isTrue(IdFormatValidator.isValid(projectId), "Metrics[${id}]: invalid project ID in ${MetricsParams.P_PROJECT_IDS_AND_LEVEL}", projectId)
             Integer level = Integer.valueOf(it.substring(lastIndex + PARAM_SEP.size()))
             if (level <= 0) {
                 throw new SkillException("Metrics[${id}]: level must be more than 0 in [${paramVal}]")
             }
-            new UserAchievedCustomRepo.ProjectAndLevel(projectId: id, level: level)
+            new UserAchievedCustomRepo.ProjectAndLevel(projectId: projectId, level: level)
         })
 
         return params
