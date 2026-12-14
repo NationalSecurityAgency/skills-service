@@ -20,7 +20,6 @@ import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.TransactionHelper
 import skills.storage.model.SkillsDBLock
 import skills.storage.repos.SkillsDBLockRepo
-import spock.lang.IgnoreIf
 
 import java.sql.Timestamp
 
@@ -33,12 +32,8 @@ class ScheduledDbLockCleanupSpec extends DefaultIntSpec {
     SkillsDBLockRepo skillsDBLockRepo
 
     @Autowired
-    ScheduledUserTokenCleanup cleanup
-
-    @Autowired
     TransactionHelper transactionHelper
 
-    @IgnoreIf({env["SPRING_PROFILES_ACTIVE"] == "pki" })
     def "test ScheduledDbLockCleanup will delete expired locks"() {
         SkillsDBLock lock = createLock(true, scheduledDbLockCleanup.databaseLockCleanupDays + 1)
         assert skillsDBLockRepo.findById(lock.id).isPresent()
@@ -55,7 +50,6 @@ class ScheduledDbLockCleanupSpec extends DefaultIntSpec {
         }
     }
 
-    @IgnoreIf({env["SPRING_PROFILES_ACTIVE"] == "pki" })
     def "test ScheduledDbLockCleanup will not delete non-expired locks"() {
         SkillsDBLock lock = createLock(true)
         assert skillsDBLockRepo.findById(lock.id).isPresent()
@@ -72,7 +66,6 @@ class ScheduledDbLockCleanupSpec extends DefaultIntSpec {
         }
     }
 
-    @IgnoreIf({env["SPRING_PROFILES_ACTIVE"] == "pki" })
     def "scheduled cleanup preserves old locks that do not expire"() {
         SkillsDBLock lock = createLock(false, scheduledDbLockCleanup.databaseLockCleanupDays + 1)
 
@@ -88,7 +81,6 @@ class ScheduledDbLockCleanupSpec extends DefaultIntSpec {
         }
     }
 
-    @IgnoreIf({env["SPRING_PROFILES_ACTIVE"] == "pki" })
     def "scheduled cleanup skips held expired locks and deletes them after release"() {
         int expiredAgeInDays = scheduledDbLockCleanup.databaseLockCleanupDays + 1
         SkillsDBLock heldLock = createLock(true, expiredAgeInDays)
