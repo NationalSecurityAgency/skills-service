@@ -67,25 +67,25 @@ describe('Slides Resize On Quiz Run Tests', () => {
         cy.get('#quiz1Container').should('have.attr', 'style').and('match', /width:\s*76[\d.]*px/)
     });
 
-    it('resize slides setting after exciting fullscreen mode', () => {
+    it('resize slides setting after exiting fullscreen mode', () => {
         cy.viewport(1500, 1600);
         cy.createQuizDef(1)
         cy.saveSlidesAttrs(1, null, { file: 'test-slides-1.pdf' }, true)
 
         cy.visitQuizSlidesConfPage();
 
-        cy.wait(1000)
         cy.get('#pdfCanvasId').should('be.visible')
         cy.get('[data-cy="currentSlideMsg"]').should('have.text', 'Slide 1 of 5')
         cy.get('#quiz1Container #text-layer').contains('Sample slides')
 
         cy.get('[data-cy="slidesFullscreenBtn"]').realClick()
 
-        cy.wait(2000)
-        cy.get('[data-cy="slidesFullscreenMsg"]')
+        cy.get('[data-cy="slidesFullscreenMsg"]').should('exist')
+        cy.waitForSlideRender()
         cy.get('[data-cy="slidesFullscreenMsg"] [data-cy="slidesExitFullscreenBtn"]').realPress('Escape')
 
-        cy.wait(1000)
+        cy.get('[data-cy="slidesFullscreenMsg"]').should('not.exist')
+        cy.waitForSlideRender()
         cy.get('[data-cy="slidesResizeHandle"]')
             .trigger('mousedown')
             .trigger('mousemove')
@@ -96,6 +96,7 @@ describe('Slides Resize On Quiz Run Tests', () => {
         cy.get('[data-cy="updateSlidesSettingsBtn"]').should('be.enabled')
 
         cy.get('#quiz1Container').should('have.attr', 'style').and('match', /width:\s*78[\d.]*px/)
+        cy.waitForSlideRender()
 
         cy.get('[data-cy="slidesResizeHandle"]')
             .trigger('mousedown')
@@ -218,7 +219,7 @@ describe('Slides Resize On Quiz Run Tests', () => {
         cy.get('#quiz1-slidesContainer').should('have.attr', 'style').and('match', /width:\s*76[\d.]*px/)
     });
 
-    it('slides on skills-display still resize after exciting fullscreen mode', () => {
+    it('slides on skills-display still resize after exiting fullscreen mode', () => {
         cy.viewport(1500, 1600);
         cy.createQuizDef(1);
         cy.createQuizQuestionDef(1, 1);
@@ -235,12 +236,16 @@ describe('Slides Resize On Quiz Run Tests', () => {
 
         cy.get('[data-cy="slidesFullscreenBtn"]').realClick()
 
-        cy.get('[data-cy="slidesFullscreenMsg"]')
-        cy.wait(500)
+        cy.get('[data-cy="slidesFullscreenMsg"]').should('exist')
+        cy.waitForSlideRender()
         cy.get('[data-cy="slidesFullscreenMsg"] [data-cy="slidesExitFullscreenBtn"]').realPress('Escape')
 
+        cy.get('[data-cy="slidesFullscreenMsg"]').should('not.exist')
+        cy.waitForSlideRender()
         cy.get('[data-cy="slidesFullscreenBtn"]').tab().type('{leftArrow}')
+        cy.waitForSlideRender()
         cy.get('[data-cy="slidesFullscreenBtn"]').tab().type('{leftArrow}')
+        cy.waitForSlideRender()
         cy.get('[data-cy="slidesFullscreenBtn"]').tab().type('{leftArrow}')
         cy.get('#quiz1-slidesContainer').should('have.attr', 'style').and('match', /width:\s*76[\d.]*px/)
     });

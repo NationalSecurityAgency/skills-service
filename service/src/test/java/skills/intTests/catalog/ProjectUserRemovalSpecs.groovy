@@ -24,6 +24,7 @@ import skills.services.admin.SkillCatalogFinalizationService
 import skills.services.admin.skillReuse.SkillReuseIdUtil
 import skills.services.userActions.DashboardAction
 import skills.services.userActions.DashboardItem
+import skills.storage.model.ArchivedUser
 import skills.storage.model.ProjectParticipation.BackfillStatus
 import skills.storage.model.SkillDef.SelfReportingType
 import skills.storage.model.UserAchievement
@@ -337,6 +338,7 @@ class ProjectUserRemovalSpecs extends CatalogBackfillSpecBase {
         skillsService.getProjectUsers('TestProject1').count == 0
         skillsService.getPerformedSkills(users[0], 'TestProject1').totalCount == 0
         skillsService.getApprovals('TestProject1', 10, 1, 'requestedOn', false).count == 1
+        skillsService.getUserInfoForProject('TestProject1', users[0]).userId == users[0]
 
         when:
         if (removeFromProject) {
@@ -443,11 +445,11 @@ class ProjectUserRemovalSpecs extends CatalogBackfillSpecBase {
         'FAILED'  | 'Please resolve finalization before trying again.'
     }
 
-    def "removal clears archived membership and records a distinct project user audit action"() {
+    def "removal clears a legacy archive-only row and records a distinct project user audit action"() {
         skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1),
                 [createSkill(1, 1, 1, 0, 1, 0, 100)])
         SkillsService learner = createService(users[0])
-        skillsService.archiveUsers([users[0]], 'TestProject1')
+        archivedUsersRepo.save(new ArchivedUser(projectId: 'TestProject1', userId: users[0]))
 
         expect:
         archivedUsersRepo.existsByProjectIdAndUserId('TestProject1', users[0])

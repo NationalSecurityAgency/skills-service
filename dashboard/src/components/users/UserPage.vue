@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, shallowRef, computed, watch, provide } from 'vue'
 import ProjectPageHeader from "@/components/utils/pages/ProjectPageHeader.vue";
 import Navigation from '@/components/utils/Navigation.vue'
 import { useRoute } from 'vue-router'
@@ -29,23 +29,26 @@ const appConfig = useAppConfig()
 const isLoading = ref(true)
 const isUserArchived = ref(false)
 const userTitle = ref( '')
-const userIdForDisplay = ref( '')
+const userIdentity = shallowRef(null)
 const tags = ref( '')
 
+provide('userIdentity', userIdentity)
+
 const headerOptions = computed(() => {
+  const stats = projectUserState.getUserStats(route.params.projectId, route.params.userId)
   return {
     icon: 'fas fa-user skills-color-users',
     title: `USER: ${userTitle.value}`,
-    subTitle: `ID: ${userIdForDisplay.value}`,
-    stats: [{
+    subTitle: `ID: ${userIdentity.value?.userIdForDisplay || route.params.userId}`,
+    stats: stats ? [{
       label: 'Skills',
-      count: projectUserState.numSkills,
+      count: stats.numSkills,
       icon: 'fas fa-graduation-cap skills-color-skills',
     }, {
       label: 'Points',
-      count: projectUserState.userTotalPoints,
+      count: stats.userTotalPoints,
       icon: 'far fa-arrow-alt-circle-up skills-color-points',
-    }],
+    }] : [],
   }
 })
 
@@ -55,39 +58,6 @@ const navItems = computed(() => {
     { name: 'Performed Skills', iconClass: 'fa-award skills-color-events', page: 'UserSkillEvents' },
   ];
 })
-
-onMounted(() => {
-  projectUserState.loadUserDetailsState(route.params.projectId, route.params.userId)
-  loadUserInfo()
-})
-
-
-const loadUserInfo = () => {
-  userTitle.value = route.params.userId;
-  userIdForDisplay.value =route.params.userId;
-  let userTags = Promise.resolve();
-
-  if (appConfig.userPageTagsToDisplay) {
-    userTags = UsersService.getUserTags(route.params.projectId, route.params.userId).then((response) => {
-      tags.value = processUserTags(response);
-    });
-  }
-  UsersService.isUserArchived(route.params.projectId, route.params.userId).then((result) => {
-    isUserArchived.value = result
-  })
-
-  const userDetails = UsersService.getUserInfo(route.params.projectId, route.params.userId)
-    .then((result) => {
-      userIdForDisplay.value = result.userIdForDisplay
-      userTitle.value = result.first && result.last ? `${result.first} ${result.last}` : result.userIdForDisplay
-      return projectUserState.loadUserDetailsState(route.params.projectId, route.params.userId)
-    })
-
-
-  Promise.all([userTags, userDetails]).finally(() => {
-    isLoading.value = false;
-  });
-}
 
 const processUserTags = (userTags) =>{
   const userPageTags = appConfig.userPageTagsToDisplay;
@@ -114,6 +84,50 @@ const processUserTags = (userTags) =>{
   });
   return processedTags;
 }
+
+watch([() => route.params.projectId, () => route.params.userId], async ([projectId, userId], _, onCleanup) => {
+  isLoading.value = true
+  userIdentity.value = null
+  userTitle.value = userId || ''
+  isUserArchived.value = false
+  tags.value = []
+  if (!projectId || !userId) {
+    return
+  }
+
+  const deactivateUser = projectUserState.activateUser(projectId, userId)
+  let active = true
+  onCleanup(() => {
+    active = false
+    deactivateUser()
+  })
+  const isCurrent = () => active && projectId === route.params.projectId && userId === route.params.userId
+
+  const userDetails = UsersService.getUserInfo(projectId, userId).then((result) => {
+    if (isCurrent()) {
+      userIdentity.value = { projectId, routeUserId: userId, userId: result.userId, userIdForDisplay: result.userIdForDisplay }
+      userTitle.value = result.first && result.last ? `${result.first} ${result.last}` : result.userIdForDisplay
+    }
+  })
+  const archivedStatus = UsersService.isUserArchived(projectId, userId).then((result) => {
+    if (isCurrent()) {
+      isUserArchived.value = result
+    }
+  })
+  const userTags = appConfig.userPageTagsToDisplay
+    ? UsersService.getUserTags(projectId, userId).then((result) => {
+      if (isCurrent()) {
+        tags.value = processUserTags(result)
+      }
+    })
+    : undefined
+  const metrics = projectUserState.loadUserDetailsState(projectId, userId)
+
+  await Promise.allSettled([userDetails, archivedStatus, userTags, metrics])
+  if (isCurrent()) {
+    isLoading.value = false
+  }
+}, { immediate: true })
 
 </script>
 

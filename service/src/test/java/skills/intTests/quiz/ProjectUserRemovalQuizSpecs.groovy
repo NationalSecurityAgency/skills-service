@@ -23,8 +23,10 @@ import skills.intTests.utils.QuizDefFactory
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsService
 import skills.services.LockingService
+import skills.storage.model.ArchivedUser
 import skills.storage.model.SkillDef.SelfReportingType
 import skills.storage.model.auth.RoleName
+import skills.storage.repos.ArchivedUsersRepo
 import skills.storage.repos.UserAchievedLevelRepo
 import spock.util.concurrent.PollingConditions
 
@@ -42,6 +44,7 @@ class ProjectUserRemovalQuizSpecs extends QuizSkillAchievementsBaseIntSpec {
 
     @Autowired DataSource dataSource
     @Autowired UserAchievedLevelRepo userAchievedLevelRepo
+    @Autowired ArchivedUsersRepo archivedUsersRepo
     @Autowired PlatformTransactionManager transactionManager
     @Autowired LockingService lockingService
 
@@ -243,10 +246,10 @@ class ProjectUserRemovalQuizSpecs extends QuizSkillAchievementsBaseIntSpec {
             projectAdmin.addLearningPathPrerequisite('TestProject1', blockedSkill.skillId, prerequisite.skillId)
             report = projectAdmin.addSkill(blockedSkill, learner.userName)
         }
-        // Archived activity is hidden from metrics; verify the row is visible before archiving.
+        // Archived activity is hidden from metrics; verify the row is visible before seeding a legacy archive.
         assert projectAdmin.getMetricsData('TestProject1', 'skillEventsOverTimeChartBuilder', metricsProps).allEvents*.num.sum(0) == (localActivity ? 1 : 0)
         if (archived) {
-            projectAdmin.archiveUsers([learner.userName], 'TestProject1')
+            archivedUsersRepo.save(new ArchivedUser(projectId: 'TestProject1', userId: learner.userName))
         }
         Long actionsBefore = projectAdmin.getUserActionsForProject('TestProject1').totalCount
 
