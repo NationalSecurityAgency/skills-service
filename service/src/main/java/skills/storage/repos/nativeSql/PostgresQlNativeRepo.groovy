@@ -288,8 +288,7 @@ class PostgresQlNativeRepo {
             sd.project_id = :projectId
         )
         INSERT INTO user_achievement (user_id, project_id, skill_id, skill_ref_id, notified, points_when_achieved)
-        SELECT ua.user_id, ''' +"'$projectId', '$badgeId', $badgeRowId, '${notified.toString()}', -1"+
-        '''
+        SELECT ua.user_id, :projectId, :badgeId, :badgeRowId, :notified, -1
         FROM user_achievement ua 
         WHERE ua.skill_ref_id IN (SELECT childId FROM badgeSkills) AND
         NOT EXISTS (
@@ -329,6 +328,8 @@ class PostgresQlNativeRepo {
         Query query = entityManager.createNativeQuery(q);
         query.setParameter('projectId', projectId)
         query.setParameter('badgeId', badgeId)
+        query.setParameter('badgeRowId', badgeRowId)
+        query.setParameter('notified', notified.toString())
 
         if (participantLimited) {
             query.setParameter('communityKey', communityKey)
@@ -365,7 +366,7 @@ class PostgresQlNativeRepo {
         INSERT INTO user_achievement (user_id, skill_id, skill_ref_id, notified, points_when_achieved)
         '''
 
-        final String selectFrag = '''SELECT ua.user_id, ''' +"'$badgeId', $badgeRowId, '${notified.toString()}', -1 "
+        final String selectFrag = 'SELECT ua.user_id, :badgeId, :badgeRowId, :notified, -1'
 
         final String skillDateFrag = '''
         AND
@@ -434,10 +435,10 @@ class PostgresQlNativeRepo {
         }
 
         Query query = entityManager.createNativeQuery(q);
-        if (includeSkills || includeLevels) {
-            query.setParameter('badgeId', badgeId)
-        }
-        if (includeDates) {
+        query.setParameter('badgeId', badgeId)
+        query.setParameter('badgeRowId', badgeRowId)
+        query.setParameter('notified', notified.toString())
+        if (includeSkills && includeDates) {
             query.setParameter('start', start)
             query.setParameter('end', end)
         }
