@@ -153,13 +153,16 @@ const loadPdf = () => {
   })
 }
 
-const renderWithDebounce = useDebounceFn((pageNum, newWidth) => {
-  renderPage(pageNum, newWidth)
+const renderAfterWidthChange = useDebounceFn(() => {
+  // The slide or fullscreen state may have changed while this render was pending.
+  if (!isFullscreen.value) {
+    renderPage(currentPage.value)
+  }
 }, 350)
 
 watch(() => props.maxWidth, () => {
-  if (!isInitLoading.value) {
-    renderWithDebounce(currentPage.value, null)
+  if (!isInitLoading.value && !isFullscreen.value) {
+    renderAfterWidthChange()
   }
 })
 
