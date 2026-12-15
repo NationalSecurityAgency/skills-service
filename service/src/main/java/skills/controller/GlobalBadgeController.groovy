@@ -98,6 +98,8 @@ class GlobalBadgesController {
         SkillsValidator.isNotBlank(badgeId, "Badge Id")
         badgeRequest.badgeId = badgeRequest.badgeId ?: badgeId
         SkillsValidator.isNotBlank(badgeRequest?.name, "Badge Name")
+        SkillsValidator.isTrue(badgeRequest.startDate == null && badgeRequest.endDate == null,
+                "Start and end dates are not supported for global badges.", null, badgeId)
 
         IdFormatValidator.validate(badgeRequest.badgeId)
 

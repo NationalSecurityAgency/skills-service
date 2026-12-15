@@ -16,6 +16,7 @@
 package skills.intTests.badges
 
 import org.springframework.core.io.ClassPathResource
+import org.springframework.http.HttpStatus
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsFactory
@@ -136,6 +137,43 @@ class GlobalBadgeEditSpecs extends DefaultIntSpec {
         then:
         beforeBadge.requiredProjectLevels.sort(){it.projectId}.collect({"${it.projectId}-${it.level}".toString()}) == ["TestProject1-1", "TestProject2-3"]
         afterBadge.requiredProjectLevels.sort(){it.projectId}.collect({"${it.projectId}-${it.level}".toString()}) == ["TestProject1-1"]
+    }
+
+    def 'reject dates when publishing a level-only global badge'() {
+        Map project = SkillsFactory.createProject()
+        Map badge = SkillsFactory.createBadge()
+        skillsService.createProject(project)
+        skillsService.createGlobalBadge(badge)
+        skillsService.assignProjectLevelToGlobalBadge(projectId: project.projectId, badgeId: badge.badgeId, level: '1')
+
+        Date today = new Date()
+        Map publishRequest = badge + [enabled: 'true', startDate: hasStartDate ? today + 1 : null,
+                                      endDate: hasEndDate ? today + 2 : null]
+
+        when:
+        skillsService.updateGlobalBadge(publishRequest)
+
+        then:
+        SkillsClientException ex = thrown()
+        ex.httpStatus == HttpStatus.BAD_REQUEST
+        ex.res.body.errorCode == 'BadParam'
+        ex.res.body.explanation == 'Start and end dates are not supported for global badges.'
+        def savedBadge = skillsService.getGlobalBadge(badge.badgeId)
+        savedBadge.enabled == 'false'
+        savedBadge.startDate == null
+        savedBadge.endDate == null
+
+        when:
+        skillsService.updateGlobalBadge(badge + [enabled: 'true'])
+
+        then:
+        skillsService.getGlobalBadge(badge.badgeId).enabled == 'true'
+
+        where:
+        hasStartDate | hasEndDate
+        true         | true
+        true         | false
+        false        | true
     }
 
     def "get project's levels"() {
