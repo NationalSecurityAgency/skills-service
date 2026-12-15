@@ -1,21 +1,15 @@
 #!/usr/bin/env bash
 
-print_and_mask() {
+log_options() {
   local label=$1
   shift
-  local prop key
-  local -a props=()
   local IFS=,
 
-  for prop in "$@"; do
-    key=${prop%%=*}
-    if [[ "$DEBUG_MODE" != true && "$prop" == *=* &&
-      ( "$key" == *[Pp][Aa][Ss][Ss]* || "$key" == *client-secret* ) ]]; then
-      prop="${key}=******"
-    fi
-    props+=("$prop")
-  done
-  printf '%s=[%s]\n' "$label" "${props[*]}"
+  if [[ "$DEBUG_MODE" == true ]]; then
+    printf '%s=[%s]\n' "$label" "$*"
+  else
+    printf '%s: %d entries\n' "$label" "$#"
+  fi
 }
 
 echo "Starting Skills Service"
@@ -24,7 +18,7 @@ echo "Starting Skills Service"
 IFS=$' \t\n' read -r -d '' -a debug_opts <<< "$DEBUG_OPTS" || true
 IFS=$' \t\n' read -r -d '' -a extra_java_opts <<< "$EXTRA_JAVA_OPTS" || true
 IFS=$' \t\n' read -r -d '' -a java_opts <<< "$JAVA_OPTS" || true
-print_and_mask EXTRA_JAVA_OPTS "${extra_java_opts[@]}"
+log_options EXTRA_JAVA_OPTS "${extra_java_opts[@]}"
 java_opts=("${extra_java_opts[@]}" "${java_opts[@]}" -Dlogging.file=/logs/webapp.log)
 
 if [[ -z "${JAVA_OPTS_FILES}" ]]; then
@@ -41,7 +35,7 @@ else
     done < "$opts_file" || exit 1
   done
 fi
-print_and_mask JAVA_OPTS "${java_opts[@]}"
+log_options JAVA_OPTS "${java_opts[@]}"
 
 if [[ -z "${SPRING_PROPS_FILES}" ]]; then
   echo "Optional SPRING_PROPS_FILES is not set"
@@ -60,8 +54,13 @@ fi
 
 # Support both \n and unescaped commas as property separators.
 spring_properties=$(printf '%b\n' "$SPRING_PROPS" | sed -r 's$([^\])[,]\s?$\1\n$g; s$\\,$,$g') || exit 1
-mapfile -t spring_props <<< "$spring_properties"
-print_and_mask SPRING_PROPS "${spring_props[@]}"
+spring_props=()
+if [[ -n "$spring_properties" ]]; then
+  # Normalize line endings for the log only; keep the generated file as-is.
+  spring_log=${spring_properties//$'\r\n'/$'\n'}
+  mapfile -t spring_props <<< "${spring_log//$'\r'/$'\n'}"
+fi
+log_options SPRING_PROPS "${spring_props[@]}"
 printf '%s\n' "$spring_properties" >> application.properties || exit 1
 
 pid=0
