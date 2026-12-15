@@ -19,6 +19,13 @@ const unsupportedInlineHtml = /^<(?:\/?pre(?=[\s/>])|[!?])/i
 export function inlineHtmlEditorPlugin() {
   return {
     markdownParsers: {
+      htmlBlock(node, { entering }) {
+        if (entering) {
+          // The WYSIWYG converter expects the tag at the start of the parsed block.
+          // Normalize only the parsed HTML, leaving the Markdown source intact.
+          node.literal = node.literal.trimStart()
+        }
+      },
       document(root, { entering }) {
         if (entering) {
           return
