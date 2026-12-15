@@ -224,7 +224,7 @@ describe('Save State Tests', () => {
 
     cy.get('[data-cy="editProjBtn"]').click();
     cy.get('[data-cy="projectName"]').type(' With Edits')
-    cy.get(descriptionInput).type('description with edits');
+    pasteDescription('description with edits');
     cy.get(descriptionInput).should('have.text', 'description with edits');
     waitForDraft('editProjectDialog-proj1', { projectName: 'proj1 With Edits', description: 'description with edits' });
 
@@ -587,9 +587,17 @@ describe('Save State Tests', () => {
       ],
     });
 
+    // Keep the quiz type unavailable until the page has rendered the Question button.
+    let releaseQuestionsRequest;
+    const questionsCanLoad = new Cypress.Promise((resolve) => { releaseQuestionsRequest = resolve; });
+    cy.intercept({ method: 'GET', url: '/admin/quiz-definitions/quiz1/questions', times: 1 }, (req) => {
+      return questionsCanLoad.then(() => req.continue());
+    });
     cy.visit('/administrator/quizzes/quiz1/')
 
-    cy.get('[data-cy="btn_Questions"]').click()
+    cy.get('[data-cy="btn_Questions"]').should('be.disabled');
+    cy.then(() => { releaseQuestionsRequest(); });
+    cy.get('[data-cy="btn_Questions"]').should('be.enabled').click();
 
     cy.get('[data-cy="questionText"]').contains('My new quiz question')
     cy.get('[data-cy="answer-0"] [data-cy="answerText"]').should('have.value', 'Answer One')

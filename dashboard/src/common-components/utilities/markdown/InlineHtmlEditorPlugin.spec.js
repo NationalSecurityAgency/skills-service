@@ -69,6 +69,29 @@ describe('Description editor inline HTML compatibility', () => {
     expect(renderedContent().querySelector('p')?.textContent).toBe('Before example after.')
   })
 
+  describe.each(['wysiwyg', 'markdown'])('recovering drafts opened in %s mode', (initialEditType) => {
+    it.each([
+      ['an unfinished comment', ' <!-- draft note\n\nKeep this text &amp; its spelling',
+        ['<!-- draft note', '', 'Keep this text &amp; its spelling']],
+      ['an unfinished tag', ' <div title="unfinished\n\n**After**',
+        ['<div title="unfinished', 'After']],
+    ])('keeps %s and the remaining draft editable', (_, draft, expectedParagraphs) => {
+      const markdown = `**Before**\n\n${draft}`
+      createEditor(markdown, initialEditType)
+      if (initialEditType === 'markdown') {
+        expect(editor.getMarkdown()).toBe(markdown)
+        editor.changeMode('wysiwyg', true)
+      }
+
+      const editable = host.querySelector('.toastui-editor-ww-container [contenteditable="true"]')
+      expect(editable.querySelector('strong')?.textContent).toBe('Before')
+      expect(Array.from(editable.querySelectorAll('p'), (paragraph) => paragraph.textContent)).toEqual([
+        'Before',
+        ...expectedParagraphs,
+      ])
+    })
+  })
+
   it.each([
     ['a standalone HTML pre block', '<pre>first\nsecond</pre>', 'pre code', 'first\nsecond'],
     ['inline code', 'Example: `<pre>example</pre>`.', 'p code', '<pre>example</pre>'],
