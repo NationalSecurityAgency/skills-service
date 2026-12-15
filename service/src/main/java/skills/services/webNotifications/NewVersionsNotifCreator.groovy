@@ -55,10 +55,11 @@ class NewVersionsNotifCreator {
                                 showUntil: Date.parse('yyyy-MM-dd', '2027-01-30'),
                                 lookupId: "new-versions-13",
                                 title: "Version 5.1 Released",
-                                notification: """- Switch between Compact and Expanded views on project and subject progress pages
-- Follow the Up Next link after completing a skill or project badge
-- Copy questions between quizzes or between surveys that you administer
-- Receive credit for imported Skills Catalog skills when you visit the project's Progress and Rankings page or earn a point in the project
+                                notification: """- **Learners:** Switch between **Compact** and **Expanded** views on project and subject progress pages
+- **Learners:** Follow the **Up Next** link after completing a skill or project badge
+- **Learners:** Your Skills Catalog progress carries over to projects you participate in.
+- **Admins:** Project metrics and rankings now reflect only your training participants.
+- **Admins:** Copy questions between quizzes or between surveys you administer
 - [Learn More]({{docsRootHost}}/release-notes/skills-service.html#_5-1)
 """)
                 ),
