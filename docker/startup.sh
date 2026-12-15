@@ -24,9 +24,10 @@ java_opts=("${extra_java_opts[@]}" "${java_opts[@]}" -Dlogging.file=/logs/webapp
 if [[ -z "${JAVA_OPTS_FILES}" ]]; then
   echo "Optional JAVA_OPTS_FILES is not set"
 else
-  IFS=$' \t\n,' read -r -d '' -a java_opts_files <<< "$JAVA_OPTS_FILES" || true
+  # File lists accept comma- or whitespace-separated paths and glob patterns.
+  # shellcheck disable=SC2206
+  java_opts_files=(${JAVA_OPTS_FILES//,/ })
   for opts_file in "${java_opts_files[@]}"; do
-    [[ -n "$opts_file" ]] || continue
     printf 'Loading Java environment variables from JAVA_OPTS_FILES=[%s]\n' "$opts_file"
     while IFS= read -r line || [[ -n "$line" ]]; do
       if [[ -n "$line" ]]; then
@@ -40,9 +41,10 @@ log_options JAVA_OPTS "${java_opts[@]}"
 if [[ -z "${SPRING_PROPS_FILES}" ]]; then
   echo "Optional SPRING_PROPS_FILES is not set"
 else
-  IFS=$' \t\n,' read -r -d '' -a spring_props_files <<< "$SPRING_PROPS_FILES" || true
+  # As with JAVA_OPTS_FILES, expand globs in the file list only.
+  # shellcheck disable=SC2206
+  spring_props_files=(${SPRING_PROPS_FILES//,/ })
   for props_file in "${spring_props_files[@]}"; do
-    [[ -n "$props_file" ]] || continue
     printf 'Loading Spring properties from SPRING_PROPS_FILES=[%s]\n' "$props_file"
     while IFS= read -r line || [[ -n "$line" ]]; do
       if [[ -n "$line" ]]; then
