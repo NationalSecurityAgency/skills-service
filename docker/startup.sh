@@ -1,82 +1,79 @@
 #!/usr/bin/env bash
 
 print_and_mask() {
-  PROPS_TO_PRINT=$1
-  LABEL=$2
-  if [ "$DEBUG_MODE" == true ]
-  then
-    FORMATTED=$PROPS_TO_PRINT
-  else
-    PROPS=(${PROPS_TO_PRINT//,/ })
+  local label=$1
+  shift
+  local prop key
+  local -a props=()
+  local IFS=,
 
-    for PROP in "${!PROPS[@]}"; do
-      PROPS[$PROP]=$(sed -e 's/\(.*[pP]ass.*=\)\(.*\)/\1******/' <<< "${PROPS[$PROP]}")
-      PROPS[$PROP]=$(sed -e 's/\(.*client-secret.*=\)\(.*\)/\1******/' <<< "${PROPS[$PROP]}")
-    done
-
-    FORMATTED=$(printf ",%s" "${PROPS[@]}")
-    FORMATTED=${FORMATTED:1}
-  fi
-  echo -e "${LABEL}=[${FORMATTED}]"
+  for prop in "$@"; do
+    key=${prop%%=*}
+    if [[ "$DEBUG_MODE" != true && "$prop" == *=* &&
+      ( "$key" == *[Pp][Aa][Ss][Ss]* || "$key" == *client-secret* ) ]]; then
+      prop="${key}=******"
+    fi
+    props+=("$prop")
+  done
+  printf '%s=[%s]\n' "$label" "${props[*]}"
 }
 
 echo "Starting Skills Service"
-JAVA_OPTS="${JAVA_OPTS} -Dlogging.file=/logs/webapp.log"
 
-print_and_mask "${EXTRA_JAVA_OPTS}", "EXTRA_JAVA_OPTS"
-if [ ! -z "${EXTRA_JAVA_OPTS}" ]
-then
-    JAVA_OPTS="${EXTRA_JAVA_OPTS} ${JAVA_OPTS}"
-fi
+# Environment options are whitespace-separated. Keep file-supplied options as one argument per line.
+IFS=$' \t\n' read -r -d '' -a debug_opts <<< "$DEBUG_OPTS" || true
+IFS=$' \t\n' read -r -d '' -a extra_java_opts <<< "$EXTRA_JAVA_OPTS" || true
+IFS=$' \t\n' read -r -d '' -a java_opts <<< "$JAVA_OPTS" || true
+print_and_mask EXTRA_JAVA_OPTS "${extra_java_opts[@]}"
+java_opts=("${extra_java_opts[@]}" "${java_opts[@]}" -Dlogging.file=/logs/webapp.log)
 
 if [[ -z "${JAVA_OPTS_FILES}" ]]; then
-   echo "Optional JAVA_OPTS_FILES is not set"
+  echo "Optional JAVA_OPTS_FILES is not set"
 else
-  for sinleOptsFile in ${JAVA_OPTS_FILES//,/ } ; do
-     echo "Loading Java environment variables from JAVA_OPTS_FILES=[${sinleOptsFile}]"
-     OLDIFS=$IFS; IFS=$'\n';
-     for textLine in $(cat $sinleOptsFile) ; do
-      JAVA_OPTS="${JAVA_OPTS} -D${textLine}"
-     done
-     IFS=$OLDIFS
+  IFS=$' \t\n,' read -r -d '' -a java_opts_files <<< "$JAVA_OPTS_FILES" || true
+  for opts_file in "${java_opts_files[@]}"; do
+    [[ -n "$opts_file" ]] || continue
+    printf 'Loading Java environment variables from JAVA_OPTS_FILES=[%s]\n' "$opts_file"
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      if [[ -n "$line" ]]; then
+        java_opts+=("-D${line}")
+      fi
+    done < "$opts_file" || exit 1
   done
 fi
-print_and_mask "${JAVA_OPTS}", "JAVA_OPTS"
+print_and_mask JAVA_OPTS "${java_opts[@]}"
 
 if [[ -z "${SPRING_PROPS_FILES}" ]]; then
-   echo "Optional SPRING_PROPS_FILES is not set"
+  echo "Optional SPRING_PROPS_FILES is not set"
 else
-  for sinleOptsFile in ${SPRING_PROPS_FILES//,/ } ; do
-     echo "Loading Spring properties from SPRING_PROPS_FILES=[${sinleOptsFile}]"
-      OLDIFS=$IFS; IFS=$'\n';
-        springProps=()
-        for textLine in $(cat $sinleOptsFile) ; do
-          springProps+=("${textLine}")
-        done
-        IFS=","
-        if [[ -z "${SPRING_PROPS}" ]]; then
-          SPRING_PROPS="${springProps[*]}"
-        else
-          SPRING_PROPS="${SPRING_PROPS},${springProps[*]}"
-        fi
-        IFS=$OLDIFS
+  IFS=$' \t\n,' read -r -d '' -a spring_props_files <<< "$SPRING_PROPS_FILES" || true
+  for props_file in "${spring_props_files[@]}"; do
+    [[ -n "$props_file" ]] || continue
+    printf 'Loading Spring properties from SPRING_PROPS_FILES=[%s]\n' "$props_file"
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      if [[ -n "$line" ]]; then
+        SPRING_PROPS="${SPRING_PROPS:+${SPRING_PROPS},}${line}"
+      fi
+    done < "$props_file" || exit 1
   done
 fi
-print_and_mask "${SPRING_PROPS}", "SPRING_PROPS"
 
-# support both \n and , as a prop separator
-echo -e $SPRING_PROPS | sed -r 's$([^\])[,]\s?$\1\n$g; s$\\,$,$g' >> application.properties
+# Support both \n and unescaped commas as property separators.
+spring_properties=$(printf '%b\n' "$SPRING_PROPS" | sed -r 's$([^\])[,]\s?$\1\n$g; s$\\,$,$g') || exit 1
+mapfile -t spring_props <<< "$spring_properties"
+print_and_mask SPRING_PROPS "${spring_props[@]}"
+printf '%s\n' "$spring_properties" >> application.properties || exit 1
 
 pid=0
 term_handler() {
   echo "SIGTERM handler was called"
-  if [ $pid -ne 0 ]; then
+  if [ "$pid" -ne 0 ]; then
     # if provided will wait before issuing the kill command,
     # this wait is useful in the distributed deployment when the new requests are stopped, this will
     # then allow some time for the service to honor existing requests before killing it
     if [ -n "${SIGTERM_HANDLER_SLEEP_BEFORE_KILL}" ]; then
-	    echo "SIGTERM handler: Sleep [${SIGTERM_HANDLER_SLEEP_BEFORE_KILL}] seconds before killing"
-      sleep ${SIGTERM_HANDLER_SLEEP_BEFORE_KILL}
+      echo "SIGTERM handler: Sleep [${SIGTERM_HANDLER_SLEEP_BEFORE_KILL}] seconds before killing"
+      sleep "${SIGTERM_HANDLER_SLEEP_BEFORE_KILL}"
     fi
     echo "exec: kill -SIGTERM $pid"
     kill -SIGTERM "$pid"
@@ -87,11 +84,6 @@ term_handler() {
 }
 trap term_handler SIGTERM
 
-java ${DEBUG_OPTS} ${JAVA_OPTS} -jar skills.jar &
+java "${debug_opts[@]}" "${java_opts[@]}" -jar skills.jar &
 pid="$!"
-
-# wait forever
-while true
-do
-  tail -f /dev/null & wait ${!}
-done
+wait "$pid"
