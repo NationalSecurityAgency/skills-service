@@ -49,7 +49,7 @@ class NewVersionsNotifCreator {
         assert docsRootHost // must have it configured
         List<WebNotifWrapper> newVersionsNotifications = [
                 new WebNotifWrapper(
-                        releaseNoLaterThan: Date.parse('yyyy-MM-dd', '2026-12-16'),
+                        releaseNoLaterThan: Date.parse('yyyy-MM-dd', '2026-12-21'),
                         notif: new WebNotification(
                                 notifiedOn: new Date(),
                                 showUntil: Date.parse('yyyy-MM-dd', '2027-01-30'),
