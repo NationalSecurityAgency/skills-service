@@ -139,6 +139,21 @@ class GlobalBadgeEditSpecs extends DefaultIntSpec {
         afterBadge.requiredProjectLevels.sort(){it.projectId}.collect({"${it.projectId}-${it.level}".toString()}) == ["TestProject1-1"]
     }
 
+    def 'reject dates when creating a global badge'() {
+        Map badge = SkillsFactory.createBadge()
+        Date today = new Date()
+
+        when:
+        skillsService.createGlobalBadge(badge + [startDate: today + 1, endDate: today + 2])
+
+        then:
+        SkillsClientException ex = thrown()
+        ex.httpStatus == HttpStatus.BAD_REQUEST
+        ex.res.body.errorCode == 'BadParam'
+        ex.res.body.explanation == 'Start and end dates are not supported for global badges.'
+        !skillsService.doesGlobalBadgeIdExists(badge.badgeId)
+    }
+
     def 'reject dates when publishing a level-only global badge'() {
         Map project = SkillsFactory.createProject()
         Map badge = SkillsFactory.createBadge()
