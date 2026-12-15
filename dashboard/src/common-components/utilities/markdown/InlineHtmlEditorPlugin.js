@@ -14,11 +14,31 @@
  * limitations under the License.
  */
 
+import { escapeText } from 'entities/escape'
+
 const unsupportedInlineHtml = /^<(?:\/?pre(?=[\s/>])|[!?])/i
+// Match the block openers recognized by Toast UI's WYSIWYG converter.
+const htmlTag = /^<(?:[a-z][a-z0-9-]*(?:\s+[a-z_:][a-z0-9:._-]*(?:\s*=\s*(?:[^"'=<>`\x00-\x20]+|'[^']*'|"[^"]*"))?)*\s*\/?|\/[a-z][a-z0-9-]*\s*)>/i
+const htmlComment = /^(?:<! ---->|<!--(?:-?[^>-])(?:-?[^-])*-->)/
+const htmlParagraphBlockType = 6 // CommonMark block type for tags such as <p>.
 
 export function inlineHtmlEditorPlugin() {
   return {
     markdownParsers: {
+      htmlBlock(node, { entering }) {
+        if (entering) {
+          const html = node.literal.trimStart()
+          if (htmlTag.test(html) || htmlComment.test(html)) {
+            node.literal = html
+            return
+          }
+          // Toast UI assumes every HTML block begins with a tag or a comment it can parse.
+          // Render an unfinished block as text, including any lines the parser grouped into it.
+          // Only the parsed block changes; the Markdown editor keeps the original source.
+          node.literal = html.split('\n').map((line) => `<p>${escapeText(line)}</p>`).join('')
+          node.htmlBlockType = htmlParagraphBlockType
+        }
+      },
       document(root, { entering }) {
         if (entering) {
           return

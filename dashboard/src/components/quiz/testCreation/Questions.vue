@@ -412,6 +412,7 @@ const actionsMenu = ref([
         </Menu>
 
         <SkillsButton v-if="!quizConfig.isReadOnlyQuiz && !selectionModeEnabled"
+                      :disabled="isLoading || !quizType"
                       @click="openNewQuestionModal()"
                       icon="fas fa-plus-circle"
                       outlined
@@ -493,6 +494,7 @@ const actionsMenu = ref([
           <div class="flex justify-end flex-wrap p-4">
             <SkillsButton @click="openNewQuestionModal()"
                           v-if="!selectionModeEnabled"
+                          :disabled="isLoading || !quizType"
                           icon="fas fa-plus-circle"
                           outlined
                           size="small"
