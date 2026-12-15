@@ -12,6 +12,16 @@ log_options() {
   fi
 }
 
+read_config_file() {
+  local path=$1
+
+  if [[ ! -f "$path" ]]; then
+    printf 'Startup configuration path is not a regular file: %s\n' "$path" >&2
+    return 1
+  fi
+  cat -- "$path"
+}
+
 echo "Starting Skills Service"
 
 # Environment options are whitespace-separated. Keep file-supplied options as one argument per line.
@@ -29,11 +39,12 @@ else
   java_opts_files=(${JAVA_OPTS_FILES//,/ })
   for opts_file in "${java_opts_files[@]}"; do
     printf 'Loading Java environment variables from JAVA_OPTS_FILES=[%s]\n' "$opts_file"
-    while IFS= read -r line || [[ -n "$line" ]]; do
+    file_contents=$(read_config_file "$opts_file") || exit 1
+    while IFS= read -r line; do
       if [[ -n "$line" ]]; then
         java_opts+=("-D${line}")
       fi
-    done < "$opts_file" || exit 1
+    done <<< "$file_contents"
   done
 fi
 log_options JAVA_OPTS "${java_opts[@]}"
@@ -46,11 +57,12 @@ else
   spring_props_files=(${SPRING_PROPS_FILES//,/ })
   for props_file in "${spring_props_files[@]}"; do
     printf 'Loading Spring properties from SPRING_PROPS_FILES=[%s]\n' "$props_file"
-    while IFS= read -r line || [[ -n "$line" ]]; do
+    file_contents=$(read_config_file "$props_file") || exit 1
+    while IFS= read -r line; do
       if [[ -n "$line" ]]; then
         SPRING_PROPS="${SPRING_PROPS:+${SPRING_PROPS},}${line}"
       fi
-    done < "$props_file" || exit 1
+    done <<< "$file_contents"
   done
 fi
 
