@@ -56,7 +56,7 @@ class QueryUserCriteriaHelper {
                               and role_name = 'ROLE_PRIVATE_PROJECT_USER'
                               and EXISTS(SELECT 1 FROM settings s WHERE s.setting = 'invite_only' and s.value = 'true' and s.project_id = :projectId))
                 where user_id not in (select au.user_id from archived_users au where au.project_id = :projectId)
-                AND user_id NOT IN (SELECT DISTINCT nsk.user_id FROM user_achievement nsk WHERE nsk.skill_id IN (:notSkillIds))
+                 AND user_id NOT IN (SELECT DISTINCT nsk.user_id FROM user_achievement nsk WHERE nsk.project_id = :projectId AND nsk.skill_id IN (:notSkillIds))
                
                         '''
         }
@@ -87,14 +87,15 @@ class QueryUserCriteriaHelper {
             queryUsersCriteria.subjectLevels.eachWithIndex{ SubjectLevelCriteria entry, int i ->
                 String joinAlias = "sl${i}"
                 sql += """
-                JOIN user_achievement ${joinAlias}  on ua.user_id = ${joinAlias}.user_id 
-                AND ${joinAlias}.skill_id = :subjectId_${i} AND ${joinAlias}.level >= :subjectLevel_${i}
+                 JOIN user_achievement ${joinAlias} ON ua.user_id = ${joinAlias}.user_id
+                 AND ${joinAlias}.project_id = :projectId
+                 AND ${joinAlias}.skill_id = :subjectId_${i} AND ${joinAlias}.level >= :subjectLevel_${i}
                 """
             }
         }
         sql += " WHERE ua.project_id = :projectId and ua.user_id not in (select au.user_id from archived_users au where au.project_id = :projectId) "
         if (queryUsersCriteria.notAchievedSkillIds) {
-            sql += 'AND ua.user_id NOT IN (SELECT DISTINCT nsk.user_id FROM user_achievement nsk WHERE nsk.skill_id IN (:notSkillIds))'
+            sql += 'AND ua.user_id NOT IN (SELECT DISTINCT nsk.user_id FROM user_achievement nsk WHERE nsk.project_id = :projectId AND nsk.skill_id IN (:notSkillIds))'
         }
 
         return sql
@@ -134,7 +135,7 @@ class QueryUserCriteriaHelper {
                               and role_name = 'ROLE_PRIVATE_PROJECT_USER'
                               and EXISTS(SELECT 1 FROM settings s WHERE s.setting = 'invite_only' and s.value = 'true' and s.project_id = :projectId))
                 where user_id not in (select au.user_id from archived_users au where au.project_id = :projectId)
-                AND user_id NOT IN (SELECT DISTINCT nsk.user_id FROM user_achievement nsk WHERE nsk.skill_id IN (:notSkillIds))'''
+                 AND user_id NOT IN (SELECT DISTINCT nsk.user_id FROM user_achievement nsk WHERE nsk.project_id = :projectId AND nsk.skill_id IN (:notSkillIds))'''
         }
 
         String sql = 'SELECT DISTINCT ua.user_id FROM user_achievement ua '
@@ -163,14 +164,15 @@ class QueryUserCriteriaHelper {
             queryUsersCriteria.subjectLevels.eachWithIndex{ SubjectLevelCriteria entry, int i ->
                 String joinAlias = "sl${i}"
                 sql += """
-            JOIN user_achievement ${joinAlias}  on ua.user_id = ${joinAlias}.user_id 
-            AND ${joinAlias}.skill_id = :subjectId_${i} AND ${joinAlias}.level >= :subjectLevel_${i}
+             JOIN user_achievement ${joinAlias} ON ua.user_id = ${joinAlias}.user_id
+             AND ${joinAlias}.project_id = :projectId
+             AND ${joinAlias}.skill_id = :subjectId_${i} AND ${joinAlias}.level >= :subjectLevel_${i}
             """
             }
         }
         sql += " WHERE ua.project_id = :projectId and ua.user_id not in (select au.user_id from archived_users au where au.project_id = :projectId) "
         if (queryUsersCriteria.notAchievedSkillIds) {
-            sql += 'AND ua.user_id NOT IN (SELECT DISTINCT nsk.user_id FROM user_achievement nsk WHERE nsk.skill_id IN (:notSkillIds))'
+            sql += 'AND ua.user_id NOT IN (SELECT DISTINCT nsk.user_id FROM user_achievement nsk WHERE nsk.project_id = :projectId AND nsk.skill_id IN (:notSkillIds))'
         }
 
         return sql
