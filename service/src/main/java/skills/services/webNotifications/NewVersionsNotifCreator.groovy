@@ -49,6 +49,20 @@ class NewVersionsNotifCreator {
         assert docsRootHost // must have it configured
         List<WebNotifWrapper> newVersionsNotifications = [
                 new WebNotifWrapper(
+                        releaseNoLaterThan: Date.parse('yyyy-MM-dd', '2026-12-31'),
+                        notif: new WebNotification(
+                                notifiedOn: new Date(),
+                                showUntil: Date.parse('yyyy-MM-dd', '2027-01-30'),
+                                lookupId: "new-versions-13",
+                                title: "Version 5.1 Released",
+                                notification: """- Switch between Compact and Expanded views on project and subject progress pages
+- Follow the Up Next link after completing a skill or project badge
+- Copy questions between quizzes or between surveys that you administer
+- Receive credit for imported Skills Catalog skills when you visit the project's Progress and Rankings page or earn a point in the project
+- [Learn More]({{docsRootHost}}/release-notes/skills-service.html#_5-1)
+""")
+                ),
+                new WebNotifWrapper(
                         releaseNoLaterThan: Date.parse('yyyy-MM-dd', '2026-10-13'),
                         notif: new WebNotification(
                                 notifiedOn: new Date(),
