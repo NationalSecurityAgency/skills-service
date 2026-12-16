@@ -22,7 +22,6 @@ import { useSkillsDisplayService } from '@/skills-display/services/UseSkillsDisp
 import { useSkillsDisplayAttributesState } from '@/skills-display/stores/UseSkillsDisplayAttributesState.js';
 import SkillsButton from '@/components/utils/inputForm/SkillsButton.vue';
 import SkillsOverlay from '@/components/utils/SkillsOverlay.vue';
-import SkillsSpinner from '@/components/utils/SkillsSpinner.vue';
 import {useNumberFormat} from "@/common-components/filter/UseNumberFormat.js";
 import {useTimeUtils} from "@/common-components/utilities/UseTimeUtils.js";
 import {usePluralize} from "@/components/utils/misc/UsePluralize.js";
@@ -83,14 +82,12 @@ const sourceProjectId = computed(() => props.skill.crossProject ? props.skill.pr
 const videoPlayerId = computed(() => `skillVideoFor-${props.skill.projectId}-${props.skill.skillId}`)
 const captionsBlob = ref(null)
 const captionsUrl = useObjectUrl(captionsBlob)
-const captionsLoading = ref(false)
 const shouldLoadCaptions = computed(() => !videoCollapsed.value && !props.isLocked &&
   !!props.skill.videoSummary?.videoUrl && props.skill.videoSummary.hasCaptions)
 
 watch([shouldLoadCaptions, () => attributes.projectId, () => props.skill.skillId, sourceProjectId],
   async ([loadCaptions, , skillId, crossProjectId], _, onCleanup) => {
     captionsBlob.value = null
-    captionsLoading.value = loadCaptions
     if (!loadCaptions) return
 
     const controller = new AbortController()
@@ -102,8 +99,6 @@ watch([shouldLoadCaptions, () => attributes.projectId, () => props.skill.skillId
       }
     } catch {
       // Captions are optional; a failed request must not prevent video playback.
-    } finally {
-      if (!controller.signal.aborted) captionsLoading.value = false
     }
   }, { immediate: true })
 
@@ -274,8 +269,7 @@ const pointsLbl = computed(() => pluralize.plural(attributes.pointDisplayNameLow
     <div v-if="!videoCollapsed && !isLocked">
       <div class="flex justify-center" :inert="pendingReport !== null">
         <div :class="{ 'flex-1' : !isConfiguredVideoSize }">
-          <skills-spinner v-if="captionsLoading" :is-loading="true" label="Loading video captions" />
-          <video-player v-else
+          <video-player
                         :key="videoPlayerId"
                         :video-player-id="videoPlayerId"
                         :options="videoConf"

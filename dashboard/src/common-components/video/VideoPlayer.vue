@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 <script setup>
-import {computed, onBeforeUnmount, onMounted, onUnmounted, ref} from 'vue'
+import {computed, onBeforeUnmount, onMounted, onUnmounted, ref, watch} from 'vue'
 import videojs from 'video.js';
 import WatchedSegmentsUtil from '@/common-components/video/WatchedSegmentsUtil';
 import {useStorage} from "@vueuse/core";
@@ -68,6 +68,25 @@ const resolution = computed(() => {
 const isResizing = ref(false);
 
 const hasEnded = ref(false)
+
+// Captions may arrive after the player is mounted, so attach them through
+// Video.js rather than a <track> element that only counts at initialization.
+let captionsTrack = null
+const syncCaptionsTrack = (player, captionsUrl) => {
+  if (captionsTrack) {
+    player.removeRemoteTextTrack(captionsTrack)
+    captionsTrack = null
+  }
+  if (captionsUrl) {
+    captionsTrack = player.addRemoteTextTrack({ kind: 'captions', src: captionsUrl, srclang: 'en', label: 'English' }, false)
+  }
+}
+watch(() => props.options?.captionsUrl, (captionsUrl) => {
+  const player = playerContainer.player
+  if (player && !player.isDisposed()) {
+    syncCaptionsTrack(player, captionsUrl)
+  }
+})
 
 const getVideoDuration = (player) => {
   try {
@@ -165,6 +184,7 @@ onMounted(() => {
       emit('video-ended', watchProgress.value);
     })
     playerContainer.player = player
+    syncCaptionsTrack(player, props.options.captionsUrl)
   });
 
   player.on('resizeEnd', (e, data) => {
@@ -258,7 +278,6 @@ const resetProgress = () => {
                responsive
                controls>
           <source :src="options.url" :type="options.videoType">
-          <track v-if="props.options.captionsUrl" :src="props.options.captionsUrl" kind="captions" srclang="en" label="English">
         </video>
       </div>
     </div>
