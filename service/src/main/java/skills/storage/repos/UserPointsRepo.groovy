@@ -15,6 +15,7 @@
  */
 package skills.storage.repos
 
+import com.fasterxml.jackson.annotation.JsonIgnore
 import groovy.transform.CompileStatic
 import jakarta.persistence.QueryHint
 import org.hibernate.jpa.AvailableHints
@@ -1000,16 +1001,30 @@ WHERE
 ) '''
 
     static final String FIND_DISTINCT_USERS_SQL = PROJECT_USERS_CTE + 'SELECT * FROM project_users'
+    static final String FIND_DISTINCT_USERS_WITH_COUNT_SQL = PROJECT_USERS_CTE + 'SELECT *, count(*) OVER () AS "totalMatchingUsers" FROM project_users'
     static final String COUNT_DISTINCT_USERS_SQL = PROJECT_USERS_CTE + 'SELECT count(*) FROM project_users'
 
-    @Query(value = FIND_DISTINCT_USERS_SQL, countQuery = COUNT_DISTINCT_USERS_SQL, nativeQuery = true)
-    Page<ProjectUser> findDistinctProjectUsersAndUserIdLike(@Param("projectId") String projectId,
-                                                            @Param("usersTableAdditionalUserTagKey") String usersTableAdditionalUserTagKey,
-                                                            @Param("query") String query,
-                                                            @Param("minimumPoints") int minimumPoints,
-                                                            @Param("maximumPoints") int maximumPoints,
-                                                            @Param("userTagFilter") String userTagFilter,
-                                                            Pageable pageable)
+    @Query(value = FIND_DISTINCT_USERS_WITH_COUNT_SQL, nativeQuery = true)
+    List<ProjectUserWithCount> findDistinctProjectUsersAndUserIdLike(@Param("projectId") String projectId,
+                                                                     @Param("usersTableAdditionalUserTagKey") String usersTableAdditionalUserTagKey,
+                                                                     @Param("query") String query,
+                                                                     @Param("minimumPoints") int minimumPoints,
+                                                                     @Param("maximumPoints") int maximumPoints,
+                                                                     @Param("userTagFilter") String userTagFilter,
+                                                                     Pageable pageable)
+
+    interface ProjectUserWithCount extends ProjectUser {
+        @JsonIgnore
+        long getTotalMatchingUsers()
+    }
+
+    @Query(value = COUNT_DISTINCT_USERS_SQL, nativeQuery = true)
+    long countDistinctProjectUsersAndUserIdLike(@Param("projectId") String projectId,
+                                                @Param("usersTableAdditionalUserTagKey") String usersTableAdditionalUserTagKey,
+                                                @Param("query") String query,
+                                                @Param("minimumPoints") int minimumPoints,
+                                                @Param("maximumPoints") int maximumPoints,
+                                                @Param("userTagFilter") String userTagFilter)
 
     @QueryHints(
             @QueryHint(name = AvailableHints.HINT_FETCH_SIZE, value = "100")

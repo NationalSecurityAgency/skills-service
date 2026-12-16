@@ -118,6 +118,33 @@ class ProjectParticipantUsersSpecs extends CatalogIntSpec {
         'totalPoints' | true
     }
 
+    def "project user pagination preserves the exact filtered total on full and empty pages"() {
+        Map fixture = nativeFixture()
+        String projectId = fixture.project.projectId
+        List<String> users = getRandomUsers(3).sort(false)
+        skillsService.addSkill(fixture.skill, users[0])
+        skillsService.addSkill(fixture.skill, users[1])
+        createService(users[2]).initializeProjectProgress(projectId)
+
+        when:
+        Map fullPage = skillsService.getProjectUsers(projectId, 1, 1, 'userId', true, '', 1)
+        Map emptyFirstPage = skillsService.getProjectUsers(projectId, 1, 1, 'userId', true, '', 100)
+        Map outOfRangePage = skillsService.getProjectUsers(projectId, 1, 3, 'userId', true, '', 1)
+
+        then:
+        fullPage.count == 2
+        fullPage.totalCount == 2
+        fullPage.data*.userId == [users[0]]
+        !fullPage.data[0].containsKey('totalMatchingUsers')
+        emptyFirstPage.count == 0
+        emptyFirstPage.totalCount == 0
+        emptyFirstPage.data == []
+        outOfRangePage.count == 2
+        outOfRangePage.totalCount == 2
+        outOfRangePage.data == []
+        [fullPage, emptyFirstPage, outOfRangePage]*.totalPoints == [200, 200, 200]
+    }
+
     def "project name tag and positive progress filters match Excel including small and zero totals"() {
         Map fixture = nativeFixture(withSkill, 10)
         List<String> users = getRandomUsers(2)

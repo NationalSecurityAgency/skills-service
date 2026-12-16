@@ -43,6 +43,7 @@ import skills.storage.repos.SkillApprovalRepo
 import skills.storage.repos.SkillDefRepo
 import skills.storage.repos.UserAchievedLevelRepo
 import skills.storage.repos.UserPointsRepo
+import skills.storage.repos.UserPointsRepo.ProjectUserWithCount
 import skills.storage.repos.UserTagRepo
 import skills.storage.repos.nativeSql.PostgresQlNativeRepo
 
@@ -153,12 +154,19 @@ class AdminUsersService {
         userFilter = userFilter ? userFilter.trim() : ''
         Integer totalPoints = projDefRepo.getTotalPointsByProjectId(projectId) ?: 0
         Pair<Integer, Integer> minMax = calcProjectMinMaxPoints(totalPoints, minimumPointsPercent, maximumPointsPercent)
-        Page<ProjectUser> usersPage = findDistinctUsersForProject(projectId, userFilter, pageRequest, minMax.left, minMax.right, userTagFilter)
-        return new TableResultWithTotalPoints(usersPage, totalPoints)
+        List<ProjectUserWithCount> users = findDistinctUsersForProject(projectId, userFilter, pageRequest, minMax.left, minMax.right, userTagFilter)
+        int count = 0
+        if (!users.isEmpty()) {
+            count = (int) users.first().totalMatchingUsers
+        } else if (pageRequest.offset > 0) {
+            // An out-of-range page has no row to carry the window count.
+            count = (int) userPointsRepo.countDistinctProjectUsersAndUserIdLike(projectId, usersTableAdditionalUserTagKey, userFilter, minMax.left, minMax.right, userTagFilter)
+        }
+        return new TableResultWithTotalPoints(users, count, totalPoints)
     }
 
     @Profile
-    private Page<ProjectUser> findDistinctUsersForProject(String projectId, String query, PageRequest pageRequest, int minimumPoints, int maximumPoints, String userTagFilter) {
+    private List<ProjectUserWithCount> findDistinctUsersForProject(String projectId, String query, PageRequest pageRequest, int minimumPoints, int maximumPoints, String userTagFilter) {
         return userPointsRepo.findDistinctProjectUsersAndUserIdLike(projectId, usersTableAdditionalUserTagKey, query, minimumPoints, maximumPoints, userTagFilter, projectUsersPaging(pageRequest))
     }
 
