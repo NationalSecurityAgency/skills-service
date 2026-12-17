@@ -1112,10 +1112,11 @@ class SkillsService {
         wsHelper.apiGet("/projects/${projId}/badges/summary", params)
     }
 
-    def getBadgeSummary(String userId, String projId, String badgeId, int version = -1, boolean global = false){
+    def getBadgeSummary(String userId, String projId, String badgeId, Integer version = null, boolean global = false){
         userId = getUserId(userId)
         String url = "/projects/${projId}/badges/${badgeId}/summary?global=${global}"
-        if (version >= 0) {
+        // Existing global badge callers use -1 to request the server default.
+        if (version != null && (!global || version >= 0)) {
             url += "&version=${version}"
         }
         if (userId) {

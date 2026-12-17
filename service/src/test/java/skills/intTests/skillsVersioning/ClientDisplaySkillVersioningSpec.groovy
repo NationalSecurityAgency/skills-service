@@ -211,7 +211,7 @@ class ClientDisplaySkillVersioningSpec extends DefaultIntSpec {
         }).sort() == ["skill1", "skill2", "skill3", "skill4", "skill5", "skill6"]
     }
 
-    def "badge listing reports progress for requested version #version"() {
+    def "badge listing and details report progress for requested version #version"() {
         SkillsService learner = createService(getRandomUsers(1).first())
         Map project = SkillsFactory.createProject()
         Map subject = SkillsFactory.createSubject()
@@ -234,6 +234,7 @@ class ClientDisplaySkillVersioningSpec extends DefaultIntSpec {
 
         when:
         List<Map> summaries = learner.getBadgesSummary(null, project.projectId, version)
+        Map details = learner.getBadgeSummary(null, project.projectId, badge.badgeId, version)
 
         then:
         summaries.size() == 1
@@ -241,6 +242,11 @@ class ClientDisplaySkillVersioningSpec extends DefaultIntSpec {
         summary.badgeId == badge.badgeId
         summary.numSkillsAchieved == achievedSkills
         summary.numTotalSkills == totalSkills
+
+        details.badgeId == badge.badgeId
+        details.numSkillsAchieved == achievedSkills
+        details.numTotalSkills == totalSkills
+        details.skills*.skillId == skills.take(totalSkills)*.skillId
 
         where:
         version | achievedSkills | totalSkills

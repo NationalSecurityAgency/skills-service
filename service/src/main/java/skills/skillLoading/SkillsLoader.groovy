@@ -458,11 +458,10 @@ class SkillsLoader {
             badgeDefs = badgeDefs.findAll { it.version <= version }
         }
 
-        int childVersion = version >= 0 ? version : Integer.MAX_VALUE
         List<SkillBadgeSummary> badges = badgeDefs.sort({ it.displayOrder }).findAll {
             (it.enabled == null || Boolean.valueOf(it.enabled)) && BadgeUtils.afterStartTime(it)
         }.collect { SkillDefWithExtra badgeDefinition ->
-            loadBadgeSummary(projDef, userId, badgeDefinition, childVersion)
+            loadBadgeSummary(projDef, userId, badgeDefinition, version)
         }
         badges.removeAll{ badgeSummary ->
             BadgeUtils.shouldRollOff(badgeSummary, daysToRollOff) && !badgeSummary.badgeAchieved
@@ -1217,7 +1216,8 @@ class SkillsLoader {
     @Profile
     private SkillBadgeSummary loadBadgeSummary(ProjDef projDef, String userId, SkillDefWithExtra badgeDefinition, Integer version = Integer.MAX_VALUE, boolean loadBadgeDetails = false, boolean loadProjectName = false) {
         List<SkillSummaryParent> skillsRes = []
-        SubjectDataLoader.SkillsData groupChildrenMeta = subjectDataLoader.loadData(userId, projDef?.projectId, badgeDefinition, version, [SkillRelDef.RelationshipType.BadgeRequirement])
+        int childVersion = version >= 0 ? version : Integer.MAX_VALUE
+        SubjectDataLoader.SkillsData groupChildrenMeta = subjectDataLoader.loadData(userId, projDef?.projectId, badgeDefinition, childVersion, [SkillRelDef.RelationshipType.BadgeRequirement])
 
         if (loadBadgeDetails) {
             skillsRes = createSkillSummaries(projDef, groupChildrenMeta.childrenWithPoints, true, userId)?.sort({ it.skill?.toLowerCase() })
