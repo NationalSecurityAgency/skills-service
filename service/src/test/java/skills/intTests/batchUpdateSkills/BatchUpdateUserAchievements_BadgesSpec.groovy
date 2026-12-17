@@ -217,6 +217,104 @@ class BatchUpdateUserAchievements_BadgesSpec extends DefaultIntSpec {
         !achievements_after.findAll( { it.userId == users[4].userName && it.projectId == p1.projectId && it.skillId == badge2.badgeId })
     }
 
+    def "bulk badge awards require the learning-path #prerequisiteType prerequisite"() {
+        given:
+        String projectId = getDefaultProjId(1)
+        List<Map> skills = createSkills(4, 1, 1, 100)
+        Map updatedSkill = skills[0]
+        Map otherRequiredSkill = skills[1]
+        Map prerequisiteSkill = skills[2]
+        Map downstreamSkill = skills[3]
+        updatedSkill.numPerformToCompletion = 2
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), skills)
+
+        Map badge = createBadge(1, 1)
+        skillsService.createBadge(badge)
+        skillsService.assignSkillsToBadge(projectId, badge.badgeId, [updatedSkill.skillId, otherRequiredSkill.skillId])
+        badge.enabled = true
+        skillsService.updateBadge(badge, badge.badgeId)
+
+        String prerequisiteId = prerequisiteSkill.skillId
+        if (prerequisiteType == 'badge') {
+            Map prerequisiteBadge = createBadge(1, 2)
+            skillsService.createBadge(prerequisiteBadge)
+            skillsService.assignSkillsToBadge(projectId, prerequisiteBadge.badgeId, [prerequisiteSkill.skillId])
+            prerequisiteBadge.enabled = true
+            skillsService.updateBadge(prerequisiteBadge, prerequisiteBadge.badgeId)
+            prerequisiteId = prerequisiteBadge.badgeId
+        }
+
+        SkillsService missingPrerequisite = users[0]
+        SkillsService completedPrerequisite = users[1]
+        // Both learners earn progress toward the badge before the prerequisite is added.
+        [missingPrerequisite, completedPrerequisite].each { SkillsService learner ->
+            assert learner.addSkill(updatedSkill).body.skillApplied
+            assert learner.addSkill(otherRequiredSkill).body.skillApplied
+            assert !learner.getBadgeSummary(null, projectId, badge.badgeId).badgeAchieved
+        }
+        assert completedPrerequisite.addSkill(prerequisiteSkill).body.skillApplied
+        skillsService.addLearningPathPrerequisite(projectId, badge.badgeId, prerequisiteId)
+        skillsService.addLearningPathPrerequisite(projectId, downstreamSkill.skillId, badge.badgeId)
+
+        when:
+        skillsService.batchUpdateSkills(projectId, [numPerformToCompletion: 1, skills: [updatedSkill.skillId]])
+
+        def blockedBadge = missingPrerequisite.getBadgeSummary(null, projectId, badge.badgeId)
+        def awardedBadge = completedPrerequisite.getBadgeSummary(null, projectId, badge.badgeId)
+        def blockedReport = missingPrerequisite.addSkill(downstreamSkill).body
+        def acceptedReport = completedPrerequisite.addSkill(downstreamSkill).body
+
+        then:
+        blockedBadge.numSkillsAchieved == 2
+        !blockedBadge.badgeAchieved
+        !blockedReport.skillApplied
+        blockedReport.explanation == "Not all dependent skills have been achieved. Missing achievements for 1 out of 1. Waiting on completion of [${projectId}:${badge.badgeId}]."
+        awardedBadge.numSkillsAchieved == 2
+        awardedBadge.badgeAchieved
+        acceptedReport.skillApplied
+
+        where:
+        prerequisiteType << ['skill', 'badge']
+    }
+
+    def "bulk recalculation withholds a dated badge when its skill prerequisite was completed after the deadline"() {
+        given:
+        String projectId = getDefaultProjId(1)
+        List<Map> skills = createSkills(2, 1, 1, 100)
+        Map requiredSkill = skills[0]
+        Map prerequisiteSkill = skills[1]
+        requiredSkill.numPerformToCompletion = 2
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), skills)
+
+        Date today = new Date()
+        Date withinWindow = today - 10
+        Date afterDeadline = today - 3
+        Map badge = createBadge(1, 1) + [startDate: today - 14, endDate: today - 7]
+        skillsService.createBadge(badge)
+        skillsService.assignSkillsToBadge(projectId, badge.badgeId, [requiredSkill.skillId])
+        badge.enabled = true
+        skillsService.updateBadge(badge, badge.badgeId)
+
+        SkillsService onTime = users[0]
+        SkillsService late = users[1]
+        assert skillsService.addSkill(requiredSkill, onTime.userName, withinWindow).body.skillApplied
+        assert skillsService.addSkill(requiredSkill, late.userName, withinWindow).body.skillApplied
+        assert skillsService.addSkill(prerequisiteSkill, onTime.userName, withinWindow).body.skillApplied
+        assert skillsService.addSkill(prerequisiteSkill, late.userName, afterDeadline).body.skillApplied
+        skillsService.addLearningPathPrerequisite(projectId, badge.badgeId, prerequisiteSkill.skillId)
+
+        when:
+        skillsService.batchUpdateSkills(projectId, [numPerformToCompletion: 1, skills: [requiredSkill.skillId]])
+        def onTimeBadge = onTime.getBadgeSummary(null, projectId, badge.badgeId)
+        def lateBadge = late.getBadgeSummary(null, projectId, badge.badgeId)
+
+        then:
+        onTimeBadge.numSkillsAchieved == 1
+        onTimeBadge.badgeAchieved
+        lateBadge.numSkillsAchieved == 1
+        !lateBadge.badgeAchieved
+    }
+
     def "badges are retained when numPerformToCompletion is increased"() {
         given:
         def p1 = createProject(1)
