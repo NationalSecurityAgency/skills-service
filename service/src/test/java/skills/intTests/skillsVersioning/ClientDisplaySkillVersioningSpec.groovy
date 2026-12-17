@@ -18,6 +18,7 @@ package skills.intTests.skillsVersioning
 import groovy.time.TimeCategory
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.SkillsFactory
+import skills.intTests.utils.SkillsService
 
 class ClientDisplaySkillVersioningSpec extends DefaultIntSpec {
 
@@ -208,6 +209,44 @@ class ClientDisplaySkillVersioningSpec extends DefaultIntSpec {
         skillSummary2.skills.collect({
             it.skillId
         }).sort() == ["skill1", "skill2", "skill3", "skill4", "skill5", "skill6"]
+    }
+
+    def "badge listing reports progress for requested version #version"() {
+        SkillsService learner = createService(getRandomUsers(1).first())
+        Map project = SkillsFactory.createProject()
+        Map subject = SkillsFactory.createSubject()
+        List<Map> skills = SkillsFactory.createSkillsWithDifferentVersions([0, 1, 2])
+        skills.each { Map skill ->
+            skill.pointIncrement = 40
+        }
+        Map badge = SkillsFactory.createBadge()
+
+        skillsService.createProject(project)
+        skillsService.createSubject(subject)
+        skillsService.createSkills(skills)
+        skillsService.createBadge(badge)
+        skills.each { Map skill ->
+            skillsService.assignSkillToBadge([projectId: project.projectId, badgeId: badge.badgeId, skillId: skill.skillId])
+        }
+        badge.enabled = 'true'
+        skillsService.createBadge(badge)
+        skillsService.addSkill(skills[1], learner.userName)
+
+        when:
+        List<Map> summaries = learner.getBadgesSummary(null, project.projectId, version)
+
+        then:
+        summaries.size() == 1
+        Map summary = summaries.first()
+        summary.badgeId == badge.badgeId
+        summary.numSkillsAchieved == achievedSkills
+        summary.numTotalSkills == totalSkills
+
+        where:
+        version | achievedSkills | totalSkills
+        -1      | 1              | 3
+        0       | 0              | 1
+        1       | 1              | 2
     }
 
     def "point history should respect skill versions"() {

@@ -1100,13 +1100,16 @@ class SkillsService {
         wsHelper.apiGet(url)
     }
 
-    def getBadgesSummary(String userId, String projId){
+    def getBadgesSummary(String userId, String projId, Integer version = null){
         userId = getUserId(userId)
-        String url = "/projects/${projId}/badges/summary"
+        Map params = [:]
         if (userId) {
-            url += "?userId=${userId}"
+            params.userId = userId
         }
-        wsHelper.apiGet(url)
+        if (version != null) {
+            params.version = version
+        }
+        wsHelper.apiGet("/projects/${projId}/badges/summary", params)
     }
 
     def getBadgeSummary(String userId, String projId, String badgeId, int version = -1, boolean global = false){

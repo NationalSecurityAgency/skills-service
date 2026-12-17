@@ -458,10 +458,11 @@ class SkillsLoader {
             badgeDefs = badgeDefs.findAll { it.version <= version }
         }
 
+        int childVersion = version >= 0 ? version : Integer.MAX_VALUE
         List<SkillBadgeSummary> badges = badgeDefs.sort({ it.displayOrder }).findAll {
             (it.enabled == null || Boolean.valueOf(it.enabled)) && BadgeUtils.afterStartTime(it)
         }.collect { SkillDefWithExtra badgeDefinition ->
-            loadBadgeSummary(projDef, userId, badgeDefinition, version)
+            loadBadgeSummary(projDef, userId, badgeDefinition, childVersion)
         }
         badges.removeAll{ badgeSummary ->
             BadgeUtils.shouldRollOff(badgeSummary, daysToRollOff) && !badgeSummary.badgeAchieved
