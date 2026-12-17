@@ -286,6 +286,7 @@ class PostgresQlNativeRepo {
             INNER JOIN skill_definition sd ON sr.parent_ref_id = sd.id AND 
             sd.skill_id = :badgeId AND
             sd.project_id = :projectId
+            WHERE sr.type = 'BadgeRequirement'
         )
         INSERT INTO user_achievement (user_id, project_id, skill_id, skill_ref_id, notified, points_when_achieved)
         SELECT ua.user_id, :projectId, :badgeId, :badgeRowId, :notified, -1
@@ -299,7 +300,7 @@ class PostgresQlNativeRepo {
             project_id = :projectId
         )
         GROUP BY ua.user_id 
-        HAVING COUNT(*) = (SELECT COUNT(*) FROM badgeSkills)'''
+        HAVING COUNT(DISTINCT ua.skill_ref_id) = (SELECT COUNT(*) FROM badgeSkills)'''
 
         if (participantLimited) {
             q += ''' AND (not exists(select 1 from skill_definition imported where imported.project_id = :projectId and imported.copied_from_project_id <> imported.project_id)

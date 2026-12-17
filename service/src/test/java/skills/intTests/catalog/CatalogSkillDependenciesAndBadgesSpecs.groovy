@@ -336,12 +336,75 @@ class CatalogSkillDependenciesAndBadgesSpecs extends CatalogIntSpec {
         'imported'  | true
     }
 
-    private Map createDraftBadgeWithPartialCredit(SkillsService learner, boolean imported) {
+    def "badge summary counts only requirements visible at the requested version with #skillOrigin credit"() {
+        given:
+        SkillsService learner = createService(getRandomUsers(1).first())
+        Map fixture = createDraftBadgeWithPartialCredit(learner, imported, 1)
+        String projectId = fixture.badge.projectId
+        String badgeId = fixture.badge.badgeId
+        skillsService.updateBadge(fixture.badge + [enabled: true])
+
+        when:
+        Map latest = learner.getBadgeSummary(null, projectId, badgeId, 1)
+        Map versionZero = learner.getBadgeSummary(null, projectId, badgeId, 0)
+
+        then:
+        latest.skills*.skillId.toSet() == [fixture.completedSkillId, fixture.unfinishedSkill.skillId].toSet()
+        latest.skills.find { it.skillId == fixture.completedSkillId }.achievedOn != null
+        latest.numTotalSkills == 2
+        latest.numSkillsAchieved == 1
+        !latest.badgeAchieved
+
+        versionZero.skills*.skillId == [fixture.unfinishedSkill.skillId]
+        versionZero.skills.first().achievedOn == null
+        versionZero.numTotalSkills == 1
+        versionZero.numSkillsAchieved == 0
+        !versionZero.badgeAchieved
+
+        where:
+        skillOrigin | imported
+        'native'    | false
+        'imported'  | true
+    }
+
+    def "duplicate #skillOrigin skill credit cannot satisfy another requirement when publishing a badge"() {
+        given:
+        String user = getRandomUsers(1).first()
+        SkillsService learner = createService(user)
+        Map fixture = createDraftBadgeWithPartialCredit(learner, imported)
+        String projectId = fixture.badge.projectId
+        String badgeId = fixture.badge.badgeId
+        String userId = skillsService.getUsername(user)
+        UserAchievement credit = userAchievedRepo.findAllByUserIdAndProjectIdAndSkillId(userId, projectId, fixture.completedSkillId).first()
+        // Seed a second completion for the same destination skill to exercise the bulk award query.
+        userAchievedRepo.save(new UserAchievement(userId: credit.userId, projectId: credit.projectId,
+                skillId: credit.skillId, skillRefId: credit.skillRefId, achievedOn: credit.achievedOn,
+                pointsWhenAchieved: credit.pointsWhenAchieved))
+
+        when:
+        skillsService.updateBadge(fixture.badge + [enabled: true])
+        Map summary = learner.getBadgeSummary(null, projectId, badgeId)
+
+        then:
+        summary.skills.find { it.skillId == fixture.unfinishedSkill.skillId }.achievedOn == null
+        !summary.badgeAchieved
+        summary.dateAchieved == null
+        summary.numTotalSkills == 2
+        summary.numSkillsAchieved == 1
+
+        where:
+        skillOrigin | imported
+        'native'    | false
+        'imported'  | true
+    }
+
+    private Map createDraftBadgeWithPartialCredit(SkillsService learner, boolean imported, int completedSkillVersion = 0) {
         Map project = createProject(2)
         Map subject = createSubject(2)
         Map unfinishedSkill = createSkill(2, 1, 1)
         // Keep the destination project and subject eligible after the unfinished skill is deleted.
-        Map nativeSkill = createSkill(2, 1, 2, 0, 1, 0, 100)
+        Map nativeSkill = createSkill(2, 1, 2, completedSkillVersion, 1, 0, 100)
+        // Catalog copies inherit the destination's highest version from its existing skills.
         skillsService.createProjectAndSubjectAndSkills(project, subject, [unfinishedSkill, nativeSkill])
 
         Map completedSkill = nativeSkill

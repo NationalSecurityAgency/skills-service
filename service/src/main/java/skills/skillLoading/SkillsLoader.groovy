@@ -1257,8 +1257,8 @@ class SkillsLoader {
             }
         }
 
-        int numAchievedSkills = achievedLevelRepository.countAchievedChildren(userId, projDef?.projectId, badgeDefinition.skillId, SkillRelDef.RelationshipType.BadgeRequirement)
-        int numChildSkills = skillDefRepo.countChildren(projDef?.projectId, badgeDefinition.skillId, SkillRelDef.RelationshipType.BadgeRequirement)
+        int numAchievedSkills = (int) groupChildrenMeta.childrenWithPoints.count { it.achievedOn != null }
+        int numChildSkills = groupChildrenMeta.childrenWithPoints.size()
 
         SettingsResult helpUrlRootSetting = settingsService.getProjectSetting(projDef.projectId, PROP_HELP_URL_ROOT)
         String helpUrl = getHelpUrl(helpUrlRootSetting, badgeDefinition.helpUrl)
