@@ -18,6 +18,9 @@ package skills.intTests.catalog
 import org.springframework.http.HttpStatus
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsFactory
+import skills.intTests.utils.SkillsService
+import skills.storage.model.SkillDef
+import skills.storage.model.UserAchievement
 
 import static skills.intTests.utils.SkillsFactory.*
 
@@ -246,6 +249,123 @@ class CatalogSkillDependenciesAndBadgesSpecs extends CatalogIntSpec {
         p3bSumPost.badgeAchieved
     }
 
+
+    def "removing and restoring a draft badge requirement does not award the badge with #skillOrigin credit"() {
+        given:
+        String user = getRandomUsers(1).first()
+        SkillsService learner = createService(user)
+        Map fixture = createDraftBadgeWithPartialCredit(learner, imported)
+        String projectId = fixture.badge.projectId
+        String badgeId = fixture.badge.badgeId
+        String userId = skillsService.getUsername(user)
+
+        when:
+        skillsService.removeSkillFromBadge(projectId: projectId, badgeId: badgeId, skillId: fixture.unfinishedSkill.skillId)
+        List<UserAchievement> draftAwards = userAchievedRepo.findAllByUserIdAndProjectIdAndSkillId(userId, projectId, badgeId)
+        skillsService.assignSkillToBadge(projectId, badgeId, fixture.unfinishedSkill.skillId)
+        skillsService.updateBadge(fixture.badge + [enabled: true])
+        Map summary = learner.getBadgeSummary(null, projectId, badgeId)
+
+        then:
+        summary.numTotalSkills == 2
+        summary.numSkillsAchieved == 1
+        !summary.badgeAchieved
+        summary.dateAchieved == null
+        draftAwards.isEmpty()
+
+        where:
+        skillOrigin | imported
+        'native'    | false
+        'imported'  | true
+    }
+
+    def "deleting a required skill waits until publication to award a project badge with #skillOrigin credit"() {
+        given:
+        String user = getRandomUsers(1).first()
+        SkillsService learner = createService(user)
+        Map fixture = createDraftBadgeWithPartialCredit(learner, imported)
+        String projectId = fixture.badge.projectId
+        String badgeId = fixture.badge.badgeId
+
+        when:
+        skillsService.deleteSkill(fixture.unfinishedSkill)
+        List<UserAchievement> draftAwards = userAchievedRepo.findAllByUserIdAndProjectIdAndSkillId(skillsService.getUsername(user), projectId, badgeId)
+        skillsService.updateBadge(fixture.badge + [enabled: true])
+        Map summary = learner.getBadgeSummary(null, projectId, badgeId)
+
+        then:
+        draftAwards.isEmpty()
+        summary.skills*.skillId == [fixture.completedSkillId]
+        summary.numTotalSkills == 1
+        summary.numSkillsAchieved == 1
+        summary.badgeAchieved
+        summary.dateAchieved != null
+
+        where:
+        skillOrigin | imported
+        'native'    | false
+        'imported'  | true
+    }
+
+    def "publishing a project badge reevaluates a premature draft award with #skillOrigin credit"() {
+        given:
+        String user = getRandomUsers(1).first()
+        SkillsService learner = createService(user)
+        Map fixture = createDraftBadgeWithPartialCredit(learner, imported)
+        String projectId = fixture.badge.projectId
+        String badgeId = fixture.badge.badgeId
+        String userId = skillsService.getUsername(user)
+        SkillDef badge = skillDefRepo.findByProjectIdAndSkillId(projectId, badgeId)
+        userAchievedRepo.save(new UserAchievement(userId: userId, projectId: projectId, skillId: badgeId,
+                skillRefId: badge.id, pointsWhenAchieved: -1, achievedOn: new Date() - 1))
+
+        when:
+        skillsService.updateBadge(fixture.badge + [enabled: true])
+        Map summary = learner.getBadgeSummary(null, projectId, badgeId)
+
+        then:
+        summary.numTotalSkills == 2
+        summary.numSkillsAchieved == 1
+        !summary.badgeAchieved
+        summary.dateAchieved == null
+        userAchievedRepo.findAllByUserIdAndProjectIdAndSkillId(userId, projectId, badgeId).isEmpty()
+
+        where:
+        skillOrigin | imported
+        'native'    | false
+        'imported'  | true
+    }
+
+    private Map createDraftBadgeWithPartialCredit(SkillsService learner, boolean imported) {
+        Map project = createProject(2)
+        Map subject = createSubject(2)
+        Map unfinishedSkill = createSkill(2, 1, 1)
+        // Keep the destination project and subject eligible after the unfinished skill is deleted.
+        Map nativeSkill = createSkill(2, 1, 2, 0, 1, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(project, subject, [unfinishedSkill, nativeSkill])
+
+        Map completedSkill = nativeSkill
+        if (imported) {
+            Map sourceProject = createProject(1)
+            Map sourceSubject = createSubject(1)
+            completedSkill = createSkill(1, 1, 3, 0, 1, 0, 100)
+            skillsService.createProjectAndSubjectAndSkills(sourceProject, sourceSubject, [completedSkill])
+            skillsService.exportSkillToCatalog(sourceProject.projectId, completedSkill.skillId)
+            skillsService.importSkillFromCatalogAndFinalize(project.projectId, subject.subjectId, sourceProject.projectId, completedSkill.skillId)
+            learner.initializeProjectProgress(project.projectId)
+            waitForAsyncTasksCompletion.waitForAllScheduleTasks()
+        }
+
+        Map badge = createBadge(2)
+        skillsService.createBadge(badge)
+        skillsService.assignSkillsToBadge(project.projectId, badge.badgeId, [unfinishedSkill.skillId, completedSkill.skillId])
+        learner.addSkill(completedSkill)
+        if (imported) {
+            waitForAsyncTasksCompletion.waitForAllScheduleTasks()
+        }
+
+        return [badge: badge, unfinishedSkill: unfinishedSkill, completedSkillId: completedSkill.skillId]
+    }
 
     def "deleting imported catalog skill causes badge to be achieved if other dependencies are satisfied"() {
         def project1 = createProject(1)
