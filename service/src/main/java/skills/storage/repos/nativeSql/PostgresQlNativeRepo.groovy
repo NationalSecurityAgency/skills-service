@@ -323,8 +323,12 @@ class PostgresQlNativeRepo {
         (
             SELECT MAX(performed_on) 
             FROM user_performed_skill 
-            WHERE user_id=ua.user_id AND 
-            skill_ref_id IN (SELECT childId FROM badgeSkills) 
+            WHERE user_id = ua.user_id AND
+            skill_ref_id IN (
+                SELECT sr.child_ref_id
+                FROM skill_relationship_definition sr
+                WHERE sr.parent_ref_id = :badgeRowId AND sr.type IN ('BadgeRequirement', 'Dependence')
+            )
         ) BETWEEN :start AND :end
         '''
 

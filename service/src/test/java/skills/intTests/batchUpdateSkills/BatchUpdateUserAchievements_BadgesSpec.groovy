@@ -277,6 +277,44 @@ class BatchUpdateUserAchievements_BadgesSpec extends DefaultIntSpec {
         prerequisiteType << ['skill', 'badge']
     }
 
+    def "bulk recalculation withholds a dated badge when its skill prerequisite was completed after the deadline"() {
+        given:
+        String projectId = getDefaultProjId(1)
+        List<Map> skills = createSkills(2, 1, 1, 100)
+        Map requiredSkill = skills[0]
+        Map prerequisiteSkill = skills[1]
+        requiredSkill.numPerformToCompletion = 2
+        skillsService.createProjectAndSubjectAndSkills(createProject(1), createSubject(1, 1), skills)
+
+        Date today = new Date()
+        Date withinWindow = today - 10
+        Date afterDeadline = today - 3
+        Map badge = createBadge(1, 1) + [startDate: today - 14, endDate: today - 7]
+        skillsService.createBadge(badge)
+        skillsService.assignSkillsToBadge(projectId, badge.badgeId, [requiredSkill.skillId])
+        badge.enabled = true
+        skillsService.updateBadge(badge, badge.badgeId)
+
+        SkillsService onTime = users[0]
+        SkillsService late = users[1]
+        assert skillsService.addSkill(requiredSkill, onTime.userName, withinWindow).body.skillApplied
+        assert skillsService.addSkill(requiredSkill, late.userName, withinWindow).body.skillApplied
+        assert skillsService.addSkill(prerequisiteSkill, onTime.userName, withinWindow).body.skillApplied
+        assert skillsService.addSkill(prerequisiteSkill, late.userName, afterDeadline).body.skillApplied
+        skillsService.addLearningPathPrerequisite(projectId, badge.badgeId, prerequisiteSkill.skillId)
+
+        when:
+        skillsService.batchUpdateSkills(projectId, [numPerformToCompletion: 1, skills: [requiredSkill.skillId]])
+        def onTimeBadge = onTime.getBadgeSummary(null, projectId, badge.badgeId)
+        def lateBadge = late.getBadgeSummary(null, projectId, badge.badgeId)
+
+        then:
+        onTimeBadge.numSkillsAchieved == 1
+        onTimeBadge.badgeAchieved
+        lateBadge.numSkillsAchieved == 1
+        !lateBadge.badgeAchieved
+    }
+
     def "badges are retained when numPerformToCompletion is increased"() {
         given:
         def p1 = createProject(1)
