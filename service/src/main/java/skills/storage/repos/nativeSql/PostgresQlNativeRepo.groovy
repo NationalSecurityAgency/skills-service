@@ -281,12 +281,9 @@ class PostgresQlNativeRepo {
 
         String q = '''
         WITH badgeSkills AS (
-            SELECT sr.child_ref_id childId 
-            FROM skill_relationship_definition sr 
-            INNER JOIN skill_definition sd ON sr.parent_ref_id = sd.id AND 
-            sd.skill_id = :badgeId AND
-            sd.project_id = :projectId
-            WHERE sr.type = 'BadgeRequirement'
+            SELECT DISTINCT sr.child_ref_id childId
+            FROM skill_relationship_definition sr
+            WHERE sr.parent_ref_id = :badgeRowId AND sr.type = 'BadgeRequirement'
         )
         INSERT INTO user_achievement (user_id, project_id, skill_id, skill_ref_id, notified, points_when_achieved)
         SELECT ua.user_id, :projectId, :badgeId, :badgeRowId, :notified, -1
@@ -298,6 +295,17 @@ class PostgresQlNativeRepo {
             WHERE skill_id = :badgeId AND 
             user_id = ua.user_id AND
             project_id = :projectId
+        )
+        AND NOT EXISTS (
+            SELECT 1
+            FROM skill_relationship_definition prerequisite
+            WHERE prerequisite.parent_ref_id = :badgeRowId AND prerequisite.type = 'Dependence'
+            AND NOT EXISTS (
+                SELECT 1
+                FROM user_achievement prerequisiteAchievement
+                WHERE prerequisiteAchievement.skill_ref_id = prerequisite.child_ref_id
+                AND prerequisiteAchievement.user_id = ua.user_id
+            )
         )
         GROUP BY ua.user_id 
         HAVING COUNT(DISTINCT ua.skill_ref_id) = (SELECT COUNT(*) FROM badgeSkills)'''
