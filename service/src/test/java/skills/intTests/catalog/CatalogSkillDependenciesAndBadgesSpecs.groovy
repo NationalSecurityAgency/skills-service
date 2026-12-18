@@ -257,7 +257,7 @@ class CatalogSkillDependenciesAndBadgesSpecs extends CatalogIntSpec {
         Map fixture = createDraftBadgeWithPartialCredit(learner, imported)
         String projectId = fixture.badge.projectId
         String badgeId = fixture.badge.badgeId
-        String userId = skillsService.getUsername(user)
+        String userId = skillsService.getUsername(user).toLowerCase(Locale.ROOT)
 
         when:
         skillsService.removeSkillFromBadge(projectId: projectId, badgeId: badgeId, skillId: fixture.unfinishedSkill.skillId)
@@ -286,10 +286,11 @@ class CatalogSkillDependenciesAndBadgesSpecs extends CatalogIntSpec {
         Map fixture = createDraftBadgeWithPartialCredit(learner, imported)
         String projectId = fixture.badge.projectId
         String badgeId = fixture.badge.badgeId
+        String userId = skillsService.getUsername(user).toLowerCase(Locale.ROOT)
 
         when:
         skillsService.deleteSkill(fixture.unfinishedSkill)
-        List<UserAchievement> draftAwards = userAchievedRepo.findAllByUserIdAndProjectIdAndSkillId(skillsService.getUsername(user), projectId, badgeId)
+        List<UserAchievement> draftAwards = userAchievedRepo.findAllByUserIdAndProjectIdAndSkillId(userId, projectId, badgeId)
         skillsService.updateBadge(fixture.badge + [enabled: true])
         Map summary = learner.getBadgeSummary(null, projectId, badgeId)
 
@@ -314,7 +315,7 @@ class CatalogSkillDependenciesAndBadgesSpecs extends CatalogIntSpec {
         Map fixture = createDraftBadgeWithPartialCredit(learner, imported)
         String projectId = fixture.badge.projectId
         String badgeId = fixture.badge.badgeId
-        String userId = skillsService.getUsername(user)
+        String userId = skillsService.getUsername(user).toLowerCase(Locale.ROOT)
         SkillDef badge = skillDefRepo.findByProjectIdAndSkillId(projectId, badgeId)
         userAchievedRepo.save(new UserAchievement(userId: userId, projectId: projectId, skillId: badgeId,
                 skillRefId: badge.id, pointsWhenAchieved: -1, achievedOn: new Date() - 1))
@@ -374,7 +375,7 @@ class CatalogSkillDependenciesAndBadgesSpecs extends CatalogIntSpec {
         Map fixture = createDraftBadgeWithPartialCredit(learner, imported)
         String projectId = fixture.badge.projectId
         String badgeId = fixture.badge.badgeId
-        String userId = skillsService.getUsername(user)
+        String userId = skillsService.getUsername(user).toLowerCase(Locale.ROOT)
         UserAchievement credit = userAchievedRepo.findAllByUserIdAndProjectIdAndSkillId(userId, projectId, fixture.completedSkillId).first()
         // Seed a second completion for the same destination skill to exercise the bulk award query.
         userAchievedRepo.save(new UserAchievement(userId: credit.userId, projectId: credit.projectId,
