@@ -203,14 +203,27 @@ export const useSkillsDisplayService = () => {
     }).then((result) => result.data)
   }
 
-  const reportSkill = (skillId, approvalRequestedMsg, crossProjectId, requestConfig = {}) => {
+  const reportSkill = ({ skillId, projectId, crossProject, pointIncrement }, approvalRequestedMsg, requestConfig = {}) => {
+    const crossProjectId = crossProject ? projectId : null
     const urlToUse = crossProjectId ?
         `${attributes.serviceUrl}${servicePath}/${encodeURIComponent(attributes.projectId)}/crossProject/${encodeURIComponent(crossProjectId)}/skills/${encodeURIComponent(skillId)}`
         : `${attributes.serviceUrl}${servicePath}/${encodeURIComponent(attributes.projectId)}/skills/${encodeURIComponent(skillId)}`
     return axios.post(urlToUse, {
       ...getUserIdAndVersionParams(),
       approvalRequestedMsg
-    }, { handleErrorCode: 400, ...requestConfig }).then((result) => result.data)
+    }, { handleErrorCode: 400, ...requestConfig }).then(({ data }) => {
+      const isCopy = data.projectId !== projectId || data.skillId !== skillId
+      if (isCopy && data.mostRecentlyPerformedOn && data.pointsEarned > 0 && pointIncrement > 0) {
+        // The source reports occurrences in its own point increment; the copy can have a different one.
+        return {
+          ...data,
+          pointsEarned: pointIncrement,
+          totalPointsEarned: (data.totalPointsEarned / data.pointsEarned) * pointIncrement,
+          totalPoints: (data.totalPoints / data.pointsEarned) * pointIncrement,
+        }
+      }
+      return data
+    })
   }
 
   const removeApprovalRejection = (rejectionId) => {

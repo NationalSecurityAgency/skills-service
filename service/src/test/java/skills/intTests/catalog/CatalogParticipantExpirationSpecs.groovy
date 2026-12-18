@@ -109,6 +109,7 @@ class CatalogParticipantExpirationSpecs extends CatalogIntSpec {
         then:
         renewal.skillApplied
         renewal.explanation == 'Skill Achievement retained'
+        Instant.parse(renewal.mostRecentlyPerformedOn) == renewed.toInstant()
         before.points == 100
         after.points == 100
         Instant.parse(before.achievedOn).toEpochMilli() == original.time
@@ -117,19 +118,32 @@ class CatalogParticipantExpirationSpecs extends CatalogIntSpec {
         Instant.parse(after.expirationDate).toEpochMilli() - Instant.parse(before.expirationDate).toEpochMilli() == 2 * 86400000L
         learner.getSkillsSummaryForCurrentUser(fixture.projectId).points == 100
         Instant.parse(learner.getSkillSummary(null, fixture.projectId, fixture.subjectId).skills[0].achievedOn).toEpochMilli() == original.time
+        Instant.parse(learner.getSkillSummary(null, fixture.projectId, fixture.subjectId).skills[0].mostRecentlyPerformedOn) == renewed.toInstant()
 
         when: 'the renewal and expiration requests stay queued until after a new valid award'
         expire(fixture.source, ExpirationAttrs.DAILY)
         assert learner.getSkillsSummaryForCurrentUser(fixture.source.projectId).points == 0
         Date reearned = new Date()
         assert skillsService.addSkill(fixture.source, userId, reearned).body.skillApplied
+        Map importedRow = learner.getSkillSummary(null, fixture.projectId, fixture.subjectId).skills[0]
+        Map importedDetail = learner.getSingleSkillSummaryForCurrentUser(fixture.projectId, fixture.source.skillId)
+
+        then: 'the old imported award does not get a performance from the new source award'
+        Instant.parse(importedRow.achievedOn) == original.toInstant()
+        Instant.parse(importedDetail.achievedOn) == original.toInstant()
+        importedRow.mostRecentlyPerformedOn == null
+        importedDetail.mostRecentlyPerformedOn == null
+
+        when:
         releaseSourceTasks()
         waitForAsyncTasksCompletion.waitForAllScheduleTasks()
 
         then:
         learner.getSkillsSummaryForCurrentUser(fixture.projectId).points == 100
         learner.getSkillsSummaryForCurrentUser(fixture.projectId).skillsAchieved == 1
-        Instant.parse(learner.getSkillSummary(null, fixture.projectId, fixture.subjectId).skills[0].achievedOn).toEpochMilli() == reearned.time
+        Map syncedRow = learner.getSkillSummary(null, fixture.projectId, fixture.subjectId).skills[0]
+        Instant.parse(syncedRow.achievedOn) == reearned.toInstant()
+        Instant.parse(syncedRow.mostRecentlyPerformedOn) == reearned.toInstant()
         Instant.parse(learner.getSkillSummary(null, fixture.source.projectId, fixture.subjectId).skills[0].mostRecentlyPerformedOn).toEpochMilli() == reearned.time
         userAchievedRepo.findAllByUserIdAndProjectIdAndSkillId(userId, fixture.projectId, fixture.source.skillId).size() == 1
         membershipSnapshot(fixture.projectId, userId) == membership

@@ -39,12 +39,14 @@ import skills.services.SelfReportingService
 import skills.services.UserEventService
 import skills.services.admin.SkillCatalogService
 import skills.services.admin.SkillsGroupAdminService
+import skills.services.attributes.ExpirationAttrs
 import skills.services.attributes.SkillAttributeService
 import skills.services.events.pointsAndAchievements.PointsAndAchievementsHandler
 import skills.services.userActions.UserActionsHistoryService
 import skills.storage.model.*
 import skills.storage.repos.*
 import skills.tasks.TaskSchedulerService
+import skills.tasks.config.TaskConfig
 import skills.utils.InputSanitizer
 
 import static skills.services.events.CompletionItem.CompletionItemType
@@ -121,6 +123,9 @@ class SkillEventsTransactionalService {
 
     @Autowired
     SkillAttributeService skillAttributeService
+
+    @Autowired
+    TaskConfig taskConfig
 
     @Autowired
     UserActionsHistoryService userActionsHistoryService
@@ -253,7 +258,8 @@ class SkillEventsTransactionalService {
                         'Only admins of the native skill project can report an imported skill for another user')
             }
         }
-        Boolean isMotivationalSkill = skillAttributeService.isMotivationalSkill(projectId, skillId)
+        ExpirationAttrs expirationAttrs = skillAttributeService.getExpirationAttrs(projectId, skillId)
+        boolean isMotivationalSkill = expirationAttrs.hasValidDailyExpiration()
         boolean allowRepeatPerformance = isMotivationalSkill || approvalParams.updatePerformedOn
         SkillEventResult res = new SkillEventResult(projectId: projectId, skillId: skillId, name: skillDefinition.name, selfReportType: skillDefinition.getSelfReportingType()?.toString(), userId: userId)
 
@@ -314,6 +320,11 @@ class SkillEventsTransactionalService {
         }
 
         applySkill(skillDefinition, requestedSkill, skillId, userId, skillDate, numExistingSkills, atMaxPoints, isMotivationalSkill, res)
+        if (isMotivationalSkill && res.mostRecentlyPerformedOn) {
+            res.daysOfInactivityBeforeExp = expirationAttrs.every
+            Date expirationDate = res.mostRecentlyPerformedOn + expirationAttrs.every
+            res.expirationDate = taskConfig.getExpireUserAchievementsTaskExecutionTime(expirationDate.toInstant())?.toDate()
+        }
         recordEvent(skillDefinition, requestedSkill, userId, skillDate)
         return res
     }
@@ -329,6 +340,9 @@ class SkillEventsTransactionalService {
             if (userPerformedSkill.performedOn.before(skillDate.date)) {
                 userPerformedSkill.performedOn = skillDate.date
                 performedSkillRepository.save(userPerformedSkill)
+                UserPerformedSkillRepo.SkillCreditDates dates = performedSkillRepository.findSkillCreditDates(userId, [skillDefinition.id]).find()
+                res.achievedOn = dates?.achievedOn
+                res.mostRecentlyPerformedOn = dates?.performedOn
                 scheduleImportedSkills(skillDefinition, userId, skillDate, true, isMotivationalSkill)
                 if (isMotivationalSkill) {
                     expiredUserAchievementRepo.resetExpirationNotificationState(skillDefinition.id, userId)
@@ -349,6 +363,10 @@ class SkillEventsTransactionalService {
                 skillId: skillId, projectId: skillDefinition.projectId,
                 performedOn: skillDate.date, skillRefId: skillDefinition.id)
         savePerformedSkill(performedSkill, requestedSkill)
+        if (isMotivationalSkill) {
+            res.mostRecentlyPerformedOn = firstLocalAward ? skillDate.date :
+                    performedSkillRepository.findLatestPerformedOn(skillDefinition.id, userId).orElse(null)
+        }
 
         res.pointsEarned = skillDefinition.pointIncrement
         res.totalPointsEarned = ((int)numExistingSkills + 1) * skillDefinition.pointIncrement

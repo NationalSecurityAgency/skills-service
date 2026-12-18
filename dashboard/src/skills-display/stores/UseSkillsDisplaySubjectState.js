@@ -121,46 +121,66 @@ export const useSkillsDisplaySubjectState = defineStore('skillDisplaySubjectStat
         })
     }
 
-    const updateSingleSkillPoints = (skill, pts) => {
-      skill.points = skill.points + pts
-      skill.todaysPoints = skill.todaysPoints + pts
-      if (skill.points === skill.totalPoints) {
-        skill.meta.complete = true
-        skill.achievedOn = new Date()
-      }
-    }
+    const applySkillReport = ({ skillId, projectId }, report) => {
+      const { pointsEarned, totalPointsEarned, achievedOn, mostRecentlyPerformedOn, expirationDate, daysOfInactivityBeforeExp } = report
+      const earnedPoints = pointsEarned > 0
+      if (!earnedPoints && !mostRecentlyPerformedOn) return
 
-    const addPoints = (skillId, pts) => {
-      if (pts > 0) {
-        if (skillSummary.value?.skillId === skillId) {
-          updateSingleSkillPoints(skillSummary.value, pts)
+      const isSourceSkill = report.skillId === skillId && report.projectId === projectId
+      const update = (skill) => {
+        if (!earnedPoints && !isSourceSkill && achievedOn != null &&
+            (skill.achievedOn == null || new Date(skill.achievedOn).getTime() !== new Date(achievedOn).getTime())) {
+          // A renewal can reach the client before the catalog copy has the current award.
+          skill.mostRecentlyPerformedOn = null
+          if (skill.isMotivationalSkill) skill.expirationDate = null
+          return
         }
-        if (subjectSummary.value?.skills) {
-          const foundSkill = findSkillInSubjectSummary(skillId)
-          if (foundSkill) {
-            updateSingleSkillPoints(foundSkill, pts)
-
-            subjectSummary.value.todaysPoints += pts
-            subjectSummary.value.points += pts
-
-            // calculating next level is outside the UIs scope, need to delegate
-            if (subjectSummary.value.subjectId) {
-              skillsDisplayService.loadSubjectSummary(subjectSummary.value.subjectId, false)
-                .then((res) => {
-                  subjectSummary.value.skillsLevel = res.skillsLevel
-                  subjectSummary.value.lastLevelAchieved = res.lastLevelAchieved
-                  subjectSummary.value.levelPoints = res.levelPoints
-                  subjectSummary.value.levelTotalPoints = res.levelTotalPoints
-                  subjectSummary.value.totalLevels = res.totalLevels
-                  subjectSummary.value.skillsAchieved = res.skillsAchieved
-                })
-            } else if (subjectSummary.value.badgeId) {
-              if (foundSkill.meta.complete) {
-                subjectSummary.value.numSkillsAchieved += 1
-              }
-            }
+        if (earnedPoints) {
+          // For daily expiration the report describes the current award cycle, including on a copy.
+          const useReportedPoints = totalPointsEarned > 0 && (isSourceSkill || mostRecentlyPerformedOn != null)
+          skill.points = useReportedPoints ? totalPointsEarned : skill.points + pointsEarned
+          skill.todaysPoints += pointsEarned
+          skill.meta.complete = skill.points >= skill.totalPoints
+          skill.meta.inProgress = !skill.meta.complete
+          skill.meta.withoutProgress = false
+          skill.achievedOn = skill.meta.complete ? (achievedOn === undefined ? new Date() : achievedOn) : null
+        } else if (isSourceSkill && achievedOn != null) {
+          skill.achievedOn = achievedOn
+        }
+        if (mostRecentlyPerformedOn) {
+          skill.mostRecentlyPerformedOn = mostRecentlyPerformedOn
+          if (skill.isMotivationalSkill && daysOfInactivityBeforeExp != null) {
+            Object.assign(skill, { expirationDate, daysOfInactivityBeforeExp })
           }
         }
+      }
+      if (skillSummary.value.skillId === skillId && skillSummary.value.projectId === projectId) {
+        update(skillSummary.value)
+      }
+      const listedSkill = findSkillInSubjectSummary(skillId, projectId)
+      if (!listedSkill) return
+
+      const previousPoints = listedSkill.points
+      const wasComplete = listedSkill.meta?.complete
+      update(listedSkill)
+      if (!earnedPoints) return
+
+      subjectSummary.value.todaysPoints += pointsEarned
+      subjectSummary.value.points += listedSkill.points - previousPoints
+
+      // The server calculates progress toward the next level.
+      if (subjectSummary.value.subjectId) {
+        skillsDisplayService.loadSubjectSummary(subjectSummary.value.subjectId, false)
+          .then((res) => {
+            subjectSummary.value.skillsLevel = res.skillsLevel
+            subjectSummary.value.lastLevelAchieved = res.lastLevelAchieved
+            subjectSummary.value.levelPoints = res.levelPoints
+            subjectSummary.value.levelTotalPoints = res.levelTotalPoints
+            subjectSummary.value.totalLevels = res.totalLevels
+            subjectSummary.value.skillsAchieved = res.skillsAchieved
+          })
+      } else if (subjectSummary.value.badgeId && listedSkill.meta.complete !== wasComplete) {
+        subjectSummary.value.numSkillsAchieved += listedSkill.meta.complete ? 1 : -1
       }
     }
     const nullifyExpirationDate = (skillId) => {
@@ -183,28 +203,20 @@ export const useSkillsDisplaySubjectState = defineStore('skillDisplaySubjectStat
       }
     }
 
-    const findSkillInSubjectSummary = (skillId) => {
-      let foundSkill = null;
-      for (let i = 0; i < subjectSummary.value.skills.length; i += 1) {
-        const skill = subjectSummary.value.skills[i];
-        if (skillId === skill.skillId) {
-          foundSkill = skill;
-        } else if (skill.isSkillsGroupType) {
-          foundSkill = skill.children.find((child) => skillId === child.skillId);
-        }
-        if (foundSkill) {
-          break;
-        }
+    const findSkillInSubjectSummary = (skillId, projectId) => {
+      const matches = (skill) => skill.skillId === skillId && (projectId == null || skill.projectId === projectId)
+      for (const skill of subjectSummary.value.skills || []) {
+        if (matches(skill)) return skill
+        const child = skill.isSkillsGroupType && skill.children?.find(matches)
+        if (child) return child
       }
-
-      return foundSkill
+      return null
     }
 
   const updateDescription = (desc) => {
     const foundSkill = findSkillInSubjectSummary(desc.skillId)
     if (foundSkill) {
       foundSkill.description = desc;
-      foundSkill.achievedOn = desc.achievedOn;
       foundSkill.videoSummary = desc.videoSummary;
     }
   }
@@ -217,7 +229,7 @@ export const useSkillsDisplaySubjectState = defineStore('skillDisplaySubjectStat
       loadSkillSummary,
       skillSummary,
       loadingSkillSummary,
-      addPoints,
+      applySkillReport,
       nullifyExpirationDate,
       updateDescription,
       loadingBadgeSummary,

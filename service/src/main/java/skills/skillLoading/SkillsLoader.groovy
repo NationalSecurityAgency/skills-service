@@ -603,15 +603,21 @@ class SkillsLoader {
         Integer points
         Integer todayPoints
         Date achievedOn
+        Date mostRecentlyPerformedOn
         if (includeProgress) {
             points = userPointsRepo.findByProjectIdAndUserIdAndSkillId(skillProjectId, userId, skillId)?.points ?: 0
             todayPoints = userPointsRepo.calculatePointsForSingleSkillForADay(userId, skillDef.id, new Date().clearTime()) ?: 0
-            achievedOn = achievedLevelRepository.getAchievedDateByUserIdAndProjectIdAndSkillId(userId, skillProjectId, skillId)
+            if (skillDef.type == ContainerType.Skill) {
+                UserPerformedSkillRepo.SkillCreditDates dates = userPerformedSkillRepo.findSkillCreditDates(userId, [skillDef.id]).find()
+                achievedOn = dates?.achievedOn
+                mostRecentlyPerformedOn = dates?.performedOn
+            } else {
+                achievedOn = achievedLevelRepository.getAchievedDateByUserIdAndProjectIdAndSkillId(userId, skillProjectId, skillId)
+            }
         }
 
         ExpirationAttrs expirationAttrs = readOnly ? null : skillAttributeService.getExpirationAttrs(skillProjectId, skillId)
         Date expirationDate
-        Date mostRecentlyPerformedOn
         Date lastExpirationDate
         int daysOfInactivityBeforeExp = 0
         Boolean isMotivationalSkill = false
@@ -626,18 +632,14 @@ class SkillsLoader {
                     lastExpirationDate = expiredSkill.expiredOn
                 }
             }
-            if (isMotivationalSkill) {
-                UserPerformedSkill mostRecentUPS = userPerformedSkillRepo.findTopBySkillRefIdAndUserIdOrderByPerformedOnDesc(skillDef.id, userId)
-                if (mostRecentUPS) {
-                    mostRecentlyPerformedOn = mostRecentUPS.performedOn
-                    expirationDate = mostRecentUPS.performedOn + expirationAttrs.every
-                    daysOfInactivityBeforeExp = expirationAttrs.every
-                }
+            if (isMotivationalSkill && mostRecentlyPerformedOn) {
+                expirationDate = mostRecentlyPerformedOn + expirationAttrs.every
+                daysOfInactivityBeforeExp = expirationAttrs.every
             }
 
             if (expirationDate) {
                 // set expiration date to the next expiration task for the calculated expiration time
-                expirationDate = taskConfig.getExpireUserAchievementsTaskExecutionTime(expirationDate.toInstant()).toDate()
+                expirationDate = taskConfig.getExpireUserAchievementsTaskExecutionTime(expirationDate.toInstant())?.toDate()
             }
         }
 
@@ -1301,7 +1303,8 @@ class SkillsLoader {
         List<SkillSummaryParent> skillsRes = []
 
         if (loadSkills) {
-            SubjectDataLoader.SkillsData groupChildrenMeta = subjectDataLoader.loadData(userId, null, badgeDefinition, version, [SkillRelDef.RelationshipType.BadgeRequirement])
+            SubjectDataLoader.SkillsData groupChildrenMeta = subjectDataLoader.loadData(userId, null, badgeDefinition, version,
+                    [SkillRelDef.RelationshipType.BadgeRequirement], originatingProject)
             skillsRes = createSkillSummaries(null, groupChildrenMeta.childrenWithPoints, true, userId)?.sort({ it.skill?.toLowerCase() })
             if (skillsRes) {
                 // all the skills are "cross-project" if they don't belong to the project that originated this request
@@ -1466,7 +1469,7 @@ class SkillsLoader {
                 }
 
                 Date expirationDate
-                Date mostRecentlyPerformedOn
+                Date mostRecentlyPerformedOn = skillDefAndUserPoints.mostRecentlyPerformedOn
                 Date lastExpirationDate
                 int daysOfInactivityBeforeExp = 0
                 Boolean isMotivationalSkill = false
@@ -1479,17 +1482,13 @@ class SkillsLoader {
                     if(!skillDefAndUserPoints.achievedOn) {
                         lastExpirationDate = skillDefAndUserPoints.expiredOn
                     }
-                    if (isMotivationalSkill) {
-                        UserPerformedSkill mostRecentUPS = userPerformedSkillRepo.findTopBySkillRefIdAndUserIdOrderByPerformedOnDesc(skillDef.id, userId)
-                        if (mostRecentUPS) {
-                            mostRecentlyPerformedOn = mostRecentUPS.performedOn
-                            expirationDate = mostRecentUPS.performedOn + expirationAttrs.every
-                            daysOfInactivityBeforeExp = expirationAttrs.every
-                        }
+                    if (isMotivationalSkill && mostRecentlyPerformedOn) {
+                        expirationDate = mostRecentlyPerformedOn + expirationAttrs.every
+                        daysOfInactivityBeforeExp = expirationAttrs.every
                     }
                     if (expirationDate) {
                         // set expiration date to the next expiration task for the calculated expiration time
-                        expirationDate = taskConfig.getExpireUserAchievementsTaskExecutionTime(expirationDate.toInstant()).toDate()
+                        expirationDate = taskConfig.getExpireUserAchievementsTaskExecutionTime(expirationDate.toInstant())?.toDate()
                     }
                 }
 

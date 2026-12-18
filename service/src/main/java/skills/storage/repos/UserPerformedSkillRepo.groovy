@@ -384,4 +384,35 @@ interface UserPerformedSkillRepo extends JpaRepository<UserPerformedSkill, Integ
     @Query('''SELECT MAX(ups.performedOn) FROM UserPerformedSkill ups WHERE ups.skillRefId = ?1 AND ups.userId = ?2''')
     Optional<Date> findLatestPerformedOn(Integer skillRefId, String userId)
 
+    interface SkillCreditDates {
+        Integer getSkillRefId()
+        @Nullable
+        Date getAchievedOn()
+        @Nullable
+        Date getPerformedOn()
+    }
+
+    // Read both dates in one snapshot. A copy can lag behind its source after expiration and re-earning.
+    @Query(value = '''WITH RECURSIVE credit_source AS (
+                          SELECT id AS requested_id, id AS credit_id, copied_from_skill_ref
+                          FROM skill_definition WHERE id IN (:skillRefIds)
+                          UNION ALL
+                          SELECT credit_source.requested_id, source.id, source.copied_from_skill_ref
+                          FROM credit_source JOIN skill_definition source ON source.id = credit_source.copied_from_skill_ref
+                      )
+                      SELECT credit_source.requested_id AS skillRefId, MIN(local_award.achieved_on) AS achievedOn,
+                             CASE WHEN credit_source.requested_id = credit_source.credit_id
+                                    OR MIN(local_award.achieved_on) = MIN(source_award.achieved_on)
+                                  THEN MAX(ups.performed_on) END AS performedOn
+                      FROM credit_source
+                      LEFT JOIN user_achievement local_award ON local_award.skill_ref_id = credit_source.requested_id
+                          AND local_award.user_id = :userId AND local_award.level IS NULL
+                      LEFT JOIN user_achievement source_award ON source_award.skill_ref_id = credit_source.credit_id
+                          AND source_award.user_id = :userId AND source_award.level IS NULL
+                          AND credit_source.requested_id <> credit_source.credit_id
+                      LEFT JOIN user_performed_skill ups ON ups.skill_ref_id = credit_source.credit_id AND ups.user_id = :userId
+                      WHERE credit_source.copied_from_skill_ref IS NULL
+                      GROUP BY credit_source.requested_id, credit_source.credit_id''', nativeQuery = true)
+    List<SkillCreditDates> findSkillCreditDates(@Param('userId') String userId, @Param('skillRefIds') List<Integer> skillRefIds)
+
 }

@@ -67,7 +67,16 @@ describe('Global Badge on P&R pages', () => {
         cy.assignSkillToGlobalBadge(1, 2, 1, )
         cy.enableGlobalBadge(1);
 
-        cy.reportSkill(1, 1, Cypress.expose('proxyUser'))
+        const userId = Cypress.expose('proxyUser');
+        cy.request('POST', '/api/projects/proj1/skills/skill1', {
+            userId,
+            timestamp: Date.now() - 2 * 86_400_000,
+        });
+        cy.request('POST', '/admin/projects/proj1/skills/skill1', {
+            userIds: [userId],
+            timestamp: Date.now() - 86_400_000,
+            updatePerformedOn: true,
+        });
 
         cy.addToMyProjects(1);
         cy.visit('/progress-and-rankings/my-badges');
@@ -93,6 +102,11 @@ describe('Global Badge on P&R pages', () => {
         cy.get('[data-cy="skillProgress_index-1"] [data-cy="skillProjectName"]').contains('This is project 1');
         cy.get('[data-cy="skillProgress_index-1"] [data-cy="skillProgress-ptsOverProgressBard"]').contains('0 / 100 Points');
         cy.get('[data-cy="skillProgress_index-1"] [data-cy="skillProgress-ptsOverProgressBard"] [data-cy="skillPoints"]').should('have.text', '0');
+
+        cy.get('[data-cy="toggleSkillDetails"]').click();
+        cy.get('[data-cy="skillProgress_index-0"] [data-cy="achievementDate"]')
+            .should('contain.text', 'Initially Achieved on');
+        cy.get('[data-cy="skillProgress_index-0"] [data-cy="retainedOn"]').should('be.visible');
     })
 
     it('achieved global badge with only levels', function () {
