@@ -166,7 +166,9 @@ const groupLink = computed(() => {
           <div class="card-body text-center text-sm-left">
             <skill-progress :skill="skill">
               <template v-if="skill.meta?.complete" #achievement-row>
-                <AchievementAndNextStep :date="skill.achievedOn" :next-available-item="learningPath.nextAvailableItem" />
+                <AchievementAndNextStep :date="skill.achievedOn"
+                                        :most-recently-performed-on="skill.mostRecentlyPerformedOn"
+                                        :next-available-item="learningPath.nextAvailableItem" />
               </template>
             </skill-progress>
           </div>

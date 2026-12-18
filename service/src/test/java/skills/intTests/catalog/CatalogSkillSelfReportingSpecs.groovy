@@ -194,11 +194,13 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
         importingAdmin.importSkillFromCatalogAndFinalize(importingProject.projectId, importingSubject.subjectId, sourceProject.projectId, sourceSkill.skillId)
 
         String reportingSkillId = sourceSkill.skillId
+        String reportingSubjectId = importingSubject.subjectId
         if (reused) {
             Map reuseSubject = createSubject(2, 2)
             importingAdmin.createSubject(reuseSubject)
             importingAdmin.reuseSkillInAnotherSubject(importingProject.projectId, sourceSkill.skillId, reuseSubject.subjectId)
             reportingSkillId = importingAdmin.getReusedSkills(importingProject.projectId, reuseSubject.subjectId).first().skillId
+            reportingSubjectId = reuseSubject.subjectId
         }
         participateInProject(importingProject.projectId, [importingAdmin.userName])
 
@@ -221,6 +223,11 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
         when:
         sourceAdmin.addProjectAdmin(sourceProject.projectId, importingAdmin.userName)
         Map result = importingAdmin.bulkAddSkill(requestedSkill, self, updatedDate, true).body
+        waitForAsyncTasksCompletion.waitForAllScheduleTasks()
+        Map summary = importingAdmin.getSingleSkillSummaryForCurrentUser(importingProject.projectId, reportingSkillId)
+        Map subjectSkill = importingAdmin.getSubjectSummaryForCurrentUser(importingProject.projectId, reportingSubjectId).skills.find {
+            it.skillId == reportingSkillId
+        }
 
         then:
         result.userIdsAppliedCount == 1
@@ -229,6 +236,10 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
         updated.totalCount == 1
         Instant.parse(updated.data.first().performedOn) == updatedDate.toInstant()
         importingAdmin.getSingleSkillSummaryForCurrentUser(sourceProject.projectId, sourceSkill.skillId).points == 200
+        Instant.parse(summary.achievedOn) == initialDate.toInstant()
+        Instant.parse(summary.mostRecentlyPerformedOn) == updatedDate.toInstant()
+        Instant.parse(subjectSkill.achievedOn) == initialDate.toInstant()
+        Instant.parse(subjectSkill.mostRecentlyPerformedOn) == updatedDate.toInstant()
 
         where:
         reused << [false, true]

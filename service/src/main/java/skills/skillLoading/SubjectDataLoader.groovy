@@ -201,15 +201,16 @@ class SubjectDataLoader {
 
     private List<SkillsAndPoints> handleAchievements(String projectId, String userId, List<SkillsAndPoints> skillsAndPoints) {
         if(projectId) {
-            List<String> skillIds = collectSkillIds(skillsAndPoints)
-            List<UserAchievement> achievedSkills = achievedLevelRepository.getAchievedDateByUserIdAndProjectIdAndSkillBatch(userId, projectId, skillIds)
-            if (achievedSkills) {
-                skillsAndPoints.each { it ->
-                    List<UserAchievement> achievements = achievedSkills.findAll{skill -> skill.skillId == it.skillDef.skillId}
-                    if(achievements) {
-                        achievements?.sort { skill -> skill.achievedOn }
-                        it.achievedOn = achievements.first()?.achievedOn
-                    }
+            List<SkillsAndPoints> skills = skillsAndPoints.findAll { it.skillDef.type == SkillDef.ContainerType.Skill } +
+                    skillsAndPoints.collectMany { it.children }
+            if (skills) {
+                // Reused skills have their own achievement records keyed by the tagged ID.
+                List<String> skillIds = skills.collect { it.skillDef.skillId }
+                Map<String, List<UserAchievement>> achievementsBySkillId = achievedLevelRepository
+                        .getAchievedDateByUserIdAndProjectIdAndSkillBatch(userId, projectId, skillIds)
+                        .groupBy { it.skillId }
+                skills.each { SkillsAndPoints skill ->
+                    skill.achievedOn = achievementsBySkillId[skill.skillDef.skillId]?.min { it.achievedOn }?.achievedOn
                 }
             }
         }

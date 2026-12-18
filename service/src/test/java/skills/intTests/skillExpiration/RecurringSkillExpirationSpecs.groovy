@@ -246,7 +246,7 @@ class RecurringSkillExpirationSpecs extends DefaultIntSpec {
             Instant.parse(summary.achievedOn) == performedOn.toInstant()
             summary.isMotivationalSkill == active
             summary.daysOfInactivityBeforeExp == (active ? interval : 0)
-            (summary.mostRecentlyPerformedOn ? Instant.parse(summary.mostRecentlyPerformedOn) : null) == (active ? reportedOn.toInstant() : null)
+            Instant.parse(summary.mostRecentlyPerformedOn) == expectedPerformedOn.toInstant()
             (summary.expirationDate ? Instant.parse(summary.expirationDate) : null) == expectedExpiration
         }
 

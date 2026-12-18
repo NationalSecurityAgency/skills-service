@@ -168,12 +168,15 @@ describe('Client Display Expiration Tests', () => {
 
         cy.get(`[data-cy="expirationDate"]`).should('exist');
         cy.get(`[data-cy="expirationDate"]`).contains('Expires in a month, perform this skill to keep your points!')
+        cy.get('[data-cy="retainedOn"]').should('not.exist');
 
         cy.get('[data-cy="claimPointsBtn"]')
           .click();
 
         cy.get('[data-cy="selfReportAlert"]')
           .contains('You just retained your 100 points!');
+        cy.get('[data-cy="achievementDate"]').should('contain.text', 'Initially Achieved on');
+        cy.get('[data-cy="retainedOn"]').should('be.visible');
         cy.get('[data-cy="overallPointsEarnedCard"] [data-cy="mediaInfoCardTitle"]')
           .contains('100');
         cy.get('[data-cy="pointsAchievedTodayCard"] [data-cy="mediaInfoCardTitle"]')

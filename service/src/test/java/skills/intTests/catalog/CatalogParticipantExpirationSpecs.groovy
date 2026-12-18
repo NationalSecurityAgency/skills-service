@@ -109,6 +109,7 @@ class CatalogParticipantExpirationSpecs extends CatalogIntSpec {
         then:
         renewal.skillApplied
         renewal.explanation == 'Skill Achievement retained'
+        Instant.parse(renewal.mostRecentlyPerformedOn) == renewed.toInstant()
         before.points == 100
         after.points == 100
         Instant.parse(before.achievedOn).toEpochMilli() == original.time

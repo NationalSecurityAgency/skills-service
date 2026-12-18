@@ -611,7 +611,8 @@ class SkillsLoader {
 
         ExpirationAttrs expirationAttrs = readOnly ? null : skillAttributeService.getExpirationAttrs(skillProjectId, skillId)
         Date expirationDate
-        Date mostRecentlyPerformedOn
+        Date mostRecentlyPerformedOn = includeProgress && (!skillDef.copiedFrom || achievedOn) ?
+                userPerformedSkillRepo.findLatestPerformances(userId, [skillDef.id]).find()?.performedOn : null
         Date lastExpirationDate
         int daysOfInactivityBeforeExp = 0
         Boolean isMotivationalSkill = false
@@ -626,13 +627,9 @@ class SkillsLoader {
                     lastExpirationDate = expiredSkill.expiredOn
                 }
             }
-            if (isMotivationalSkill) {
-                UserPerformedSkill mostRecentUPS = userPerformedSkillRepo.findTopBySkillRefIdAndUserIdOrderByPerformedOnDesc(skillDef.id, userId)
-                if (mostRecentUPS) {
-                    mostRecentlyPerformedOn = mostRecentUPS.performedOn
-                    expirationDate = mostRecentUPS.performedOn + expirationAttrs.every
-                    daysOfInactivityBeforeExp = expirationAttrs.every
-                }
+            if (isMotivationalSkill && mostRecentlyPerformedOn) {
+                expirationDate = mostRecentlyPerformedOn + expirationAttrs.every
+                daysOfInactivityBeforeExp = expirationAttrs.every
             }
 
             if (expirationDate) {
@@ -1408,6 +1405,15 @@ class SkillsLoader {
             subjectLookup = parentInfos.collectEntries { [it.childId, it] }
         }
 
+        // Imported and reused credit is stored at the source; only expose it for an earned local skill.
+        List<Integer> skillRefIds = childrenWithPoints.findAll {
+            it.skillDef.type == ContainerType.Skill && (!it.skillDef.copiedFrom || it.achievedOn)
+        }.collect { it.skillDef.id }
+        Map<Integer, Date> latestPerformances = skillRefIds ? userPerformedSkillRepo.findLatestPerformances(userId, skillRefIds)
+                .collectEntries { UserPerformedSkillRepo.LatestSkillPerformance performance ->
+                    [(performance.skillRefId): performance.performedOn]
+                } : [:]
+
         Map<String,ProjDef> projDefMap = [:]
         childrenWithPoints.each { SubjectDataLoader.SkillsAndPoints skillDefAndUserPoints ->
             SkillDef skillDef = skillDefAndUserPoints.skillDef
@@ -1466,7 +1472,7 @@ class SkillsLoader {
                 }
 
                 Date expirationDate
-                Date mostRecentlyPerformedOn
+                Date mostRecentlyPerformedOn = latestPerformances[skillDef.id]
                 Date lastExpirationDate
                 int daysOfInactivityBeforeExp = 0
                 Boolean isMotivationalSkill = false
@@ -1479,13 +1485,9 @@ class SkillsLoader {
                     if(!skillDefAndUserPoints.achievedOn) {
                         lastExpirationDate = skillDefAndUserPoints.expiredOn
                     }
-                    if (isMotivationalSkill) {
-                        UserPerformedSkill mostRecentUPS = userPerformedSkillRepo.findTopBySkillRefIdAndUserIdOrderByPerformedOnDesc(skillDef.id, userId)
-                        if (mostRecentUPS) {
-                            mostRecentlyPerformedOn = mostRecentUPS.performedOn
-                            expirationDate = mostRecentUPS.performedOn + expirationAttrs.every
-                            daysOfInactivityBeforeExp = expirationAttrs.every
-                        }
+                    if (isMotivationalSkill && mostRecentlyPerformedOn) {
+                        expirationDate = mostRecentlyPerformedOn + expirationAttrs.every
+                        daysOfInactivityBeforeExp = expirationAttrs.every
                     }
                     if (expirationDate) {
                         // set expiration date to the next expiration task for the calculated expiration time

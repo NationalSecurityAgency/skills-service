@@ -35,6 +35,7 @@ class SkillEventResult {
     int totalPoints
     // number of times skill needs to be performed in order to earn all of its points
     int numOccurrencesToCompletion
+    Date mostRecentlyPerformedOn
 
     boolean skillApplied = true
     // only really applicable if it wasn't performed

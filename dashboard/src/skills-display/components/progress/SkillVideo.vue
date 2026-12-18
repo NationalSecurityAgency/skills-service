@@ -44,7 +44,7 @@ const props = defineProps({
 const numFormat = useNumberFormat()
 const timeUtils = useTimeUtils()
 
-const emit = defineEmits(['points-earned'])
+const emit = defineEmits(['credit-applied'])
 const announcer = useSkillsAnnouncer()
 const pluralize = usePluralize()
 const attributes = useSkillsDisplayAttributesState()
@@ -178,7 +178,7 @@ const doReportSkill = (source = 'playback') => {
         if (res.skillApplied) {
           justAchieved.value = true;
           reportedPoints.value = res.pointsEarned;
-          emit('points-earned', res.pointsEarned);
+          emit('credit-applied', res);
           nextTick(() => announcer.polite(reportedPoints.value > 0
               ? `Congratulations! You just earned ${reportedPoints.value} ${attributes.pointDisplayNamePlural} for ${props.skill.skill} ${attributes.skillDisplayNameLower}.`
               : 'Your completion has been saved successfully.'));

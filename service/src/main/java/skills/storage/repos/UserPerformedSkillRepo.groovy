@@ -384,4 +384,23 @@ interface UserPerformedSkillRepo extends JpaRepository<UserPerformedSkill, Integ
     @Query('''SELECT MAX(ups.performedOn) FROM UserPerformedSkill ups WHERE ups.skillRefId = ?1 AND ups.userId = ?2''')
     Optional<Date> findLatestPerformedOn(Integer skillRefId, String userId)
 
+    interface LatestSkillPerformance {
+        Integer getSkillRefId()
+        Date getPerformedOn()
+    }
+
+    @Query(value = '''WITH RECURSIVE credit_source AS (
+                          SELECT id AS requested_id, id AS credit_id, copied_from_skill_ref
+                          FROM skill_definition WHERE id IN (:skillRefIds)
+                          UNION ALL
+                          SELECT credit_source.requested_id, source.id, source.copied_from_skill_ref
+                          FROM credit_source JOIN skill_definition source ON source.id = credit_source.copied_from_skill_ref
+                      )
+                      SELECT credit_source.requested_id AS skillRefId, MAX(ups.performed_on) AS performedOn
+                      FROM credit_source JOIN user_performed_skill ups ON ups.skill_ref_id = credit_source.credit_id
+                      WHERE credit_source.copied_from_skill_ref IS NULL AND ups.user_id = :userId
+                      GROUP BY credit_source.requested_id''', nativeQuery = true)
+    List<LatestSkillPerformance> findLatestPerformances(@Param('userId') String userId,
+                                                         @Param('skillRefIds') List<Integer> skillRefIds)
+
 }
