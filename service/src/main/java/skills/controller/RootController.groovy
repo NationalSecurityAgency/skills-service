@@ -41,6 +41,7 @@ import skills.services.admin.CatalogParticipationCleanupService
 import skills.services.admin.CatalogParticipationFixService
 import skills.services.settings.SettingsService
 import skills.services.userActions.DashboardAction
+import skills.services.userActions.DashboardActionFilters
 import skills.services.userActions.DashboardItem
 import skills.services.userActions.UserActionInfo
 import skills.services.userActions.UserActionsHistoryService
@@ -448,11 +449,11 @@ class RootController {
                 null,
                 null,
                 projectIdFilter ? URLDecoder.decode(projectIdFilter, StandardCharsets.UTF_8) : null,
-                itemFilter? DashboardItem.valueOf(itemFilter) : null,
+                DashboardActionFilters.parseItemFilter(itemFilter),
                 userFilter ? URLDecoder.decode(userFilter, StandardCharsets.UTF_8) : null,
                 quizFilter ? URLDecoder.decode(quizFilter, StandardCharsets.UTF_8) : null,
                 itemIdFilter ? URLDecoder.decode(itemIdFilter, StandardCharsets.UTF_8) : null,
-                actionFilter ? DashboardAction.valueOf(actionFilter) : null)
+                DashboardActionFilters.parseActionFilter(actionFilter))
     }
 
     @RequestMapping(value = "/dashboardActions/filterOptions", method = RequestMethod.GET, produces = MediaType.APPLICATION_JSON_VALUE)
