@@ -2135,4 +2135,39 @@ class UserPointsSpecs extends DefaultIntSpec {
         0     | 1    | "Limit must be greater than 0, provided=[0]"
     }
 
+    def "paged project endpoints reject invalid paging - #endpoint, limit: #limit, page: #page"() {
+        Map<String, String> endpoints = [
+                'subject users'  : "/subjects/${subjects[0]}/users?query=&minimumPoints=0",
+                'skill users'    : "/skills/${allSkillIds[0][0]}/users?query=&minimumPoints=0",
+                'badge users'    : "/badges/${badgeId}/users?query=&minimumPoints=0",
+                'group users'    : "/groups/group1/users?query=&minimumPoints=0&userTagFilter=",
+                'skill tag users': "/skills/tags/tag1/users?query=&minimumPoints=0&userTagFilter=",
+                'user tag users' : "/userTags/dutyOrganization/ABC/users?query=",
+                'errors'         : "/errors?",
+                'expirations'    : "/expirations?",
+                'archived users' : "/users/archive?",
+        ]
+        String url = "/projects/${projId}${endpoints[endpoint]}&limit=${limit}&page=${page}&orderBy=userId&ascending=true".toString()
+
+        when:
+        skillsService.wsHelper.adminGet(url)
+
+        then:
+        SkillsClientException e = thrown(SkillsClientException)
+        e.httpStatus == HttpStatus.BAD_REQUEST
+        e.resBody.contains('"errorCode":"BadParam"')
+        e.resBody.contains(expectedMessage)
+
+        where:
+        [endpoint, [limit, page, expectedMessage]] << [
+                ['subject users', 'skill users', 'badge users', 'group users', 'skill tag users', 'user tag users',
+                 'errors', 'expirations', 'archived users'],
+                [
+                        [10, 0, "Page must be 1 or greater (pages are 1-based), provided=[0]"],
+                        [10, -1, "Page must be 1 or greater (pages are 1-based), provided=[-1]"],
+                        [0, 1, "Limit must be greater than 0, provided=[0]"],
+                ]
+        ].combinations()
+    }
+
 }
