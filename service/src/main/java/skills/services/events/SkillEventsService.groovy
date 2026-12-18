@@ -56,6 +56,7 @@ class SkillEventsService {
         boolean forAnotherUser = false
         boolean bulkReportForAnotherUser = false
         boolean doNotRequireApproval = false
+        boolean updatePerformedOn = false
 
         SkillApprovalParams(){}
 

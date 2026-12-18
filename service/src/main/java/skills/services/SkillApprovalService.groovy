@@ -293,7 +293,7 @@ class SkillApprovalService {
     void approve(String projectId, List<Integer> approvalRequestIds, String approvalMsg) {
         processApprovalRequests(projectId, approvalRequestIds) { SkillApproval approval, SkillDef skillDef ->
             SkillEventResult res = skillEventsService.reportSkill(projectId, skillDef.skillId, approval.userId, false, approval.requestedOn,
-                    new SkillEventsService.SkillApprovalParams(disableChecks: true))
+                    new SkillEventsService.SkillApprovalParams(disableChecks: true, updatePerformedOn: approval.updatePerformedOn))
             log.debug('Approval for [{}] yielded: {}', approval.id, res)
             approval.message = approvalMsg
             approval.approverActionTakenOn = new Date()
@@ -392,7 +392,7 @@ class SkillApprovalService {
                     (prepareApprovalConversions([existing.id])[existing.id] ?: []) : preparedApprovals
             approvals.sort { it.requestedOn }.each { SkillApproval approval ->
                 skillEventsService.reportSkill(existing.projectId, existing.skillId, approval.userId, false, approval.requestedOn,
-                        new SkillEventsService.SkillApprovalParams(disableChecks: true))
+                        new SkillEventsService.SkillApprovalParams(disableChecks: true, updatePerformedOn: approval.updatePerformedOn))
             }
             skillApprovalRepo.deleteConversionApprovals(existing.id)
         }

@@ -721,10 +721,14 @@ class SkillsService {
     }
 
     @Profile
-    def bulkAddSkill(Map props, List<String> userIds, Date date) {
+    def bulkAddSkill(Map props, List<String> userIds, Date date, Boolean updatePerformedOn = null) {
         userIds = userIds.collect { getUserId(it, false) }
         assert date
-        return wsHelper.adminPost("/projects/${props.projectId}/skills/${props.skillId}", [ userIds : userIds, timestamp:date.time])
+        Map params = [userIds: userIds, timestamp: date.time]
+        if (updatePerformedOn != null) {
+            params.updatePerformedOn = updatePerformedOn
+        }
+        return wsHelper.adminPost("/projects/${props.projectId}/skills/${props.skillId}", params)
     }
 
     @Profile

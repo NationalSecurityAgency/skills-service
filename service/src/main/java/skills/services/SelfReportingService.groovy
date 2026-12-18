@@ -112,7 +112,7 @@ class SelfReportingService {
     @Autowired
     AttachmentService attachmentService
 
-    SkillEventsService.AppliedCheckRes requestApproval(String userId, SkillDefMin skillDefinition, Date performedOn, String requestMsg) {
+    SkillEventsService.AppliedCheckRes requestApproval(String userId, SkillDefMin skillDefinition, Date performedOn, String requestMsg, boolean updatePerformedOn) {
 
         if (StringUtils.isNotBlank(requestMsg)) {
             CustomValidationResult customValidationResult = customValidator.validateDescription(new CustomValidator.ValidateDescReq(description:requestMsg, projectId: skillDefinition.projectId))
@@ -142,7 +142,8 @@ class SelfReportingService {
                     userId: userId,
                     skillRefId: skillDefinition.id,
                     requestedOn: performedOn,
-                    requestMsg: requestMsg
+                    requestMsg: requestMsg,
+                    updatePerformedOn: updatePerformedOn
             )
 
             skillApprovalRepo.save(skillApproval)

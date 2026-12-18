@@ -18,4 +18,5 @@ package skills.controller.request.model
 class BulkSkillEventRequest {
     List<String> userIds
     Long timestamp
+    boolean updatePerformedOn = false
 }
