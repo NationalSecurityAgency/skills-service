@@ -513,6 +513,33 @@ describe('Client Display Expiration Tests', () => {
 
     });
 
+    it('uses the latest credit when completing an expiring video skill', () => {
+        cy.createSkill(1, 1, 7, {
+            numPerformToCompletion: 2,
+            pointIncrementInterval: 0,
+            selfReportingType: 'Video'
+        });
+        cy.configureExpiration(7, 0, 30, 'DAILY');
+        cy.doReportSkill({
+            project: 1,
+            skill: 7,
+            subjNum: 1,
+            userId: Cypress.expose('proxyUser'),
+            date: moment.utc().subtract(29, 'days').format('YYYY-MM-DD HH:mm')
+        });
+
+        cy.cdVisit('/subjects/subj1/skills/skill7');
+        cy.get('[data-cy="skillProgress-ptsOverProgressBard"]').should('contain.text', '100 / 200 Points');
+        cy.clock(Date.now() - 60_000, ['Date']);
+        cy.get('[data-cy="videoPlayer"] [title="Play Video"]').click();
+
+        cy.get('[data-cy="skillProgress-ptsOverProgressBard"]', { timeout: 30_000 }).should('contain.text', '200 / 200 Points');
+        cy.get('[data-cy="achievementDate"]').should('contain.text', 'Achieved on');
+        cy.get('[data-cy="retainedOn"]').should('not.exist');
+        cy.get('[data-cy="expirationDate"]').should('not.exist');
+        cy.get('[data-cy="videoAlert"]').should('contain.text', 'expires in a month');
+    });
+
     it('expiring video skills have a different message', () => {
         cy.cdVisit('/');
         cy.cdClickSubj(0);

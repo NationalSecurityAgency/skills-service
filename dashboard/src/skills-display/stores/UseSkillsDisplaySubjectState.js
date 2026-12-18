@@ -121,24 +121,24 @@ export const useSkillsDisplaySubjectState = defineStore('skillDisplaySubjectStat
         })
     }
 
-    const updateSingleSkillPoints = (skill, pts) => {
+    const updateSingleSkillPoints = (skill, pts, achievedOn) => {
       skill.points = skill.points + pts
       skill.todaysPoints = skill.todaysPoints + pts
       if (skill.points === skill.totalPoints) {
         skill.meta.complete = true
-        skill.achievedOn = new Date()
+        skill.achievedOn = achievedOn ?? new Date()
       }
     }
 
-    const addPoints = (skillId, pts) => {
+    const addPoints = ({ skillId, projectId }, pts, achievedOn) => {
       if (pts > 0) {
-        if (skillSummary.value?.skillId === skillId) {
-          updateSingleSkillPoints(skillSummary.value, pts)
+        if (skillSummary.value.skillId === skillId && skillSummary.value.projectId === projectId) {
+          updateSingleSkillPoints(skillSummary.value, pts, achievedOn)
         }
         if (subjectSummary.value?.skills) {
-          const foundSkill = findSkillInSubjectSummary(skillId)
+          const foundSkill = findSkillInSubjectSummary(skillId, projectId)
           if (foundSkill) {
-            updateSingleSkillPoints(foundSkill, pts)
+            updateSingleSkillPoints(foundSkill, pts, achievedOn)
 
             subjectSummary.value.todaysPoints += pts
             subjectSummary.value.points += pts
@@ -163,13 +163,19 @@ export const useSkillsDisplaySubjectState = defineStore('skillDisplaySubjectStat
         }
       }
     }
-    const updateMostRecentlyPerformedOn = ({ skillId, projectId }, performedOn) => {
+    const updateSkillPerformance = ({ skillId, projectId }, { mostRecentlyPerformedOn, expirationDate, daysOfInactivityBeforeExp }) => {
+      const update = (skill) => {
+        skill.mostRecentlyPerformedOn = mostRecentlyPerformedOn
+        if (skill.isMotivationalSkill && expirationDate) {
+          Object.assign(skill, { expirationDate, daysOfInactivityBeforeExp })
+        }
+      }
       if (skillSummary.value.skillId === skillId && skillSummary.value.projectId === projectId) {
-        skillSummary.value.mostRecentlyPerformedOn = performedOn
+        update(skillSummary.value)
       }
       const listedSkill = findSkillInSubjectSummary(skillId, projectId)
       if (listedSkill) {
-        listedSkill.mostRecentlyPerformedOn = performedOn
+        update(listedSkill)
       }
     }
     const nullifyExpirationDate = (skillId) => {
@@ -219,7 +225,7 @@ export const useSkillsDisplaySubjectState = defineStore('skillDisplaySubjectStat
       skillSummary,
       loadingSkillSummary,
       addPoints,
-      updateMostRecentlyPerformedOn,
+      updateSkillPerformance,
       nullifyExpirationDate,
       updateDescription,
       loadingBadgeSummary,

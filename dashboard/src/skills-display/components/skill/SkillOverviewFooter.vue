@@ -178,11 +178,11 @@ const reportSkill = (approvalRequestedMsg) => {
 }
 const updateEarnedPoints = (res) => {
   if (res.mostRecentlyPerformedOn) {
-    skillState.updateMostRecentlyPerformedOn(skillInternal.value, res.mostRecentlyPerformedOn)
+    skillState.updateSkillPerformance(skillInternal.value, res)
   }
   if (res.pointsEarned > 0 || isMotivationalSkill.value) {
     log.trace(`Skill ${skillInternal.value.skillId} earned ${res.pointsEarned} points`)
-    skillState.addPoints(skillInternal.value.skillId, res.pointsEarned)
+    skillState.addPoints(skillInternal.value, res.pointsEarned, res.achievedOn)
     if (skillsDisplayInfo.isSubjectPage?.value) {
       pointHistoryState.loadPointHistory(route.params.subjectId)
     }
