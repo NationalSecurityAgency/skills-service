@@ -29,7 +29,6 @@ import org.springframework.data.util.Pair
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import skills.PublicProps
-import skills.auth.UserInfoService
 import skills.controller.exceptions.ErrorCode
 import skills.controller.exceptions.SkillException
 import skills.controller.exceptions.SkillExceptionBuilder
@@ -111,9 +110,6 @@ class SkillsLoader {
 
     @Autowired
     UserPerformedSkillRepo userPerformedSkillRepo
-
-    @Autowired
-    UserInfoService userInfoService
 
     @Autowired
     PointsHistoryBuilder pointsHistoryBuilder
@@ -607,16 +603,21 @@ class SkillsLoader {
         Integer points
         Integer todayPoints
         Date achievedOn
+        Date mostRecentlyPerformedOn
         if (includeProgress) {
             points = userPointsRepo.findByProjectIdAndUserIdAndSkillId(skillProjectId, userId, skillId)?.points ?: 0
             todayPoints = userPointsRepo.calculatePointsForSingleSkillForADay(userId, skillDef.id, new Date().clearTime()) ?: 0
-            achievedOn = achievedLevelRepository.getAchievedDateByUserIdAndProjectIdAndSkillId(userId, skillProjectId, skillId)
+            if (skillDef.type == ContainerType.Skill) {
+                UserPerformedSkillRepo.SkillCreditDates dates = userPerformedSkillRepo.findSkillCreditDates(userId, [skillDef.id]).find()
+                achievedOn = dates?.achievedOn
+                mostRecentlyPerformedOn = dates?.performedOn
+            } else {
+                achievedOn = achievedLevelRepository.getAchievedDateByUserIdAndProjectIdAndSkillId(userId, skillProjectId, skillId)
+            }
         }
 
         ExpirationAttrs expirationAttrs = readOnly ? null : skillAttributeService.getExpirationAttrs(skillProjectId, skillId)
         Date expirationDate
-        Date mostRecentlyPerformedOn = includeProgress && (!skillDef.copiedFrom || achievedOn) ?
-                userPerformedSkillRepo.findLatestPerformances(userId, [skillDef.id]).find()?.performedOn : null
         Date lastExpirationDate
         int daysOfInactivityBeforeExp = 0
         Boolean isMotivationalSkill = false
@@ -1409,19 +1410,6 @@ class SkillsLoader {
             subjectLookup = parentInfos.collectEntries { [it.childId, it] }
         }
 
-        Map<String, Boolean> readableProgressByProject = [:]
-        // Copied skills only expose source credit after local achievement. Global badge skills also require progress access.
-        List<Integer> skillRefIds = childrenWithPoints.findAll { SubjectDataLoader.SkillsAndPoints skill ->
-            skill.skillDef.type == ContainerType.Skill && (!skill.skillDef.copiedFrom || skill.achievedOn) &&
-                    (thisProjDef != null || readableProgressByProject.computeIfAbsent(skill.skillDef.projectId) { String projectId ->
-                        userInfoService.canReadProjectProgress(projectId, userId)
-                    })
-        }.collect { it.skillDef.id }
-        Map<Integer, Date> latestPerformances = skillRefIds ? userPerformedSkillRepo.findLatestPerformances(userId, skillRefIds)
-                .collectEntries { UserPerformedSkillRepo.LatestSkillPerformance performance ->
-                    [(performance.skillRefId): performance.performedOn]
-                } : [:]
-
         Map<String,ProjDef> projDefMap = [:]
         childrenWithPoints.each { SubjectDataLoader.SkillsAndPoints skillDefAndUserPoints ->
             SkillDef skillDef = skillDefAndUserPoints.skillDef
@@ -1480,7 +1468,7 @@ class SkillsLoader {
                 }
 
                 Date expirationDate
-                Date mostRecentlyPerformedOn = latestPerformances[skillDef.id]
+                Date mostRecentlyPerformedOn = skillDefAndUserPoints.mostRecentlyPerformedOn
                 Date lastExpirationDate
                 int daysOfInactivityBeforeExp = 0
                 Boolean isMotivationalSkill = false

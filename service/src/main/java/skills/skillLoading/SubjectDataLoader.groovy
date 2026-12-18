@@ -20,6 +20,7 @@ import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
+import skills.auth.UserInfoService
 import skills.controller.result.model.SkillTagRes
 import skills.services.DependencyValidator
 import skills.services.admin.skillReuse.SkillReuseIdUtil
@@ -35,7 +36,6 @@ import skills.storage.repos.QuizToSkillDefRepo
 import skills.storage.repos.SkillApprovalRepo
 import skills.storage.repos.SkillDefRepo
 import skills.storage.repos.SkillDefWithExtraRepo
-import skills.storage.repos.UserAchievedLevelRepo
 import skills.storage.repos.UserPerformedSkillRepo
 import skills.storage.repos.UserPointsRepo
 import skills.storage.repos.UserQuizAttemptRepo
@@ -83,7 +83,7 @@ class SubjectDataLoader {
     ExpiredUserAchievementRepo expiredUserAchievementRepo
 
     @Autowired
-    UserAchievedLevelRepo achievedLevelRepository
+    UserInfoService userInfoService
 
     static class SkillsAndPoints {
         SkillDef skillDef
@@ -109,6 +109,7 @@ class SubjectDataLoader {
         SkillAttributesDef attributes
         Date expiredOn
         Date achievedOn
+        Date mostRecentlyPerformedOn
         String approverUserIdForDisplay
     }
 
@@ -163,7 +164,7 @@ class SubjectDataLoader {
         skillsAndPoints = handleBadges(projectId, skillsAndPoints)
         skillsAndPoints = handleSkillTags(projectId, skillsAndPoints)
         skillsAndPoints = handleSkillQuizInfo(skillsAndPoints, userId)
-        skillsAndPoints = handleAchievements(projectId, userId, skillsAndPoints)
+        loadSkillCreditDates(projectId, userId, skillsAndPoints)
         skillsAndPoints = handleSkillExpirations(projectId, userId, skillsAndPoints)
 
         new SkillsData(childrenWithPoints: skillsAndPoints)
@@ -199,22 +200,28 @@ class SubjectDataLoader {
         return skillsAndPoints;
     }
 
-    private List<SkillsAndPoints> handleAchievements(String projectId, String userId, List<SkillsAndPoints> skillsAndPoints) {
-        if(projectId) {
-            List<SkillsAndPoints> skills = skillsAndPoints.findAll { it.skillDef.type == SkillDef.ContainerType.Skill } +
-                    skillsAndPoints.collectMany { it.children }
-            if (skills) {
-                // Reused skills have their own achievement records keyed by the tagged ID.
-                List<String> skillIds = skills.collect { it.skillDef.skillId }
-                Map<String, List<UserAchievement>> achievementsBySkillId = achievedLevelRepository
-                        .getAchievedDateByUserIdAndProjectIdAndSkillBatch(userId, projectId, skillIds)
-                        .groupBy { it.skillId }
-                skills.each { SkillsAndPoints skill ->
-                    skill.achievedOn = achievementsBySkillId[skill.skillDef.skillId]?.min { it.achievedOn }?.achievedOn
+    private void loadSkillCreditDates(String projectId, String userId, List<SkillsAndPoints> skillsAndPoints) {
+        List<SkillsAndPoints> skills = skillsAndPoints.findAll { it.skillDef.type == SkillDef.ContainerType.Skill } +
+                skillsAndPoints.collectMany { it.children }
+        if (!projectId) {
+            // Global badge requirements can belong to different projects.
+            Map<String, Boolean> readableProgressByProject = [:]
+            skills = skills.findAll { SkillsAndPoints skill ->
+                readableProgressByProject.computeIfAbsent(skill.skillDef.projectId) { String owningProjectId ->
+                    userInfoService.canReadProjectProgress(owningProjectId, userId)
                 }
             }
         }
-        return skillsAndPoints
+        if (skills) {
+            List<Integer> skillRefIds = skills.collect { it.skillDef.id }.unique()
+            Map<Integer, UserPerformedSkillRepo.SkillCreditDates> datesBySkillRefId = userPerformedSkillRepo
+                    .findSkillCreditDates(userId, skillRefIds).collectEntries { [(it.skillRefId): it] }
+            skills.each { SkillsAndPoints skill ->
+                UserPerformedSkillRepo.SkillCreditDates dates = datesBySkillRefId[skill.skillDef.id]
+                skill.achievedOn = dates?.achievedOn
+                skill.mostRecentlyPerformedOn = dates?.performedOn
+            }
+        }
     }
 
     private List<SkillsAndPoints> handleSkillExpirations(String projectId, String userId, List<SkillsAndPoints> skillsAndPoints) {

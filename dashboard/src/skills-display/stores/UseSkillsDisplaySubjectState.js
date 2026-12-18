@@ -206,7 +206,6 @@ export const useSkillsDisplaySubjectState = defineStore('skillDisplaySubjectStat
     const foundSkill = findSkillInSubjectSummary(desc.skillId)
     if (foundSkill) {
       foundSkill.description = desc;
-      foundSkill.achievedOn = desc.achievedOn;
       foundSkill.videoSummary = desc.videoSummary;
     }
   }
