@@ -54,6 +54,36 @@ describe('Compact user progress display', () => {
     cy.get('[data-cy="earnedPoints"]').should('have.text', '100');
   });
 
+  it('keeps a maximum-size custom icon inside the compact subject tile', () => {
+    createCompactViewProject({ compact: true });
+    const customIcon = '.proj1-maxsizeiconpng';
+    const subjectTile = '[data-cy="subjectTile-subj1"]';
+
+    cy.visit('/administrator/projects/proj1/');
+    cy.get('[data-cy="subjectCard-subj1"] [data-cy="editBtn"]').click();
+    cy.get('[data-cy="iconPicker"]').click();
+    cy.contains('[data-pc-section="itemlink"]', 'Custom').click();
+    cy.get('[data-pc-name="fileupload"] input').attachFile('max_size_icon.png');
+    cy.get(`[data-cy="iconPicker"] ${customIcon}`).should('be.visible');
+    cy.get('[data-cy="saveDialogBtn"]').click();
+    cy.get(`[data-cy="subjectCard-subj1"] ${customIcon}`).should('be.visible');
+
+    cy.visit(projectPath());
+    assertView(true);
+    cy.get(`${subjectTile} [data-cy="subjectTileBtn"] ${customIcon}`)
+      .should('be.visible')
+      .and(($icon) => {
+        expect($icon.css('background-image')).to.contain('data:image/png;base64,');
+
+        const iconBounds = $icon[0].getBoundingClientRect();
+        const tileBounds = $icon[0].closest(subjectTile).getBoundingClientRect();
+        expect(iconBounds.top, 'icon top edge').to.be.at.least(tileBounds.top);
+        expect(iconBounds.right, 'icon right edge').to.be.at.most(tileBounds.right);
+        expect(iconBounds.bottom, 'icon bottom edge').to.be.at.most(tileBounds.bottom);
+        expect(iconBounds.left, 'icon left edge').to.be.at.least(tileBounds.left);
+      });
+  });
+
   it('supports keyboard toggling, responsive layouts and accessible compact controls', () => {
     createCompactMetricsProject();
     addBadgesAndLearningPath();
