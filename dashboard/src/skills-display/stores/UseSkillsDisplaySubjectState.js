@@ -163,10 +163,21 @@ export const useSkillsDisplaySubjectState = defineStore('skillDisplaySubjectStat
         }
       }
     }
-    const updateSkillPerformance = ({ skillId, projectId }, { mostRecentlyPerformedOn, expirationDate, daysOfInactivityBeforeExp }) => {
+    const updateSkillPerformance = ({ skillId, projectId }, report) => {
+      const { achievedOn, mostRecentlyPerformedOn, expirationDate, daysOfInactivityBeforeExp } = report
+      const renewal = report.pointsEarned === 0 && achievedOn != null
+      const isSourceSkill = report.skillId === skillId && report.projectId === projectId
       const update = (skill) => {
+        if (renewal && !isSourceSkill &&
+            (skill.achievedOn == null || new Date(skill.achievedOn).getTime() !== new Date(achievedOn).getTime())) {
+          // The copy's award can lag behind the source after expiration and re-earning.
+          skill.mostRecentlyPerformedOn = null
+          if (skill.isMotivationalSkill) skill.expirationDate = null
+          return
+        }
+        if (renewal && isSourceSkill) skill.achievedOn = achievedOn
         skill.mostRecentlyPerformedOn = mostRecentlyPerformedOn
-        if (skill.isMotivationalSkill && expirationDate) {
+        if (skill.isMotivationalSkill && daysOfInactivityBeforeExp != null) {
           Object.assign(skill, { expirationDate, daysOfInactivityBeforeExp })
         }
       }

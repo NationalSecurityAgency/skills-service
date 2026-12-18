@@ -340,7 +340,9 @@ class SkillEventsTransactionalService {
             if (userPerformedSkill.performedOn.before(skillDate.date)) {
                 userPerformedSkill.performedOn = skillDate.date
                 performedSkillRepository.save(userPerformedSkill)
-                res.mostRecentlyPerformedOn = performedSkillRepository.findLatestPerformedOn(skillDefinition.id, userId).orElse(null)
+                UserPerformedSkillRepo.SkillCreditDates dates = performedSkillRepository.findSkillCreditDates(userId, [skillDefinition.id]).find()
+                res.achievedOn = dates?.achievedOn
+                res.mostRecentlyPerformedOn = dates?.performedOn
                 scheduleImportedSkills(skillDefinition, userId, skillDate, true, isMotivationalSkill)
                 if (isMotivationalSkill) {
                     expiredUserAchievementRepo.resetExpirationNotificationState(skillDefinition.id, userId)

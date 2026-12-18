@@ -57,6 +57,7 @@ class DisabledSkillExpirationScheduleIT extends DefaultIntSpec {
         award.expirationDate == null
         renewal.skillApplied
         renewal.pointsEarned == 0
+        Instant.parse(renewal.achievedOn) == firstCredit.toInstant()
         Instant.parse(renewal.mostRecentlyPerformedOn) == renewedCredit.toInstant()
         renewal.expirationDate == null
 

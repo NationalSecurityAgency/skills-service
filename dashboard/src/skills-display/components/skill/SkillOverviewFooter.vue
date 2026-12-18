@@ -309,8 +309,11 @@ const skillLabelLower = computed(() => attributes.skillDisplayNameLower)
               <i class="fas fa-traffic-light text-2xl" aria-hidden="true"></i>
             </div>
             <div class="flex-1" data-cy="requestApprovalAlert">
-              This {{ attributes.skillDisplayNameLower }}'s achievement expires <span class="font-semibold">{{ timeUtils.relativeTime(skillInternal.expirationDate) }}</span>, but your <span class="font-size-1">
-              <Tag severity="info">{{ numFormat.pretty(skillInternal.totalPoints) }}</Tag></span> {{ pluralize.plural(attributes.pointDisplayNameLower,  skillInternal.totalPoints) }} can be retained by submitting another <span class="font-size-1">approval</span> request.
+              <template v-if="skillInternal.expirationDate">
+                This {{ attributes.skillDisplayNameLower }}'s achievement expires <span class="font-semibold">{{ timeUtils.relativeTime(skillInternal.expirationDate) }}</span>, but your <span class="font-size-1">
+                <Tag severity="info">{{ numFormat.pretty(skillInternal.totalPoints) }}</Tag></span> {{ pluralize.plural(attributes.pointDisplayNameLower,  skillInternal.totalPoints) }} can be retained by submitting another <span class="font-size-1">approval</span> request.
+              </template>
+              <template v-else>You can submit another approval request.</template>
             </div>
             <div class="">
               <SkillsButton

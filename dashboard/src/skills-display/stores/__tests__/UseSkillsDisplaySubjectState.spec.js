@@ -45,7 +45,7 @@ const deferred = () => {
   return { promise, resolve }
 }
 
-describe('skills display summary request ordering', () => {
+describe('skills display summaries', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.resetAllMocks()
@@ -131,5 +131,37 @@ describe('skills display summary request ordering', () => {
     expect(await request).toBeNull()
     expect(store.skillSummary).toEqual({})
     expect(store.loadingSkillSummary).toBe(true)
+  })
+
+  it.each([
+    { name: 'a stale source skill', projectId: 'source', awardIsCurrent: false, showLatestCredit: true },
+    { name: 'a synced catalog copy', projectId: 'catalog', awardIsCurrent: true, showLatestCredit: true },
+    { name: 'a stale catalog copy', projectId: 'catalog', awardIsCurrent: false, showLatestCredit: false },
+  ])('applies renewal dates to $name', async ({ projectId, awardIsCurrent, showLatestCredit }) => {
+    const expiredAward = '2026-11-01T12:00:00Z'
+    const currentAward = '2026-12-02T12:00:00Z'
+    const renewalDate = '2026-12-03T12:00:00Z'
+    const expirationDate = projectId === 'source' ? null : '2027-01-02T01:00:00Z'
+    const cachedAward = awardIsCurrent ? currentAward : expiredAward
+    const skill = {
+      skillId: 'skill1', projectId, isMotivationalSkill: true, achievedOn: cachedAward,
+      mostRecentlyPerformedOn: cachedAward, expirationDate: '2027-01-01T12:00:00Z',
+    }
+    service.getSkillSummary.mockResolvedValueOnce({ ...skill })
+    service.loadSubjectSummary.mockResolvedValueOnce({ subjectId: 'subject1', skills: [{ ...skill }] })
+    const store = useSkillsDisplaySubjectState()
+    await store.loadSubjectSummary('subject1')
+    await store.loadSkillSummary('skill1')
+
+    store.updateSkillPerformance(skill, {
+      skillId: 'skill1', projectId: 'source', pointsEarned: 0, achievedOn: currentAward,
+      mostRecentlyPerformedOn: renewalDate, expirationDate, daysOfInactivityBeforeExp: 30,
+    })
+
+    for (const summary of [store.skillSummary, store.subjectSummary.skills[0]]) {
+      expect(summary.achievedOn).toBe(showLatestCredit ? currentAward : expiredAward)
+      expect(summary.mostRecentlyPerformedOn).toBe(showLatestCredit ? renewalDate : null)
+      expect(summary.expirationDate).toBe(showLatestCredit ? expirationDate : null)
+    }
   })
 })
