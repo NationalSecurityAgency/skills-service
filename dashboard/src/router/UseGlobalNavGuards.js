@@ -160,11 +160,13 @@ export const useGlobalNavGuards = () => {
     router.beforeEach((to) => {
       if (to.matched.some((record) => record.name === 'MyProjectSkillsPage')) {
         // Clear the preview identity before checking the configuration cache. Clearing it in
-        // component setup invalidates configuration after this guard and leaves App waiting
-        // for a configuration reload that was never requested.
+        // component setup invalidates configuration after this guard and leaves the project
+        // waiting for a configuration reload that was never requested.
         skillsDisplayAttributes.userId = null
       }
-      skillsDisplayAttributes.loadConfigStateIfNeeded(to)
+      skillsDisplayAttributes.loadConfigStateIfNeeded(to).catch(() => {
+        // The shared request-error handler displays configuration failures.
+      })
       return true
     })
     const DEFAULT_TITLE = 'SkillTree Dashboard'

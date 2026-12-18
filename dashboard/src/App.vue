@@ -58,10 +58,14 @@ const globalNavGuards = useGlobalNavGuards()
 const skillsDisplayAttributes = useSkillsDisplayAttributesState()
 
 const isAppLoaded = ref(false)
+const dashboardGuardsInstalled = ref(false)
 const isScrollToTopDisabled = computed(() => {
   return appConfig.disableScrollToTop === 'true' || appConfig.disableScrollToTop === true;
 })
-const isLoadingApp = computed(() => !isAppLoaded.value || appConfig.isLoadingConfig || authState.restoringSession || (skillsDisplayAttributes.loadingConfig && skillsDisplayInfo.isSkillsDisplayPath()))
+const isLoadingApp = computed(() => !isAppLoaded.value || !dashboardGuardsInstalled.value ||
+  appConfig.isLoadingConfig || authState.restoringSession)
+const isWaitingForDisplayConfig = computed(() => skillsDisplayAttributes.loadingConfig &&
+  skillsDisplayInfo.isSkillsDisplayPath() && !skillsDisplayInfo.isDashboardProjectOverview.value)
 
 const themeHelper = useThemesHelper()
 
@@ -111,17 +115,17 @@ onMounted(() => {
 
 const loadConfigs = () => {
   const loadUserAndDisplayConfig = () => {
-    const loadDisplayConfig = () => {
-      return skillsDisplayAttributes.loadConfigStateIfNeeded().then(() => {
-        globalNavGuards.addNavGuards()
-        if (!authState.isAuthenticated) {
-          isAppLoaded.value = true
-        }
-        // Authenticated dashboard readiness is owned by the userInfo watcher.
-        initMatomo()
-      })
-    }
-    return authState.restoreSessionIfAvailable().finally(loadDisplayConfig)
+    return authState.restoreSessionIfAvailable().finally(() => {
+      const configLoad = skillsDisplayAttributes.loadConfigStateIfNeeded()
+      globalNavGuards.addNavGuards()
+      dashboardGuardsInstalled.value = true
+      if (!authState.isAuthenticated) {
+        isAppLoaded.value = true
+      }
+      // Authenticated dashboard readiness is owned by the userInfo watcher.
+      initMatomo()
+      return configLoad
+    })
   }
   // Dashboard startup still installs navigation guards when public config fails.
   return appConfig.loadConfigState().finally(loadUserAndDisplayConfig)
@@ -167,7 +171,8 @@ const isDashboardFooter = computed(() => notSkillsClient.value && !isLoadingApp.
             <div role="main" id="mainContent1" class="px-3"
                  tabindex="-1"
                  aria-label="Main content area, click tab to navigate">
-              <RouterView />
+               <skills-spinner v-if="isWaitingForDisplayConfig" :is-loading="true" class="mt-20" />
+               <RouterView v-else />
             </div>
           </div>
           <ConfirmDialog :pt="{ root: { class: 'w-2/3' } }"></ConfirmDialog>
