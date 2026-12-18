@@ -19,6 +19,7 @@ import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.messaging.simp.broker.BrokerAvailabilityEvent
 import skills.quizLoading.QuizRunService
 import skills.services.admin.SkillCatalogService
+import skills.services.attributes.ExpirationAttrs
 import skills.services.attributes.SkillAttributeService
 import skills.services.events.*
 import skills.services.events.pointsAndAchievements.PointsAndAchievementsHandler
@@ -39,6 +40,9 @@ class SkillEventServiceUnitSpecs extends Specification {
     String userId = 'userId'
     String projId = 'projId'
     String skillId = 'skillId'
+    SkillAttributeService skillAttributeService = Stub() {
+        getExpirationAttrs(_, _) >> new ExpirationAttrs()
+    }
 
     def "a standalone report keeps the server-assigned event date across a deadlock retry"() {
         SkillEventsTransactionalService transaction = Mock()
@@ -118,7 +122,6 @@ class SkillEventServiceUnitSpecs extends Specification {
         AchievedSkillsGroupHandler mockAchievedSkillsGroupHandler = Mock()
         SkillCatalogService mockCatalogService = Mock()
         SkillDefRepo skillDefRepo = Mock()
-        SkillAttributeService mockSkillAttributeService = Mock()
         QuizRunService mockQuizRunService = Mock()
 
         SkillEventsTransactionalService skillEventsTransactionalService = new SkillEventsTransactionalService(
@@ -136,7 +139,7 @@ class SkillEventServiceUnitSpecs extends Specification {
                 achievedSkillsGroupHandler: mockAchievedSkillsGroupHandler,
                 skillCatalogService: mockCatalogService,
                 skillDefRepo: skillDefRepo,
-                skillAttributeService: mockSkillAttributeService,
+                skillAttributeService: skillAttributeService,
                 quizRunService: mockQuizRunService,
         )
         SkillEventsService skillEventsService = new SkillEventsService(
@@ -180,7 +183,6 @@ class SkillEventServiceUnitSpecs extends Specification {
         MatomoReporter mockMatomoReporter = Mock()
         UserEventService mockUserEventService = Mock()
         SkillCatalogService mockCatalogService = Mock()
-        SkillAttributeService mockSkillAttributeService = Mock()
 
         SkillEventsTransactionalService skillEventsTransactionalService = new SkillEventsTransactionalService(
                 skillEventPublisher: mockSkillEventPublisher,
@@ -188,7 +190,7 @@ class SkillEventServiceUnitSpecs extends Specification {
                 performedSkillRepository: mockPerformedSkillRepository,
                 userEventService: mockUserEventService,
                 skillCatalogService: mockCatalogService,
-                skillAttributeService: mockSkillAttributeService,
+                skillAttributeService: skillAttributeService,
         )
         SkillEventsService skillEventsService = new SkillEventsService(
                 skillEventPublisher: mockSkillEventPublisher,
@@ -227,7 +229,6 @@ class SkillEventServiceUnitSpecs extends Specification {
         MatomoReporter mockMatomoReporter = Mock()
         UserEventService mockUserEventService = Mock()
         SkillCatalogService mockCatalogService = Mock()
-        SkillAttributeService mockSkillAttributeService = Mock()
 
         SkillEventsTransactionalService skillEventsTransactionalService = new SkillEventsTransactionalService(
                 skillEventPublisher: mockSkillEventPublisher,
@@ -235,7 +236,7 @@ class SkillEventServiceUnitSpecs extends Specification {
                 performedSkillRepository: mockPerformedSkillRepository,
                 userEventService: mockUserEventService,
                 skillCatalogService: mockCatalogService,
-                skillAttributeService: mockSkillAttributeService,
+                skillAttributeService: skillAttributeService,
         )
         SkillEventsService skillEventsService = new SkillEventsService(
                 skillEventPublisher: mockSkillEventPublisher,
