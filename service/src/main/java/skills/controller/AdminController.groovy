@@ -1879,7 +1879,7 @@ class AdminController {
         SkillsValidator.isNotEmpty(userIds, 'userIds', projectId, skillId)
         SkillsValidator.isTrue(userIds.size() <= maxUserIdsForBulkSkillReporting, "number of userIds cannot exceed ${maxUserIdsForBulkSkillReporting}", projectId, skillId)
 
-        return skillEventService.bulkReportSkills(projectId, skillId, userIds, new Date(requestedTimestamp))
+        return skillEventService.bulkReportSkills(projectId, skillId, userIds, new Date(requestedTimestamp), bulkSkillEventRequest.updatePerformedOn)
     }
 
     @RequestMapping(value = "/projects/{projectId}/skills/reuse", method = [RequestMethod.POST, RequestMethod.PUT], produces = "application/json")

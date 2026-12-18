@@ -252,10 +252,11 @@ class SkillEventsTransactionalService {
             }
         }
         Boolean isMotivationalSkill = skillAttributeService.isMotivationalSkill(projectId, skillId)
+        boolean allowRepeatPerformance = isMotivationalSkill || approvalParams.updatePerformedOn
         SkillEventResult res = new SkillEventResult(projectId: projectId, skillId: skillId, name: skillDefinition.name, selfReportType: skillDefinition.getSelfReportingType()?.toString(), userId: userId)
 
         long numExistingSkills = getNumExistingSkills(userId, projectId, skillId)
-        AppliedCheckRes checkRes = checkIfSkillApplied(userId, numExistingSkills, skillDate.date, skillDefinition, isMotivationalSkill)
+        AppliedCheckRes checkRes = checkIfSkillApplied(userId, numExistingSkills, skillDate.date, skillDefinition, allowRepeatPerformance)
         // A passing retake must keep the reporting lock through commit even at maximum points.
         // Queued quiz cleanup checks for a replacement pass under this same lock.
         if (!checkRes.skillApplied && !approvalParams.isFromPassingQuiz) {
@@ -283,7 +284,16 @@ class SkillEventsTransactionalService {
         lockTransaction(userId, projectId)
 
         numExistingSkills = getNumExistingSkills(userId, projectId, skillId)
-        checkRes = checkIfSkillApplied(userId, numExistingSkills, skillDate.date, skillDefinition, isMotivationalSkill)
+        boolean atMaxPoints = hasReachedMaxPoints(numExistingSkills, skillDefinition)
+        checkRes = checkIfSkillApplied(userId, numExistingSkills, skillDate.date, skillDefinition, allowRepeatPerformance)
+        if (checkRes.skillApplied && atMaxPoints && approvalParams.updatePerformedOn && !isMotivationalSkill) {
+            // Require a new latest date so retrying a multi-occurrence report does not move another occurrence.
+            Date latestPerformedOn = performedSkillRepository.findLatestPerformedOn(skillDefinition.id, userId).orElse(null)
+            if (!latestPerformedOn?.before(skillDate.date)) {
+                checkRes.skillApplied = false
+                checkRes.explanation = 'This skill reached its maximum points'
+            }
+        }
         if (!checkRes.skillApplied) {
             if (!requiresApproval) {
                 recordEvent(skillDefinition, requestedSkill, userId, skillDate)
@@ -294,20 +304,21 @@ class SkillEventsTransactionalService {
         }
 
         if (requiresApproval) {
-            checkRes = selfReportingService.requestApproval(userId, skillDefinition, skillDate.date, approvalParams.approvalRequestedMsg)
+            checkRes = selfReportingService.requestApproval(userId, skillDefinition, skillDate.date,
+                    approvalParams.approvalRequestedMsg, approvalParams.updatePerformedOn)
             res.skillApplied = checkRes.skillApplied
             res.explanation = checkRes.explanation
             return res
         }
 
-        applySkill(skillDefinition, requestedSkill, skillId, userId, skillDate, numExistingSkills, isMotivationalSkill, res)
+        applySkill(skillDefinition, requestedSkill, skillId, userId, skillDate, numExistingSkills, atMaxPoints, isMotivationalSkill, res)
         recordEvent(skillDefinition, requestedSkill, userId, skillDate)
         return res
     }
 
     private void applySkill(SkillDefMin skillDefinition, SkillDefMin requestedSkill, String skillId, String userId, SkillDate skillDate,
-                            long numExistingSkills, boolean isMotivationalSkill, SkillEventResult res) {
-        if (isMotivationalSkill && hasReachedMaxPoints(numExistingSkills, skillDefinition)) {
+                            long numExistingSkills, boolean atMaxPoints, boolean isMotivationalSkill, SkillEventResult res) {
+        if (atMaxPoints) {
             // Take the definition lock as part of reading the credit: renewal's update has no FK check.
             UserPerformedSkill userPerformedSkill = performedSkillRepository.findOldestCreditForRenewal(skillDefinition.id, userId)
             if (userPerformedSkill == null) {
@@ -316,10 +327,12 @@ class SkillEventsTransactionalService {
             if (userPerformedSkill.performedOn.before(skillDate.date)) {
                 userPerformedSkill.performedOn = skillDate.date
                 performedSkillRepository.save(userPerformedSkill)
-                scheduleImportedSkills(skillDefinition, userId, skillDate, hasReachedMaxPoints(numExistingSkills, skillDefinition), true)
-                expiredUserAchievementRepo.resetExpirationNotificationState(skillDefinition.id, userId)
+                scheduleImportedSkills(skillDefinition, userId, skillDate, true, isMotivationalSkill)
+                if (isMotivationalSkill) {
+                    expiredUserAchievementRepo.resetExpirationNotificationState(skillDefinition.id, userId)
+                }
                 res.skillApplied = true
-                res.explanation = 'Skill Achievement retained'
+                res.explanation = isMotivationalSkill ? 'Skill Achievement retained' : 'Skill performance date updated'
                 return
             } else {
                 log.warn("incomingSkillDate [${skillDate.date}] is before oldest user_performed_skill [${userPerformedSkill}]")
@@ -399,9 +412,9 @@ class SkillEventsTransactionalService {
     }
 
     @Profile
-    private AppliedCheckRes checkIfSkillApplied(String userId, long numExistingSkills, Date incomingSkillDate, SkillDefMin skillDefinition, Boolean isMotivationalSkill) {
+    private AppliedCheckRes checkIfSkillApplied(String userId, long numExistingSkills, Date incomingSkillDate, SkillDefMin skillDefinition, boolean allowRepeatPerformance) {
         AppliedCheckRes res = new AppliedCheckRes()
-        if (!isMotivationalSkill && hasReachedMaxPoints(numExistingSkills, skillDefinition)) {
+        if (!allowRepeatPerformance && hasReachedMaxPoints(numExistingSkills, skillDefinition)) {
             res.skillApplied = false
             res.explanation = "This skill reached its maximum points"
             return res

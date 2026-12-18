@@ -153,11 +153,11 @@ class SkillEventAdminService {
     }
 
     @Profile
-    BulkSkillEventResult bulkReportSkills(String projectId, String skillId, List<String> userIds, Date incomingSkillDate) {
+    BulkSkillEventResult bulkReportSkills(String projectId, String skillId, List<String> userIds, Date incomingSkillDate, boolean updatePerformedOn) {
         // collect userIds outside of the DB transaction
         List<Map.Entry<String, String>> users = bulkLookupUserNames(userIds, projectId, skillId)
         List<String> userIdsErrored = []
-        Map<String, SkillEventResult> results = bulkReportSkillsInternal(projectId, skillId, users, incomingSkillDate, userIdsErrored)
+        Map<String, SkillEventResult> results = bulkReportSkillsInternal(projectId, skillId, users, incomingSkillDate, userIdsErrored, updatePerformedOn)
 
         // perform notification and metrics logging
         performBulkReportSkillNotifications(results)
@@ -203,13 +203,14 @@ class SkillEventAdminService {
     }
 
     @Profile
-    private Map<String, SkillEventResult> bulkReportSkillsInternal(String projectId, String skillId, List<Map.Entry<String, String>> users, Date incomingSkillDate, List<String> userIdsErrored) {
+    private Map<String, SkillEventResult> bulkReportSkillsInternal(String projectId, String skillId, List<Map.Entry<String, String>> users, Date incomingSkillDate, List<String> userIdsErrored, boolean updatePerformedOn) {
         Map<String, SkillEventResult> results = [:]
         Set<String> processedUsers = new HashSet<>()
         String callerId = userInfoService.currentUserId
         // Authorize the whole batch before any award, even if the first recipient is the caller.
         SkillApprovalParams approvalParams = new SkillApprovalParams(
-                bulkReportForAnotherUser: users.any { it.value && !it.value.equalsIgnoreCase(callerId) })
+                bulkReportForAnotherUser: users.any { it.value && !it.value.equalsIgnoreCase(callerId) },
+                updatePerformedOn: updatePerformedOn)
         for (Map.Entry<String, String> user : users) {
             String userId = user.value
             if (!userId) {
