@@ -165,7 +165,7 @@ const doReportSkill = (source = 'playback') => {
   }
   isReporting.value = true;
   nextTick(() => announcer.polite(`Saving your ${attributes.pointDisplayNameLower} credit.`));
-  return skillsDisplayService.reportSkill(props.skill.skillId, null, sourceProjectId.value, {
+  return skillsDisplayService.reportSkill(props.skill, null, {
     handleError: false,
     timeout: 30000,
   })

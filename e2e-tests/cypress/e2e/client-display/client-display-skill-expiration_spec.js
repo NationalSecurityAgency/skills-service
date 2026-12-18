@@ -391,27 +391,45 @@ describe('Client Display Expiration Tests', () => {
 
     });
 
-    it('shows a fresh achievement when re-earning an expired skill from an open page', () => {
-        cy.configureExpiration(1, 0, 1, 'DAILY');
-        const originalAward = moment.utc().subtract(2, 'days');
-        cy.doReportSkill({ date: originalAward.clone().subtract(1, 'hour').valueOf() });
-        cy.doReportSkill({ date: originalAward.valueOf() });
+    [
+        { projectId: 'proj1', skillType: 'source skill', pointIncrement: 50 },
+        { projectId: 'proj2', skillType: 'catalog copy', pointIncrement: 75 },
+    ].forEach(({ projectId, skillType, pointIncrement }) => {
+        it(`shows a fresh achievement when re-earning an expired ${skillType} from an open page`, () => {
+            cy.configureExpiration(1, 0, 1, 'DAILY');
+            if (projectId === 'proj2') {
+                cy.createProject(2);
+                cy.createSubject(2, 1);
+                cy.exportSkillToCatalog(1, 1, 1);
+                cy.importSkillFromCatalog(2, 1, 1, 1);
+                cy.finalizeCatalogImport(2);
+                cy.request('PATCH', '/admin/projects/proj2/import/skills/skill1', { pointIncrement });
+                cy.request('POST', '/api/projects/proj2/progress/initialize', {});
+                cy.waitForBackendAsyncTasksToComplete();
+            }
+            const originalAward = moment.utc().subtract(2, 'days');
+            cy.doReportSkill({ date: originalAward.clone().subtract(1, 'hour').valueOf() });
+            cy.doReportSkill({ date: originalAward.valueOf() });
+            cy.waitForBackendAsyncTasksToComplete();
 
-        cy.cdVisit('/subjects/subj1/skills/skill1');
-        cy.get('[data-cy="skillProgress-ptsOverProgressBard"]').should('contain.text', '100 / 100 Points');
-        cy.get('[data-cy="achievementOn"]').should('have.text', originalAward.format('MMMM Do YYYY'));
-        cy.expireSkills();
+            const totalPoints = 2 * pointIncrement;
+            cy.visit(`/test-skills-display/${projectId}/subjects/subj1/skills/skill1`);
+            cy.get('[data-cy="skillProgress-ptsOverProgressBard"]').should('contain.text', `${totalPoints} / ${totalPoints} Points`);
+            cy.get('[data-cy="achievementOn"]').should('have.text', originalAward.format('MMMM Do YYYY'));
+            cy.expireSkills();
+            cy.waitForBackendAsyncTasksToComplete();
 
-        cy.get('[data-cy="claimPointsBtn"]').click();
-        cy.get('[data-cy="skillProgress-ptsOverProgressBard"]').should('contain.text', '50 / 100 Points');
-        cy.get('[data-cy="selfReportAlert"]').should('contain.text', 'You just earned 50 points');
-        cy.get('[data-cy="achievementDate"]').should('not.exist');
+            cy.get('[data-cy="claimPointsBtn"]').click();
+            cy.get('[data-cy="skillProgress-ptsOverProgressBard"]').should('contain.text', `${pointIncrement} / ${totalPoints} Points`);
+            cy.get('[data-cy="selfReportAlert"]').should('contain.text', `You just earned ${pointIncrement} points`);
+            cy.get('[data-cy="achievementDate"]').should('not.exist');
 
-        cy.get('[data-cy="claimPointsBtn"]').click();
-        cy.get('[data-cy="skillProgress-ptsOverProgressBard"]').should('contain.text', '100 / 100 Points');
-        cy.get('[data-cy="achievementDate"]').should('contain.text', 'Achieved on').and('not.contain.text', 'Initially');
-        cy.get('[data-cy="achievementOn"]').should('not.contain.text', originalAward.format('MMMM Do YYYY'));
-        cy.get('[data-cy="retainedOn"]').should('not.exist');
+            cy.get('[data-cy="claimPointsBtn"]').should('be.enabled').click();
+            cy.get('[data-cy="skillProgress-ptsOverProgressBard"]').should('contain.text', `${totalPoints} / ${totalPoints} Points`);
+            cy.get('[data-cy="achievementDate"]').should('contain.text', 'Achieved on').and('not.contain.text', 'Initially');
+            cy.get('[data-cy="achievementOn"]').should('not.contain.text', originalAward.format('MMMM Do YYYY'));
+            cy.get('[data-cy="retainedOn"]').should('not.exist');
+        });
     });
 
     it('expiring honor system skills have a different message', () => {

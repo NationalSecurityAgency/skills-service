@@ -127,21 +127,18 @@ export const useSkillsDisplaySubjectState = defineStore('skillDisplaySubjectStat
       if (!earnedPoints && !mostRecentlyPerformedOn) return
 
       const isSourceSkill = report.skillId === skillId && report.projectId === projectId
-      const hasReportedPoints = totalPointsEarned > 0
       const update = (skill) => {
-        if (!isSourceSkill && mostRecentlyPerformedOn) {
-          const copyIsStale = earnedPoints
-            ? hasReportedPoints && skill.points + pointsEarned !== totalPointsEarned
-            : achievedOn != null && (skill.achievedOn == null || new Date(skill.achievedOn).getTime() !== new Date(achievedOn).getTime())
-          if (copyIsStale) {
-            // A catalog copy's points and award can lag behind the source.
-            skill.mostRecentlyPerformedOn = null
-            if (skill.isMotivationalSkill) skill.expirationDate = null
-            return false
-          }
+        if (!earnedPoints && !isSourceSkill && achievedOn != null &&
+            (skill.achievedOn == null || new Date(skill.achievedOn).getTime() !== new Date(achievedOn).getTime())) {
+          // A renewal can reach the client before the catalog copy has the current award.
+          skill.mostRecentlyPerformedOn = null
+          if (skill.isMotivationalSkill) skill.expirationDate = null
+          return
         }
         if (earnedPoints) {
-          skill.points = isSourceSkill && hasReportedPoints ? totalPointsEarned : skill.points + pointsEarned
+          // For daily expiration the report describes the current award cycle, including on a copy.
+          const useReportedPoints = totalPointsEarned > 0 && (isSourceSkill || mostRecentlyPerformedOn != null)
+          skill.points = useReportedPoints ? totalPointsEarned : skill.points + pointsEarned
           skill.todaysPoints += pointsEarned
           skill.meta.complete = skill.points >= skill.totalPoints
           skill.meta.inProgress = !skill.meta.complete
@@ -156,7 +153,6 @@ export const useSkillsDisplaySubjectState = defineStore('skillDisplaySubjectStat
             Object.assign(skill, { expirationDate, daysOfInactivityBeforeExp })
           }
         }
-        return true
       }
       if (skillSummary.value.skillId === skillId && skillSummary.value.projectId === projectId) {
         update(skillSummary.value)
@@ -166,7 +162,8 @@ export const useSkillsDisplaySubjectState = defineStore('skillDisplaySubjectStat
 
       const previousPoints = listedSkill.points
       const wasComplete = listedSkill.meta?.complete
-      if (!update(listedSkill) || !earnedPoints) return
+      update(listedSkill)
+      if (!earnedPoints) return
 
       subjectSummary.value.todaysPoints += pointsEarned
       subjectSummary.value.points += listedSkill.points - previousPoints

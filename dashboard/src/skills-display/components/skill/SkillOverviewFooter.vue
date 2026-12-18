@@ -125,8 +125,7 @@ const reportSkill = (approvalRequestedMsg) => {
   requestApprovalLoading.value = true
 
   firstReport.value = skillInternal.value.points === 0;
-  const crossProjId = skillInternal.value.crossProject ? skillInternal.value.projectId : null
-  skillsDisplayService.reportSkill(skillInternal.value.skillId, approvalRequestedMsg, crossProjId)
+  skillsDisplayService.reportSkill(skillInternal.value, approvalRequestedMsg)
     .then((res) => {
       if (res.explanation.includes('This skill was already submitted for approval and is still pending approval')
         || res.explanation.includes('This skill reached its maximum points')) {

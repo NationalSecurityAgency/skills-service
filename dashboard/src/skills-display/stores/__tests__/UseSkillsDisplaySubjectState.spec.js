@@ -165,24 +165,34 @@ describe('skills display summaries', () => {
     }
   })
 
-  it('does not attach fresh source credit to a catalog copy that still has the expired award', async () => {
+  it('replaces expired catalog progress with the current points and dates from a report', async () => {
     const expiredAward = '2026-11-01T12:00:00Z'
+    const latestCredit = '2026-12-03T12:00:00Z'
     const skill = {
       skillId: 'skill1', projectId: 'catalog', isMotivationalSkill: true,
       points: 200, totalPoints: 200, todaysPoints: 0, meta: { complete: true },
       achievedOn: expiredAward, mostRecentlyPerformedOn: expiredAward,
     }
-    service.getSkillSummary.mockResolvedValueOnce(skill)
+    service.getSkillSummary.mockResolvedValueOnce({ ...skill, meta: { ...skill.meta } })
+    service.getBadgeSkills.mockResolvedValueOnce({
+      badgeId: 'badge1', points: 200, todaysPoints: 0, numSkillsAchieved: 1, skills: [skill],
+    })
     const store = useSkillsDisplaySubjectState()
+    await store.loadBadgeSummary('badge1')
     await store.loadSkillSummary('skill1')
 
     store.applySkillReport(skill, {
       skillId: 'skill1', projectId: 'source', pointsEarned: 100, totalPointsEarned: 100,
-      achievedOn: null, mostRecentlyPerformedOn: '2026-12-03T12:00:00Z',
+      achievedOn: null, mostRecentlyPerformedOn: latestCredit,
     })
 
-    expect(store.skillSummary.points).toBe(200)
-    expect(store.skillSummary.achievedOn).toBe(expiredAward)
-    expect(store.skillSummary.mostRecentlyPerformedOn).toBeNull()
+    for (const summary of [store.skillSummary, store.subjectSummary.skills[0]]) {
+      expect(summary.points).toBe(100)
+      expect(summary.meta).toMatchObject({ complete: false, inProgress: true })
+      expect(summary.achievedOn).toBeNull()
+      expect(summary.mostRecentlyPerformedOn).toBe(latestCredit)
+    }
+    expect(store.subjectSummary.points).toBe(100)
+    expect(store.subjectSummary.numSkillsAchieved).toBe(0)
   })
 })
