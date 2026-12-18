@@ -639,7 +639,7 @@ class SkillsLoader {
 
             if (expirationDate) {
                 // set expiration date to the next expiration task for the calculated expiration time
-                expirationDate = taskConfig.getExpireUserAchievementsTaskExecutionTime(expirationDate.toInstant()).toDate()
+                expirationDate = taskConfig.getExpireUserAchievementsTaskExecutionTime(expirationDate.toInstant())?.toDate()
             }
         }
 
@@ -1488,7 +1488,7 @@ class SkillsLoader {
                     }
                     if (expirationDate) {
                         // set expiration date to the next expiration task for the calculated expiration time
-                        expirationDate = taskConfig.getExpireUserAchievementsTaskExecutionTime(expirationDate.toInstant()).toDate()
+                        expirationDate = taskConfig.getExpireUserAchievementsTaskExecutionTime(expirationDate.toInstant())?.toDate()
                     }
                 }
 

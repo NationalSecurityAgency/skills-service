@@ -323,7 +323,7 @@ class SkillEventsTransactionalService {
         if (isMotivationalSkill && res.mostRecentlyPerformedOn) {
             res.daysOfInactivityBeforeExp = expirationAttrs.every
             Date expirationDate = res.mostRecentlyPerformedOn + expirationAttrs.every
-            res.expirationDate = taskConfig.getExpireUserAchievementsTaskExecutionTime(expirationDate.toInstant()).toDate()
+            res.expirationDate = taskConfig.getExpireUserAchievementsTaskExecutionTime(expirationDate.toInstant())?.toDate()
         }
         recordEvent(skillDefinition, requestedSkill, userId, skillDate)
         return res

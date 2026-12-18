@@ -296,11 +296,15 @@ class TaskConfig {
     }
 
     Instant getExpireUserAchievementsTaskExecutionTime(Instant expirationTime) {
+        Schedule schedule = Schedules.parseSchedule(expireUserAchievementsSchedule)
+        if (schedule.isDisabled()) {
+            return null
+        }
         Instant now = Instant.now()
         if (expirationTime.isBefore(now)) {
             // the calculated expiration time is in the past, so get the next task execution time
-            Schedules.parseSchedule(expireUserAchievementsSchedule).getNextExecutionTime(ExecutionComplete.simulatedSuccess(now))
+            schedule.getNextExecutionTime(ExecutionComplete.simulatedSuccess(now))
         }
-        return Schedules.parseSchedule(expireUserAchievementsSchedule).getNextExecutionTime(ExecutionComplete.simulatedSuccess(expirationTime))
+        return schedule.getNextExecutionTime(ExecutionComplete.simulatedSuccess(expirationTime))
     }
 }
