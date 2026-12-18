@@ -391,6 +391,29 @@ describe('Client Display Expiration Tests', () => {
 
     });
 
+    it('shows a fresh achievement when re-earning an expired skill from an open page', () => {
+        cy.configureExpiration(1, 0, 1, 'DAILY');
+        const originalAward = moment.utc().subtract(2, 'days');
+        cy.doReportSkill({ date: originalAward.clone().subtract(1, 'hour').valueOf() });
+        cy.doReportSkill({ date: originalAward.valueOf() });
+
+        cy.cdVisit('/subjects/subj1/skills/skill1');
+        cy.get('[data-cy="skillProgress-ptsOverProgressBard"]').should('contain.text', '100 / 100 Points');
+        cy.get('[data-cy="achievementOn"]').should('have.text', originalAward.format('MMMM Do YYYY'));
+        cy.expireSkills();
+
+        cy.get('[data-cy="claimPointsBtn"]').click();
+        cy.get('[data-cy="skillProgress-ptsOverProgressBard"]').should('contain.text', '50 / 100 Points');
+        cy.get('[data-cy="selfReportAlert"]').should('contain.text', 'You just earned 50 points');
+        cy.get('[data-cy="achievementDate"]').should('not.exist');
+
+        cy.get('[data-cy="claimPointsBtn"]').click();
+        cy.get('[data-cy="skillProgress-ptsOverProgressBard"]').should('contain.text', '100 / 100 Points');
+        cy.get('[data-cy="achievementDate"]').should('contain.text', 'Achieved on').and('not.contain.text', 'Initially');
+        cy.get('[data-cy="achievementOn"]').should('not.contain.text', originalAward.format('MMMM Do YYYY'));
+        cy.get('[data-cy="retainedOn"]').should('not.exist');
+    });
+
     it('expiring honor system skills have a different message', () => {
         cy.configureExpiration(1, 0, 1, 'DAILY');
         cy.cdVisit('/');

@@ -153,7 +153,7 @@ describe('skills display summaries', () => {
     await store.loadSubjectSummary('subject1')
     await store.loadSkillSummary('skill1')
 
-    store.updateSkillPerformance(skill, {
+    store.applySkillReport(skill, {
       skillId: 'skill1', projectId: 'source', pointsEarned: 0, achievedOn: currentAward,
       mostRecentlyPerformedOn: renewalDate, expirationDate, daysOfInactivityBeforeExp: 30,
     })
@@ -163,5 +163,26 @@ describe('skills display summaries', () => {
       expect(summary.mostRecentlyPerformedOn).toBe(showLatestCredit ? renewalDate : null)
       expect(summary.expirationDate).toBe(showLatestCredit ? expirationDate : null)
     }
+  })
+
+  it('does not attach fresh source credit to a catalog copy that still has the expired award', async () => {
+    const expiredAward = '2026-11-01T12:00:00Z'
+    const skill = {
+      skillId: 'skill1', projectId: 'catalog', isMotivationalSkill: true,
+      points: 200, totalPoints: 200, todaysPoints: 0, meta: { complete: true },
+      achievedOn: expiredAward, mostRecentlyPerformedOn: expiredAward,
+    }
+    service.getSkillSummary.mockResolvedValueOnce(skill)
+    const store = useSkillsDisplaySubjectState()
+    await store.loadSkillSummary('skill1')
+
+    store.applySkillReport(skill, {
+      skillId: 'skill1', projectId: 'source', pointsEarned: 100, totalPointsEarned: 100,
+      achievedOn: null, mostRecentlyPerformedOn: '2026-12-03T12:00:00Z',
+    })
+
+    expect(store.skillSummary.points).toBe(200)
+    expect(store.skillSummary.achievedOn).toBe(expiredAward)
+    expect(store.skillSummary.mostRecentlyPerformedOn).toBeNull()
   })
 })

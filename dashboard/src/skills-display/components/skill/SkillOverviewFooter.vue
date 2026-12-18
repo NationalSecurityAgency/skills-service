@@ -113,7 +113,7 @@ const removeRejection = () => {
   })
 }
 const firstReport = ref(skillInternal?.value?.points === 0);
-const isRetention = ref(false);
+const isRetention = computed(() => selfReport.value.res?.explanation.includes('Skill Achievement retained'))
 const errNotification = ref({
   enable: false,
   msg: ''
@@ -125,7 +125,6 @@ const reportSkill = (approvalRequestedMsg) => {
   requestApprovalLoading.value = true
 
   firstReport.value = skillInternal.value.points === 0;
-  isRetention.value = skillInternal.value.points === skillInternal.value.totalPoints
   const crossProjId = skillInternal.value.crossProject ? skillInternal.value.projectId : null
   skillsDisplayService.reportSkill(skillInternal.value.skillId, approvalRequestedMsg, crossProjId)
     .then((res) => {
@@ -154,7 +153,7 @@ const reportSkill = (approvalRequestedMsg) => {
           }
         }
         updateEarnedPoints(res)
-        if (res.explanation.includes('Skill Achievement retained')) {
+        if (isRetention.value) {
           // do not show skill expiration warnings after points were just earned
           skillState.nullifyExpirationDate(skillInternal.value.skillId)
         }
@@ -177,12 +176,9 @@ const reportSkill = (approvalRequestedMsg) => {
   })
 }
 const updateEarnedPoints = (res) => {
-  if (res.mostRecentlyPerformedOn) {
-    skillState.updateSkillPerformance(skillInternal.value, res)
-  }
+  skillState.applySkillReport(skillInternal.value, res)
   if (res.pointsEarned > 0 || isMotivationalSkill.value) {
     log.trace(`Skill ${skillInternal.value.skillId} earned ${res.pointsEarned} points`)
-    skillState.addPoints(skillInternal.value, res.pointsEarned, res.achievedOn)
     if (skillsDisplayInfo.isSubjectPage?.value) {
       pointHistoryState.loadPointHistory(route.params.subjectId)
     }
@@ -398,7 +394,7 @@ const skillLabelLower = computed(() => attributes.skillDisplayNameLower)
             {{ pluralize.plural(attributes.pointDisplayName, selfReport.res.pointsEarned).toLowerCase() }}<span
             v-if="isCompleted"> and <b>completed</b> the {{ skillLabelLower }}</span>!
           </Message>
-          <Message v-if="isPointsEarned && isMotivationalSkill && !firstReport && isRetention" severity="success" icon="fas fa-birthday-cake">
+          <Message v-if="isPointsEarned && isMotivationalSkill && isRetention" severity="success" icon="fas fa-birthday-cake">
             Congratulations! You just retained your <Tag>{{ skillInternal.totalPoints }}</Tag> {{ pluralize.plural(attributes.pointDisplayNameLower, skillInternal.totalPoints) }}!
           </Message>
           <Message
