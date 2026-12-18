@@ -54,7 +54,7 @@ describe('Compact user progress display', () => {
     cy.get('[data-cy="earnedPoints"]').should('have.text', '100');
   });
 
-  it.only('keeps a maximum-size custom icon inside the compact subject tile', () => {
+  it('keeps a maximum-size custom icon inside the compact subject tile', () => {
     createCompactViewProject({ compact: true });
     const customIcon = '.proj1-maxsizeiconpng';
     const subjectTile = '[data-cy="subjectTile-subj1"]';
