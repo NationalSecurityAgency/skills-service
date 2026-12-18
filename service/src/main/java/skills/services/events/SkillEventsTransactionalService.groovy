@@ -244,11 +244,13 @@ class SkillEventsTransactionalService {
 
         boolean requiresApproval = !approvalParams.disableChecks && !approvalParams.doNotRequireApproval &&
                 skillDefinition.getSelfReportingType() == SkillDef.SelfReportingType.Approval
-        if ((approvalParams.forAnotherUser || approvalParams.bulkReportForAnotherUser) &&
+        if ((approvalParams.forAnotherUser || approvalParams.bulkReportForAnotherUser || approvalParams.updatePerformedOn) &&
                 !requestedSkill.projectId.equalsIgnoreCase(projectId)) {
             UserInfo caller = userInfoService.currentUser
             if (caller == null || caller.isProxied() || !userAuthService.isUserProjectAdmin(caller, projectId, false)) {
-                throw new AccessDeniedException('Only admins of the native skill project can report an imported skill for another user')
+                throw new AccessDeniedException(approvalParams.updatePerformedOn ?
+                        'Only admins of the native skill project can use updatePerformedOn for an imported skill' :
+                        'Only admins of the native skill project can report an imported skill for another user')
             }
         }
         Boolean isMotivationalSkill = skillAttributeService.isMotivationalSkill(projectId, skillId)
