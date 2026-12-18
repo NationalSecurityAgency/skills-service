@@ -25,6 +25,7 @@ import skills.intTests.utils.SkillsFactory
 import skills.intTests.utils.SkillsService
 import skills.storage.model.QuizDefParent
 import skills.storage.model.SkillDef
+import spock.lang.IgnoreIf
 
 import java.time.Instant
 
@@ -76,6 +77,44 @@ class ClientDisplayGlobalBadgesSpec extends DefaultIntSpec {
         Map otherSkillOwn = own.skills.find { it.projectId == otherProject.projectId }
         Instant.parse(otherSkillOwn.achievedOn) == otherAchievement.toInstant()
         Instant.parse(otherSkillOwn.mostRecentlyPerformedOn) == otherPerformance.toInstant()
+    }
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def "project-scoped learners receive retained dates for cross-project global badge requirements"() {
+        SkillsService learner = createService(getRandomUsers(1).first())
+        Map viewingProject = SkillsFactory.createProject(1)
+        Map skillProject = SkillsFactory.createProject(2)
+        Map skill = SkillsFactory.createSkill(2, 1, 1)
+        skill.pointIncrement = 100
+        skillsService.createProject(viewingProject)
+        skillsService.createProjectAndSubjectAndSkills(skillProject, SkillsFactory.createSubject(2, 1), [skill])
+
+        Map badge = [badgeId: globalBadgeId, name: 'Global Badge']
+        skillsService.createGlobalBadge(badge)
+        skillsService.assignProjectLevelToGlobalBadge(projectId: viewingProject.projectId, badgeId: globalBadgeId, level: '1')
+        skillsService.assignSkillToGlobalBadge(skillProject.projectId, globalBadgeId, skill.skillId)
+        badge.enabled = true
+        skillsService.updateGlobalBadge(badge)
+
+        Date achievedOn = new Date() - 1
+        Date performedOn = new Date()
+        skillsService.addSkill(skill, learner.userName, achievedOn)
+        assert skillsService.bulkAddSkill(skill, [learner.userName], performedOn, true).body.userIdsAppliedCount == 1
+        String projectPath = "/projects/${viewingProject.projectId}"
+        skillsService.setProxyCredentials(viewingProject.projectId, skillsService.getClientSecret(viewingProject.projectId))
+        String token = skillsService.wsHelper.getTokenForUser(learner.userName)
+
+        when:
+        Map summary = skillsService.wsHelper.proxyApiGet(token, "${projectPath}/badges/${globalBadgeId}/summary", 'api', [global: true])
+        List<Map> badges = skillsService.wsHelper.proxyApiGet(token, "${projectPath}/badges/summary")
+        Map detail = skillsService.wsHelper.proxyApiGet(token, "${projectPath}/projects/${skillProject.projectId}/skills/${skill.skillId}/summary")
+
+        then:
+        [summary.skills.first(), badges.find { it.badgeId == globalBadgeId }.skills.first(), detail].each { Map row ->
+            assert row.skillId == skill.skillId
+            assert Instant.parse(row.achievedOn) == achievedOn.toInstant()
+            assert Instant.parse(row.mostRecentlyPerformedOn) == performedOn.toInstant()
+        }
     }
 
     def "badges summary for a project - one badge"() {

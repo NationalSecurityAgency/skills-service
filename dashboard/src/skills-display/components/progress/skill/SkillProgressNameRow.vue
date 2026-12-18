@@ -75,9 +75,7 @@ const showHasExpiredMessage = computed(() => {
 const showMotivationalExpirationMessage = computed(() => {
   if (props.skill && props.skill.achievedOn && props.skill.expirationDate && props.skill.isMotivationalSkill) {
     if (appConfig.motivationalSkillWarningGracePeriod) {
-      const achievedOn = dayjs(props.skill.achievedOn)
-      const lastPerformance = dayjs(props.skill.mostRecentlyPerformedOn || props.skill.achievedOn)
-      const mostRecentlyPerformedOn = lastPerformance.isAfter(achievedOn) ? lastPerformance : achievedOn
+      const mostRecentlyPerformedOn = dayjs(props.skill.mostRecentlyPerformedOn || props.skill.achievedOn)
       const now = dayjs()
       const daysSinceLastPerformed = now.diff(mostRecentlyPerformedOn, 'day')
       const gracePeriod = props.skill.daysOfInactivityBeforeExp * appConfig.motivationalSkillWarningGracePeriod

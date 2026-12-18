@@ -265,6 +265,29 @@ describe('Client Display Expiration Tests', () => {
         cy.get(`[data-cy="expirationDate"]`).should('exist');
     });
 
+    it('shows the expiration warning when lowering the required occurrences awards older credit', () => {
+        cy.configureExpiration(1, 0, 30, 'DAILY');
+        cy.doReportSkill({
+            project: 1,
+            skill: 1,
+            subjNum: 1,
+            userId: Cypress.expose('proxyUser'),
+            date: moment.utc().subtract(29, 'days').format('YYYY-MM-DD HH:mm')
+        });
+        cy.createSkill(1, 1, 1, {
+            selfReportingType: 'HonorSystem',
+            pointIncrement: 50,
+            pointIncrementInterval: 0,
+            numPerformToCompletion: 1
+        });
+
+        cy.cdVisit('/', true);
+        cy.cdClickSubj(0, 'Subject 1', true);
+        cy.get('[data-cy="skillProgress_index-0"] [data-cy="expirationDate"]').should('be.visible');
+        cy.cdClickSkill(0);
+        cy.get('[data-cy="expirationDate"]').should('be.visible');
+    });
+
     it('post achievement expiration date will NOT show if the most recently reported skill was within the grace period', () => {
         cy.configureExpiration(1, 0, 90, 'DAILY');
         const withinTheGracePeriod = moment.utc().subtract(28, 'day')
