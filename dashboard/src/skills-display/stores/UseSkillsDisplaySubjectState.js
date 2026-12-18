@@ -163,6 +163,15 @@ export const useSkillsDisplaySubjectState = defineStore('skillDisplaySubjectStat
         }
       }
     }
+    const updateMostRecentlyPerformedOn = ({ skillId, projectId }, performedOn) => {
+      if (skillSummary.value.skillId === skillId && skillSummary.value.projectId === projectId) {
+        skillSummary.value.mostRecentlyPerformedOn = performedOn
+      }
+      const listedSkill = findSkillInSubjectSummary(skillId, projectId)
+      if (listedSkill) {
+        listedSkill.mostRecentlyPerformedOn = performedOn
+      }
+    }
     const nullifyExpirationDate = (skillId) => {
       let found = false
       if (skillSummary.value?.skillId === skillId) {
@@ -183,21 +192,14 @@ export const useSkillsDisplaySubjectState = defineStore('skillDisplaySubjectStat
       }
     }
 
-    const findSkillInSubjectSummary = (skillId) => {
-      let foundSkill = null;
-      for (let i = 0; i < subjectSummary.value.skills.length; i += 1) {
-        const skill = subjectSummary.value.skills[i];
-        if (skillId === skill.skillId) {
-          foundSkill = skill;
-        } else if (skill.isSkillsGroupType) {
-          foundSkill = skill.children.find((child) => skillId === child.skillId);
-        }
-        if (foundSkill) {
-          break;
-        }
+    const findSkillInSubjectSummary = (skillId, projectId) => {
+      const matches = (skill) => skill.skillId === skillId && (projectId == null || skill.projectId === projectId)
+      for (const skill of subjectSummary.value.skills || []) {
+        if (matches(skill)) return skill
+        const child = skill.isSkillsGroupType && skill.children?.find(matches)
+        if (child) return child
       }
-
-      return foundSkill
+      return null
     }
 
   const updateDescription = (desc) => {
@@ -218,6 +220,7 @@ export const useSkillsDisplaySubjectState = defineStore('skillDisplaySubjectStat
       skillSummary,
       loadingSkillSummary,
       addPoints,
+      updateMostRecentlyPerformedOn,
       nullifyExpirationDate,
       updateDescription,
       loadingBadgeSummary,

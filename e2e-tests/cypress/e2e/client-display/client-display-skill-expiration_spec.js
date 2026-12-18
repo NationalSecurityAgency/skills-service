@@ -223,6 +223,30 @@ describe('Client Display Expiration Tests', () => {
           .should('exist');
     });
 
+    it('shows the retained date immediately when renewing from an expanded subject row', () => {
+        cy.configureExpiration(3, 0, 90, 'DAILY');
+        cy.doReportSkill({
+            project: 1,
+            skill: 3,
+            subjNum: 1,
+            userId: Cypress.expose('proxyUser'),
+            date: moment.utc().subtract(60, 'days').format('YYYY-MM-DD HH:mm')
+        });
+
+        cy.cdVisit('/', true);
+        cy.cdClickSubj(0, 'Subject 1', true);
+        cy.get('[data-cy="toggleSkillDetails"]').click();
+
+        const skillRow = '[data-cy="skillProgress_index-2"]';
+        cy.get(`${skillRow} [data-cy="achievementDate"]`).should('contain.text', 'Achieved on');
+        cy.get(`${skillRow} [data-cy="retainedOn"]`).should('not.exist');
+        cy.get(`${skillRow} [data-cy="claimPointsBtn"]`).click();
+
+        cy.get(`${skillRow} [data-cy="selfReportAlert"]`).should('contain.text', 'You just retained your 50 points!');
+        cy.get(`${skillRow} [data-cy="achievementDate"]`).should('contain.text', 'Initially Achieved on');
+        cy.get(`${skillRow} [data-cy="retainedOn"]`).should('be.visible');
+    });
+
     it('post achievement expiration warning message will show if the most recently reported skill was NOT within the grace period', () => {
         cy.configureExpiration(1, 0, 90, 'DAILY');
         const outsideTheGracePeriod = moment.utc().subtract(29, 'day')

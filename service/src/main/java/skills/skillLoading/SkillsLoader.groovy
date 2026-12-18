@@ -29,6 +29,7 @@ import org.springframework.data.util.Pair
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import skills.PublicProps
+import skills.auth.UserInfoService
 import skills.controller.exceptions.ErrorCode
 import skills.controller.exceptions.SkillException
 import skills.controller.exceptions.SkillExceptionBuilder
@@ -110,6 +111,9 @@ class SkillsLoader {
 
     @Autowired
     UserPerformedSkillRepo userPerformedSkillRepo
+
+    @Autowired
+    UserInfoService userInfoService
 
     @Autowired
     PointsHistoryBuilder pointsHistoryBuilder
@@ -1405,9 +1409,13 @@ class SkillsLoader {
             subjectLookup = parentInfos.collectEntries { [it.childId, it] }
         }
 
-        // Imported and reused credit is stored at the source; only expose it for an earned local skill.
-        List<Integer> skillRefIds = childrenWithPoints.findAll {
-            it.skillDef.type == ContainerType.Skill && (!it.skillDef.copiedFrom || it.achievedOn)
+        Map<String, Boolean> readableProgressByProject = [:]
+        // Copied skills only expose source credit after local achievement. Global badge skills also require progress access.
+        List<Integer> skillRefIds = childrenWithPoints.findAll { SubjectDataLoader.SkillsAndPoints skill ->
+            skill.skillDef.type == ContainerType.Skill && (!skill.skillDef.copiedFrom || skill.achievedOn) &&
+                    (thisProjDef != null || readableProgressByProject.computeIfAbsent(skill.skillDef.projectId) { String projectId ->
+                        userInfoService.canReadProjectProgress(projectId, userId)
+                    })
         }.collect { it.skillDef.id }
         Map<Integer, Date> latestPerformances = skillRefIds ? userPerformedSkillRepo.findLatestPerformances(userId, skillRefIds)
                 .collectEntries { UserPerformedSkillRepo.LatestSkillPerformance performance ->

@@ -26,10 +26,50 @@ import skills.intTests.utils.SkillsService
 import skills.storage.model.QuizDefParent
 import skills.storage.model.SkillDef
 
+import java.time.Instant
+
 @Slf4j
 class ClientDisplayGlobalBadgesSpec extends DefaultIntSpec {
     String projId = SkillsFactory.defaultProjId
     String globalBadgeId = 'GlobalBadge1'
+
+    def "badge summaries only include performance dates from projects the caller can read learner progress in"() {
+        List<String> users = getRandomUsers(2)
+        SkillsService reviewer = createService(users[0])
+        SkillsService learner = createService(users[1])
+        Map viewingProject = SkillsFactory.createProject(1)
+        Map otherProject = SkillsFactory.createProject(2)
+        Map localSkill = SkillsFactory.createSkill(1, 1, 1)
+        Map otherSkill = SkillsFactory.createSkill(2, 1, 1, 0, 2)
+        localSkill.pointIncrement = 100
+        otherSkill.pointIncrement = 100
+        skillsService.createProjectAndSubjectAndSkills(viewingProject, SkillsFactory.createSubject(1, 1), [localSkill])
+        skillsService.createProjectAndSubjectAndSkills(otherProject, SkillsFactory.createSubject(2, 1), [otherSkill])
+        skillsService.addProjectAdmin(viewingProject.projectId, reviewer.userName)
+
+        Map badge = [badgeId: globalBadgeId, name: 'Badge 1']
+        skillsService.createGlobalBadge(badge)
+        skillsService.assignSkillToGlobalBadge(projectId: viewingProject.projectId, badgeId: globalBadgeId, skillId: localSkill.skillId)
+        skillsService.assignSkillToGlobalBadge(projectId: otherProject.projectId, badgeId: globalBadgeId, skillId: otherSkill.skillId)
+        badge.enabled = true
+        skillsService.updateGlobalBadge(badge)
+
+        Date localPerformance = Date.from(Instant.now().minusSeconds(7_200))
+        Date otherPerformance = Date.from(Instant.now().minusSeconds(3_600))
+        skillsService.addSkill(localSkill, learner.userName, localPerformance)
+        skillsService.addSkill(otherSkill, learner.userName, otherPerformance)
+
+        when:
+        Map preview = reviewer.getBadgeSummary(learner.userName, viewingProject.projectId, globalBadgeId, null, true)
+        Map own = learner.getBadgeSummary(null, viewingProject.projectId, globalBadgeId, null, true)
+
+        then:
+        Instant.parse(preview.skills.find { it.projectId == viewingProject.projectId }.mostRecentlyPerformedOn) == localPerformance.toInstant()
+        Map otherSkillPreview = preview.skills.find { it.projectId == otherProject.projectId }
+        otherSkillPreview.points == otherSkill.pointIncrement
+        otherSkillPreview.mostRecentlyPerformedOn == null
+        Instant.parse(own.skills.find { it.projectId == otherProject.projectId }.mostRecentlyPerformedOn) == otherPerformance.toInstant()
+    }
 
     def "badges summary for a project - one badge"() {
         String userId = "user1"

@@ -178,7 +178,7 @@ const reportSkill = (approvalRequestedMsg) => {
 }
 const updateEarnedPoints = (res) => {
   if (res.mostRecentlyPerformedOn) {
-    skillInternal.value.mostRecentlyPerformedOn = res.mostRecentlyPerformedOn
+    skillState.updateMostRecentlyPerformedOn(skillInternal.value, res.mostRecentlyPerformedOn)
   }
   if (res.pointsEarned > 0 || isMotivationalSkill.value) {
     log.trace(`Skill ${skillInternal.value.skillId} earned ${res.pointsEarned} points`)
