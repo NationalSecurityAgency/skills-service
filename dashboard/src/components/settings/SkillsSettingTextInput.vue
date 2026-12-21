@@ -90,6 +90,7 @@ const inputId = computed(() => {
           :closable="false"
           :id="`${name}Error`"
           :data-cy="`${name}Error`">{{ errorMessage || '&nbsp;' }}</Message>
+      <slot name="actions" />
     </div>
   </settings-item>
 </template>

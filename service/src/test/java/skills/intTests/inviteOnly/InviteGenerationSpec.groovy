@@ -246,14 +246,14 @@ limitations under the License.
                 "\n" +
                 "${inviteUrl}\n" +
                 "\n" +
-                "\nAlways yours,\n" +
+                "Always yours,\n" +
                 "SkillTree Bot"
     }
 
     def "invitation emails use each project's saved signature in HTML and plain text - [#lineEnding]"() {
         List<String> users = getRandomUsers(2)
         List<String> recipients = users.collect { String userId -> EmailUtils.generateEmaillAddressFor(userId) }
-        List<String> signatures = ["Best regards,${lineEnding}${lineEnding}Training & Support <team>${lineEnding}", 'Thank you, Project Two Team']
+        List<String> signatures = ["Best regards,${lineEnding}${lineEnding}Training & Support <team>${lineEnding}".toString(), 'Thank you, Project Two Team']
         String settingName = Settings.PROJECT_INVITATION_SIGNATURE.settingName
         List<Map> projects = [SkillsFactory.createProject(1), SkillsFactory.createProject(2)]
         projects.eachWithIndex { Map project, int index ->

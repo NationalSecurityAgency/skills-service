@@ -382,6 +382,11 @@ const updateSettingsField = ((value) => {
   settings.value[field].dirty = `${val}` !== `${settings.value[field].lastLoadedValue}`;
 });
 
+const restoreDefaultInvitationSignature = () => {
+  setFieldValue('invitationSignature', defaultInvitationSignature)
+  updateSettingsField(['invitationSignature', defaultInvitationSignature])
+}
+
 const hideProjectDescriptionChanged = ((value) => {
   settings.value.hideProjectDescription.dirty = `${value}` !== `${settings.value.hideProjectDescription.lastLoadedValue}`;
 });
@@ -761,7 +766,19 @@ const toggleCustomLabelConfig = () => {
                                   label="Project Invitation Signature"
                                   :label-width-in-rem="16"
                                   multiline
-                                  @input="updateSettingsField" />
+                                  @input="updateSettingsField">
+            <template #actions>
+              <div class="mt-2">
+                <SkillsButton label="Restore default"
+                              icon="fas fa-rotate-left"
+                              outlined
+                              size="small"
+                              :disabled="values.invitationSignature === defaultInvitationSignature"
+                              @click="restoreDefaultInvitationSignature"
+                              data-cy="restoreDefaultInvitationSignature" />
+              </div>
+            </template>
+          </SkillsSettingTextInput>
 
           <hr/>
 

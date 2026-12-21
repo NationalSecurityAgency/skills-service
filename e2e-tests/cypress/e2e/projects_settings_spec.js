@@ -127,6 +127,7 @@ describe('Project Settings Tests', () => {
     it('project-level settings: save and reload a multiline invitation signature', () => {
         const signatureInput = '[data-cy="invitationSignatureTextInput"]';
         const saveButton = '[data-cy="saveSettingsBtn"]';
+        const restoreButton = '[data-cy="restoreDefaultInvitationSignature"]';
         const defaultSignature = 'Always yours,\nSkillTree Bot';
         const customSignature = 'Best regards,\n\nThe Training Team';
         cy.createProject(1);
@@ -134,6 +135,7 @@ describe('Project Settings Tests', () => {
 
         cy.get(signatureInput).should('be.visible').and('match', 'textarea').and('have.value', defaultSignature);
         cy.get(saveButton).should('be.disabled');
+        cy.get(restoreButton).should('be.visible').and('be.disabled');
 
         cy.get(signatureInput).clear().type(customSignature);
         cy.get('[data-cy="customLabelsSwitch"] input').check();
@@ -149,6 +151,32 @@ describe('Project Settings Tests', () => {
         cy.get(signatureInput).clear().type('Another signature');
         cy.get(saveButton).should('be.enabled');
         cy.get(signatureInput).clear().type(customSignature);
+        cy.get('[data-cy="unsavedChangesAlert"]').should('not.exist');
+        cy.get(saveButton).should('be.disabled');
+
+        cy.get(restoreButton).should('be.enabled').click();
+        cy.get(signatureInput).should('have.value', defaultSignature);
+        cy.get(restoreButton).should('be.disabled');
+        cy.get('[data-cy="unsavedChangesAlert"]').should('be.visible');
+        cy.get(saveButton).should('be.enabled');
+
+        cy.reload();
+        cy.get(signatureInput).should('have.value', customSignature);
+        cy.get(saveButton).should('be.disabled');
+        cy.get(restoreButton).should('be.enabled').click();
+        cy.get(saveButton).should('be.enabled').click();
+        cy.get('[data-cy="settingsSavedAlert"]').should('be.visible');
+
+        cy.reload();
+        cy.get(signatureInput).should('have.value', defaultSignature);
+        cy.get(restoreButton).should('be.disabled');
+        cy.get(saveButton).should('be.disabled');
+
+        cy.get(signatureInput).clear().type('Unsaved signature');
+        cy.get(saveButton).should('be.enabled');
+        cy.get(restoreButton).should('be.enabled').click();
+        cy.get(signatureInput).should('have.value', defaultSignature);
+        cy.get(restoreButton).should('be.disabled');
         cy.get('[data-cy="unsavedChangesAlert"]').should('not.exist');
         cy.get(saveButton).should('be.disabled');
     });
@@ -173,7 +201,8 @@ describe('Project Settings Tests', () => {
         cy.get(signatureError).should('be.visible');
         cy.get(saveButton).should('be.disabled');
 
-        cy.get(signatureInput).clear().type(defaultSignature).blur();
+        cy.get('[data-cy="restoreDefaultInvitationSignature"]').should('be.enabled').click();
+        cy.get(signatureInput).should('have.value', defaultSignature);
         cy.get(signatureError).should('not.exist');
         cy.get(saveButton).should('be.enabled');
     });

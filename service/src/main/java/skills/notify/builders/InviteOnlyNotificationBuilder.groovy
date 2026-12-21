@@ -81,9 +81,7 @@ class InviteOnlyNotificationBuilder implements NotificationEmailBuilder {
 
     private String buildPlainText(Object parsed, Formatting formatting, String customSignature = "") {
 
-        String signature = """
-Always yours,
-SkillTree Bot"""
+        String signature = "Always yours,\nSkillTree Bot"
 
         String pt = """
 You have been invited to join the ${parsed.projectName} project. Please use the link below to accept the invitation. The link will be valid for ${parsed.validTime}.
