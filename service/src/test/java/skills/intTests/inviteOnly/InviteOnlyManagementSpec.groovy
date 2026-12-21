@@ -153,14 +153,14 @@ class InviteOnlyManagementSpec extends InviteOnlyBaseSpec {
         email.plainText.replaceAll('\r\n', '\n').contains("Always yours,\nSkillTree Bot")
     }
 
-    def "reminders use the project's current invitation signature and fall back after it is cleared"() {
+    def "reminders use the project's current invitation signature and fall back after it is cleared - [#lineEnding]"() {
         Map project = SkillsFactory.createProject(1)
         skillsService.createProject(project)
         skillsService.configuredProjectAsInviteOnly(project.projectId)
         String recipient = EmailUtils.generateEmaillAddressFor(getRandomUsers(1)[0])
         String settingName = Settings.PROJECT_INVITATION_SIGNATURE.settingName
         String originalSignature = 'Best regards,\nOriginal Team'
-        String reminderSignature = 'Thank you,\n\nLearning & Support <team>'
+        String reminderSignature = "Thank you,${lineEnding}${lineEnding}Learning & Support <team>"
         skillsService.changeSetting(project.projectId, settingName,
                 [projectId: project.projectId, setting: settingName, value: originalSignature])
         skillsService.inviteUsersToProject(project.projectId, [validityDuration: 'PT10M', recipients: [recipient]])
@@ -177,8 +177,8 @@ class InviteOnlyManagementSpec extends InviteOnlyBaseSpec {
 
         then:
         reminder.recipients == [recipient]
-        reminder.plainText.replaceAll('\r\n', '\n').contains(reminderSignature)
-        reminder.html.replaceAll('\r\n', '\n').contains('Thank you,\n\nLearning &amp; Support &lt;team&gt;')
+        reminder.plainText.replaceAll('\r\n?', '\n').contains('Thank you,\n\nLearning & Support <team>')
+        reminder.html.contains('<p>Thank you,<br/><br/>Learning &amp; Support &lt;team&gt;</p>')
         !reminder.html.contains('<team>')
         !reminder.html.contains('SkillTree Bot')
         !reminder.plainText.contains('SkillTree Bot')
@@ -197,6 +197,9 @@ class InviteOnlyManagementSpec extends InviteOnlyBaseSpec {
         defaultReminder.html.contains('Always yours, <br/> -SkillTree Bot')
         defaultReminder.plainText.replaceAll('\r\n', '\n').contains('Always yours,\nSkillTree Bot')
         !defaultReminder.plainText.contains(reminderSignature)
+
+        where:
+        lineEnding << ['\n', '\r\n', '\r']
     }
 
     def "when configured headers and footer is included in the pending invite email"() {

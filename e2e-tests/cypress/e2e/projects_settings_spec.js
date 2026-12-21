@@ -215,7 +215,7 @@ describe('Project Settings Tests', () => {
             expect(email.to.map((to) => to.address)).to.deep.equal([recipient]);
             expect(email.text).to.contain('You have been invited to join the This is project 1 project.');
             expect(email.text.replace(/\r\n/g, '\n')).to.contain(customSignature);
-            expect(email.html.replace(/\r\n/g, '\n')).to.contain('Best regards,\n\nTraining &amp; Support &lt;team&gt;');
+            expect(email.html).to.contain('<p>Best regards,<br/><br/>Training &amp; Support &lt;team&gt;</p>');
             expect(email.html).to.contain('/join-project/proj1/');
             expect(email.html).not.to.contain('<team>');
             expect(email.html).not.to.contain('SkillTree Bot');
@@ -238,7 +238,7 @@ describe('Project Settings Tests', () => {
             expect(reminder.to.map((to) => to.address)).to.deep.equal([recipient]);
             expect(reminder.text).to.contain('This is a friendly reminder that you have been invited to join the This is project 1 project.');
             expect(reminder.text.replace(/\r\n/g, '\n')).to.contain(reminderSignature);
-            expect(reminder.html.replace(/\r\n/g, '\n')).to.contain('Thank you,\n\nLearning &amp; Development &lt;team&gt;');
+            expect(reminder.html).to.contain('<p>Thank you,<br/><br/>Learning &amp; Development &lt;team&gt;</p>');
             expect(reminder.html).to.contain('/join-project/proj1/');
             expect(reminder.html).not.to.contain('<team>');
             expect(reminder.html).not.to.contain('SkillTree Bot');

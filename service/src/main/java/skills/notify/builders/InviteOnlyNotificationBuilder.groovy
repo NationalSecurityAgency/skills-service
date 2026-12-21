@@ -47,6 +47,7 @@ class InviteOnlyNotificationBuilder implements NotificationEmailBuilder {
         }
         Context context = buildThymeleafContext(parsed, formatParams)
         context.setVariable("customSignature", customSignature)
+        context.setVariable("customSignatureLines", customSignature?.split(/\r\n|\r|\n/, -1))
         String parsedRecipients = parsed["ccRecipients"]
         List<String> ccRecipients = parsedRecipients.size() > 0 ? parsedRecipients.split(",") : null
         try {

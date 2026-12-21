@@ -28,7 +28,7 @@ limitations under the License.
 <p th:if="${customSignature == null}">
     Always yours, <br/> -SkillTree Bot
 </p>
-<p th:if="${customSignature != null}" style="white-space: pre-wrap;" th:text="${customSignature}"></p>
+<p th:if="${customSignature != null}"><th:block th:each="line, status : ${customSignatureLines}"><th:block th:text="${line}"></th:block><br th:if="${!status.last}"/></th:block></p>
 <div th:remove="tag" th:utext="${htmlFooter}" th:if= "${htmlFooter != null}">[[${htmlFooter}]]</div>
 </body>
 </html>

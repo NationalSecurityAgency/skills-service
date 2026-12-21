@@ -47,6 +47,7 @@ class InviteOnlyReminderNotificationBuilder implements NotificationEmailBuilder 
         }
         Context context = buildThymeleafContext(parsed, formatParams)
         context.setVariable("customSignature", customSignature)
+        context.setVariable("customSignatureLines", customSignature?.split(/\r\n|\r|\n/, -1))
         try {
             String htmlBody = thymeleafTemplateEngine.process(INVITE_REMINDER_TEMPLATE, context)
             String plainText = buildPlainText(parsed, formatParams, customSignature)

@@ -250,10 +250,10 @@ limitations under the License.
                 "SkillTree Bot"
     }
 
-    def "invitation emails use each project's saved signature in HTML and plain text"() {
+    def "invitation emails use each project's saved signature in HTML and plain text - [#lineEnding]"() {
         List<String> users = getRandomUsers(2)
         List<String> recipients = users.collect { String userId -> EmailUtils.generateEmaillAddressFor(userId) }
-        List<String> signatures = ['Best regards,\nTraining & Support <team>', 'Thank you,\nProject Two Team']
+        List<String> signatures = ["Best regards,${lineEnding}${lineEnding}Training & Support <team>${lineEnding}", 'Thank you, Project Two Team']
         String settingName = Settings.PROJECT_INVITATION_SIGNATURE.settingName
         List<Map> projects = [SkillsFactory.createProject(1), SkillsFactory.createProject(2)]
         projects.eachWithIndex { Map project, int index ->
@@ -275,16 +275,19 @@ limitations under the License.
             assert skillsService.getProjectSettings(project.projectId).find { it.setting == settingName }.value == signatures[index]
             EmailUtils.EmailRes message = messages.find { EmailUtils.EmailRes email -> email.recipients == [recipients[index]] }
             assert message != null
-            assert message.plainText.replaceAll('\r\n', '\n').contains(signatures[index])
+            assert message.plainText.replaceAll('\r\n?', '\n').contains(signatures[index].replaceAll('\r\n?', '\n').stripTrailing())
             assert !message.plainText.contains('SkillTree Bot')
             assert !message.html.contains('SkillTree Bot')
             assert !message.plainText.contains(signatures[1 - index])
         }
         EmailUtils.EmailRes firstMessage = messages.find { EmailUtils.EmailRes email -> email.recipients == [recipients[0]] }
-        firstMessage.html.replaceAll('\r\n', '\n').contains('<p style="white-space: pre-wrap;">Best regards,\nTraining &amp; Support &lt;team&gt;</p>')
+        firstMessage.html.contains('<p>Best regards,<br/><br/>Training &amp; Support &lt;team&gt;<br/></p>')
         !firstMessage.html.contains('<team>')
         EmailUtils.EmailRes secondMessage = messages.find { EmailUtils.EmailRes email -> email.recipients == [recipients[1]] }
-        secondMessage.html.replaceAll('\r\n', '\n').contains('<p style="white-space: pre-wrap;">Thank you,\nProject Two Team</p>')
+        secondMessage.html.contains('<p>Thank you, Project Two Team</p>')
+
+        where:
+        lineEnding << ['\n', '\r\n', '\r']
     }
 
     def "clearing a project's invitation signature restores the default - [#clearedValue]"() {
