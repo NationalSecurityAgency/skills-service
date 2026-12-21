@@ -19,6 +19,7 @@ import skills.intTests.utils.EmailUtils
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsFactory
 import skills.intTests.utils.SkillsService
+import skills.services.settings.Settings
 import skills.utils.WaitFor
 import spock.lang.IgnoreRest
 
@@ -148,6 +149,54 @@ class InviteOnlyManagementSpec extends InviteOnlyBaseSpec {
         then:
         email.subj == "SkillTree Project Invitation Reminder"
         email.html.contains("This is a friendly reminder that you have been invited to join the ${proj.name} project. Please use the link below to accept the invitation. Your invitation will expire approximately")
+        email.html.contains("Always yours, <br/> -SkillTree Bot")
+        email.plainText.replaceAll('\r\n', '\n').contains("Always yours,\nSkillTree Bot")
+    }
+
+    def "reminders use the project's current invitation signature and fall back after it is cleared"() {
+        Map project = SkillsFactory.createProject(1)
+        skillsService.createProject(project)
+        skillsService.configuredProjectAsInviteOnly(project.projectId)
+        String recipient = EmailUtils.generateEmaillAddressFor(getRandomUsers(1)[0])
+        String settingName = Settings.PROJECT_INVITATION_SIGNATURE.settingName
+        String originalSignature = 'Best regards,\nOriginal Team'
+        String reminderSignature = 'Thank you,\n\nLearning & Support <team>'
+        skillsService.changeSetting(project.projectId, settingName,
+                [projectId: project.projectId, setting: settingName, value: originalSignature])
+        skillsService.inviteUsersToProject(project.projectId, [validityDuration: 'PT10M', recipients: [recipient]])
+        WaitFor.wait { greenMail.getReceivedMessages().length == 1 }
+
+        when:
+        skillsService.changeSetting(project.projectId, settingName,
+                [projectId: project.projectId, setting: settingName, value: reminderSignature])
+        skillsService.remindUserOfPendingInvite(project.projectId, recipient)
+        WaitFor.wait { greenMail.getReceivedMessages().length == 2 }
+        EmailUtils.EmailRes reminder = EmailUtils.getEmails(greenMail).find { EmailUtils.EmailRes email ->
+            email.subj == 'SkillTree Project Invitation Reminder'
+        }
+
+        then:
+        reminder.recipients == [recipient]
+        reminder.plainText.replaceAll('\r\n', '\n').contains(reminderSignature)
+        reminder.html.replaceAll('\r\n', '\n').contains('Thank you,\n\nLearning &amp; Support &lt;team&gt;')
+        !reminder.html.contains('<team>')
+        !reminder.html.contains('SkillTree Bot')
+        !reminder.plainText.contains('SkillTree Bot')
+        !reminder.plainText.contains(originalSignature)
+
+        when:
+        skillsService.changeSetting(project.projectId, settingName,
+                [projectId: project.projectId, setting: settingName, value: ' \t\n'])
+        skillsService.remindUserOfPendingInvite(project.projectId, recipient)
+        WaitFor.wait { greenMail.getReceivedMessages().length == 3 }
+        EmailUtils.EmailRes defaultReminder = EmailUtils.getEmail(greenMail, 2)
+
+        then:
+        defaultReminder.subj == 'SkillTree Project Invitation Reminder'
+        defaultReminder.recipients == [recipient]
+        defaultReminder.html.contains('Always yours, <br/> -SkillTree Bot')
+        defaultReminder.plainText.replaceAll('\r\n', '\n').contains('Always yours,\nSkillTree Bot')
+        !defaultReminder.plainText.contains(reminderSignature)
     }
 
     def "when configured headers and footer is included in the pending invite email"() {

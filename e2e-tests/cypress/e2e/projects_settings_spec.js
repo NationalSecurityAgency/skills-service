@@ -178,9 +178,10 @@ describe('Project Settings Tests', () => {
         cy.get(saveButton).should('be.enabled');
     });
 
-    it('project-level settings: deliver invitation emails with the saved multiline signature', () => {
+    it('project-level settings: deliver invitations and reminders with the current multiline signature', () => {
         const signatureInput = '[data-cy="invitationSignatureTextInput"]';
         const customSignature = 'Best regards,\n\nTraining & Support <team>';
+        const reminderSignature = 'Thank you,\n\nLearning & Development <team>';
         const recipient = 'signature-learner@example.com';
         cy.createProject(1);
         cy.visit('/administrator/projects/proj1/settings');
@@ -219,6 +220,30 @@ describe('Project Settings Tests', () => {
             expect(email.html).not.to.contain('<team>');
             expect(email.html).not.to.contain('SkillTree Bot');
             expect(email.text).not.to.contain('SkillTree Bot');
+        });
+
+        cy.visit('/administrator/projects/proj1/settings');
+        cy.get(signatureInput).should('have.value', customSignature).clear().type(reminderSignature);
+        cy.get('[data-cy="saveSettingsBtn"]').should('be.enabled').click();
+        cy.get('[data-cy="settingsSavedAlert"]').should('be.visible');
+        cy.reload();
+        cy.get(signatureInput).should('have.value', reminderSignature);
+        cy.get('[data-cy="nav-Access"]').click();
+        cy.get(`[data-cy="remindUser-${recipient}"]`).should('be.enabled').click();
+
+        cy.getEmails(2).then((emails) => {
+            expect(emails).to.have.length(2);
+            const reminder = emails.find((email) => email.subject === 'SkillTree Project Invitation Reminder');
+            expect(reminder, 'delivered invitation reminder').to.exist;
+            expect(reminder.to.map((to) => to.address)).to.deep.equal([recipient]);
+            expect(reminder.text).to.contain('This is a friendly reminder that you have been invited to join the This is project 1 project.');
+            expect(reminder.text.replace(/\r\n/g, '\n')).to.contain(reminderSignature);
+            expect(reminder.html.replace(/\r\n/g, '\n')).to.contain('Thank you,\n\nLearning &amp; Development &lt;team&gt;');
+            expect(reminder.html).to.contain('/join-project/proj1/');
+            expect(reminder.html).not.to.contain('<team>');
+            expect(reminder.html).not.to.contain('SkillTree Bot');
+            expect(reminder.text).not.to.contain('SkillTree Bot');
+            expect(reminder.text).not.to.contain(customSignature);
         });
     });
 

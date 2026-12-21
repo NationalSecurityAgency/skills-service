@@ -478,6 +478,7 @@ class InviteOnlyProjectService {
         }
 
         String relativeTime = getRelativeTime(existingToken)
+        String customSignature = settingsDataAccessor.getProjectSetting(projectId, Settings.PROJECT_INVITATION_SIGNATURE.settingName)?.value
         Notifier.NotificationRequest request = new Notifier.NotificationRequest(
                 userIds: [recipientEmail],
                 type: Notification.Type.InviteOnlyReminder.toString(),
@@ -487,7 +488,8 @@ class InviteOnlyProjectService {
                         publicUrl       : publicUrl,
                         relativeTime    : relativeTime,
                         inviteCode      : existingToken.token,
-                        communityHeaderDescriptor : uiConfigProperties.ui.defaultCommunityDescriptor
+                        communityHeaderDescriptor : uiConfigProperties.ui.defaultCommunityDescriptor,
+                        customSignature : customSignature ?: ''
                 ],
         )
         notifier.sendNotification(request)
