@@ -124,6 +124,104 @@ describe('Project Settings Tests', () => {
             .should('be.disabled');
     });
 
+    it('project-level settings: save and reload a multiline invitation signature', () => {
+        const signatureInput = '[data-cy="invitationSignatureTextInput"]';
+        const saveButton = '[data-cy="saveSettingsBtn"]';
+        const defaultSignature = 'Always yours,\nSkillTree Bot';
+        const customSignature = 'Best regards,\n\nThe Training Team';
+        cy.createProject(1);
+        cy.visit('/administrator/projects/proj1/settings');
+
+        cy.get(signatureInput).should('be.visible').and('match', 'textarea').and('have.value', defaultSignature);
+        cy.get(saveButton).should('be.disabled');
+
+        cy.get(signatureInput).clear().type(customSignature);
+        cy.get('[data-cy="customLabelsSwitch"] input').check();
+        cy.get(signatureInput).should('have.value', customSignature);
+        cy.get(saveButton).should('be.enabled').click();
+        cy.get('[data-cy="settingsSavedAlert"]').should('be.visible');
+        cy.get(saveButton).should('be.disabled');
+
+        cy.reload();
+        cy.get(signatureInput).should('have.value', customSignature);
+        cy.get(saveButton).should('be.disabled');
+
+        cy.get(signatureInput).clear().type('Another signature');
+        cy.get(saveButton).should('be.enabled');
+        cy.get(signatureInput).clear().type(customSignature);
+        cy.get('[data-cy="unsavedChangesAlert"]').should('not.exist');
+        cy.get(saveButton).should('be.disabled');
+    });
+
+    it('project-level settings: require a non-empty invitation signature', () => {
+        const signatureInput = '[data-cy="invitationSignatureTextInput"]';
+        const signatureError = '[data-cy="invitationSignatureError"]';
+        const saveButton = '[data-cy="saveSettingsBtn"]';
+        const defaultSignature = 'Always yours,\nSkillTree Bot';
+        cy.createProject(1);
+        cy.visit('/administrator/projects/proj1/settings');
+
+        cy.get(signatureInput).should('be.visible');
+        cy.get('[data-cy="projectDeletionProtectionSwitch"] input').check();
+        cy.get(saveButton).should('be.enabled');
+
+        cy.get(signatureInput).clear().blur();
+        cy.get(signatureError).should('be.visible').and('contain.text', 'Project Invitation Signature is a required field');
+        cy.get(saveButton).should('be.disabled');
+
+        cy.get(signatureInput).type(' \n \n ').blur();
+        cy.get(signatureError).should('be.visible');
+        cy.get(saveButton).should('be.disabled');
+
+        cy.get(signatureInput).clear().type(defaultSignature).blur();
+        cy.get(signatureError).should('not.exist');
+        cy.get(saveButton).should('be.enabled');
+    });
+
+    it('project-level settings: deliver invitation emails with the saved multiline signature', () => {
+        const signatureInput = '[data-cy="invitationSignatureTextInput"]';
+        const customSignature = 'Best regards,\n\nTraining & Support <team>';
+        const recipient = 'signature-learner@example.com';
+        cy.createProject(1);
+        cy.visit('/administrator/projects/proj1/settings');
+
+        cy.get('[data-cy="projectVisibilitySelector"]').click();
+        cy.get('[data-pc-section="overlay"] [aria-label="Private Invite Only"]').click();
+        cy.get('[data-pc-name="dialog"] [data-pc-section="message"]')
+            .should('be.visible')
+            .and('contain.text', 'Changing this Project to Invite Only');
+        cy.get('[data-pc-name="dialog"] [data-pc-name="pcacceptbutton"]').click();
+        cy.get(signatureInput).clear().type(customSignature);
+        cy.get('[data-cy="saveSettingsBtn"]').should('be.enabled').click();
+        cy.get('[data-cy="settingsSavedAlert"]').should('be.visible');
+
+        cy.reload();
+        cy.get(signatureInput).should('have.value', customSignature);
+        cy.get('[data-cy="projectVisibilitySelector"]').should('contain.text', 'Private Invite Only');
+        cy.get('[data-cy="nav-Access"]').click();
+        cy.get('[data-cy="inviteEmailInput"]').should('be.visible').type(recipient);
+        cy.get('[data-cy="addEmails"]').should('be.enabled').click();
+        cy.get('[data-cy="inviteRecipient"]').should('contain.text', recipient);
+        cy.get('[data-cy="sendInvites-btn"]').should('be.enabled').click();
+        cy.get('[data-cy="invitationsSentAlert"]').should('be.visible').and('contain.text', 'Successfully sent 1 project invite(s)');
+        cy.get('[data-cy="projectInviteStatusTable"]').should('contain.text', recipient);
+        cy.get('[data-cy="failedEmails"]').should('not.exist');
+
+        cy.getEmails().then((emails) => {
+            expect(emails).to.have.length(1);
+            const email = emails[0];
+            expect(email.subject).to.equal('SkillTree Project Invitation');
+            expect(email.to.map((to) => to.address)).to.deep.equal([recipient]);
+            expect(email.text).to.contain('You have been invited to join the This is project 1 project.');
+            expect(email.text.replace(/\r\n/g, '\n')).to.contain(customSignature);
+            expect(email.html.replace(/\r\n/g, '\n')).to.contain('Best regards,\n\nTraining &amp; Support &lt;team&gt;');
+            expect(email.html).to.contain('/join-project/proj1/');
+            expect(email.html).not.to.contain('<team>');
+            expect(email.html).not.to.contain('SkillTree Bot');
+            expect(email.text).not.to.contain('SkillTree Bot');
+        });
+    });
+
     it('project-level settings: set custom labels', () => {
         let labelsSwitch = '[data-cy="customLabelsSwitch"] [data-pc-section="input"]';
         cy.createProject(1);

@@ -25,9 +25,10 @@ limitations under the License.
 <div th:remove="tag" th:utext="${htmlHeader}" th:if= "${htmlHeader != null}">[[${htmlHeader}]]</div>
 <p>You have been invited to join the [[${projectName}]] project. Please use the link below to accept the invitation. The link will be valid for [[${validTime}]].</p>
 <p><a th:href="@{${publicUrl}+'join-project/'+${projectId}+'/'+${inviteCode}+'?pn='+${projectName}}">Join [[${projectName}]]</a></p>
-<p>
+<p th:if="${customSignature == null}">
     Always yours, <br/> -SkillTree Bot
 </p>
+<p th:if="${customSignature != null}" style="white-space: pre-wrap;" th:text="${customSignature}"></p>
 <div th:remove="tag" th:utext="${htmlFooter}" th:if= "${htmlFooter != null}">[[${htmlFooter}]]</div>
 </body>
 </html>

@@ -22,6 +22,7 @@ import skills.intTests.utils.EmailUtils
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsFactory
 import skills.intTests.utils.SkillsService
+import skills.services.settings.Settings
 import skills.storage.repos.UserRoleRepo
 import skills.utils.WaitFor
 import spock.lang.IgnoreRest
@@ -182,6 +183,135 @@ class InviteGenerationSpec extends InviteOnlyBaseSpec {
         result.projectId == proj.projectId
         result.successful.size() == 1
         result.successful[0] == userEmail
+    }
+
+    def "invitation email includes full HTML and plain text content with the default signature"() {
+        Map project = SkillsFactory.createProject(1)
+        project.name = "InvitationProject"
+        skillsService.createProject(project)
+        skillsService.configuredProjectAsInviteOnly(project.projectId)
+
+        String userId = getRandomUsers(1)[0]
+        String userEmail = EmailUtils.generateEmaillAddressFor(userId)
+
+        when:
+        skillsService.inviteUsersToProject(project.projectId, [validityDuration: "PT5M", recipients: [userEmail]])
+        WaitFor.wait { greenMail.getReceivedMessages().length > 0 }
+
+        List<EmailUtils.EmailRes> messages = EmailUtils.getEmails(greenMail)
+
+        then:
+        messages.size() == 1
+        EmailUtils.EmailRes message = messages[0]
+        String inviteCode = extractInviteFromEmail(message.html)
+        String inviteUrl = "http://localhost:${localPort}/join-project/TestProject1/${inviteCode}?pn=InvitationProject"
+        message.recipients == [userEmail]
+        message.subj == "SkillTree Project Invitation"
+        message.html.replaceAll('\r\n', '\n') == '''<!--
+Copyright 2020 SkillTree
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    https://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+-->
+<!DOCTYPE html>
+<html
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.thymeleaf.org http://www.thymeleaf.org">
+<head>
+    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+</head>
+<body>
+
+<p>You have been invited to join the InvitationProject project. Please use the link below to accept the invitation. The link will be valid for 5 minutes.</p>
+<p><a href="''' + inviteUrl + '''">Join InvitationProject</a></p>
+<p>
+    Always yours, <br/> -SkillTree Bot
+</p>
+
+
+</body>
+</html>'''.replaceAll('\r\n', '\n')
+
+        message.plainText.replaceAll('\r\n', '\n') == "\n" +
+                "You have been invited to join the InvitationProject project. Please use the link below to accept the invitation. The link will be valid for 5 minutes.\n" +
+                "\n" +
+                "${inviteUrl}\n" +
+                "\n" +
+                "\nAlways yours,\n" +
+                "SkillTree Bot"
+    }
+
+    def "invitation emails use each project's saved signature in HTML and plain text"() {
+        List<String> users = getRandomUsers(2)
+        List<String> recipients = users.collect { String userId -> EmailUtils.generateEmaillAddressFor(userId) }
+        List<String> signatures = ['Best regards,\nTraining & Support <team>', 'Thank you,\nProject Two Team']
+        String settingName = Settings.PROJECT_INVITATION_SIGNATURE.settingName
+        List<Map> projects = [SkillsFactory.createProject(1), SkillsFactory.createProject(2)]
+        projects.eachWithIndex { Map project, int index ->
+            skillsService.createProject(project)
+            skillsService.configuredProjectAsInviteOnly(project.projectId)
+            skillsService.changeSetting(project.projectId, settingName,
+                    [projectId: project.projectId, setting: settingName, value: signatures[index]])
+        }
+
+        when:
+        projects.eachWithIndex { Map project, int index ->
+            skillsService.inviteUsersToProject(project.projectId, [validityDuration: 'PT5M', recipients: [recipients[index]]])
+        }
+        WaitFor.wait { greenMail.getReceivedMessages().length == 2 }
+        List<EmailUtils.EmailRes> messages = EmailUtils.getEmails(greenMail)
+
+        then:
+        projects.eachWithIndex { Map project, int index ->
+            assert skillsService.getProjectSettings(project.projectId).find { it.setting == settingName }.value == signatures[index]
+            EmailUtils.EmailRes message = messages.find { EmailUtils.EmailRes email -> email.recipients == [recipients[index]] }
+            assert message != null
+            assert message.plainText.replaceAll('\r\n', '\n').contains(signatures[index])
+            assert !message.plainText.contains('SkillTree Bot')
+            assert !message.html.contains('SkillTree Bot')
+            assert !message.plainText.contains(signatures[1 - index])
+        }
+        EmailUtils.EmailRes firstMessage = messages.find { EmailUtils.EmailRes email -> email.recipients == [recipients[0]] }
+        firstMessage.html.replaceAll('\r\n', '\n').contains('<p style="white-space: pre-wrap;">Best regards,\nTraining &amp; Support &lt;team&gt;</p>')
+        !firstMessage.html.contains('<team>')
+        EmailUtils.EmailRes secondMessage = messages.find { EmailUtils.EmailRes email -> email.recipients == [recipients[1]] }
+        secondMessage.html.replaceAll('\r\n', '\n').contains('<p style="white-space: pre-wrap;">Thank you,\nProject Two Team</p>')
+    }
+
+    def "clearing a project's invitation signature restores the default - [#clearedValue]"() {
+        Map project = SkillsFactory.createProject(1)
+        skillsService.createProject(project)
+        skillsService.configuredProjectAsInviteOnly(project.projectId)
+        String settingName = Settings.PROJECT_INVITATION_SIGNATURE.settingName
+        skillsService.changeSetting(project.projectId, settingName,
+                [projectId: project.projectId, setting: settingName, value: 'Custom Training Team'])
+        String userEmail = EmailUtils.generateEmaillAddressFor(getRandomUsers(1)[0])
+
+        when:
+        skillsService.changeSetting(project.projectId, settingName,
+                [projectId: project.projectId, setting: settingName, value: clearedValue])
+        skillsService.inviteUsersToProject(project.projectId, [validityDuration: 'PT5M', recipients: [userEmail]])
+        WaitFor.wait { greenMail.getReceivedMessages().length == 1 }
+        EmailUtils.EmailRes message = EmailUtils.getEmail(greenMail)
+
+        then:
+        !skillsService.getProjectSettings(project.projectId).find { it.setting == settingName }
+        message.html.contains('Always yours, <br/> -SkillTree Bot')
+        message.plainText.replaceAll('\r\n', '\n').contains('Always yours,\nSkillTree Bot')
+        !message.html.contains('Custom Training Team')
+        !message.plainText.contains('Custom Training Team')
+
+        where:
+        clearedValue << ['', ' \t\n']
     }
 
     def "when configured headers and footer is included in the invite user email"() {

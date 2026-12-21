@@ -16,6 +16,8 @@ limitations under the License.
 <script setup>
 import { useField } from 'vee-validate'
 import { computed } from 'vue'
+import InputText from 'primevue/inputtext'
+import Textarea from 'primevue/textarea'
 import SettingsItem from "@/components/settings/SettingsItem.vue";
 
 const props = defineProps({
@@ -38,6 +40,10 @@ const props = defineProps({
   placeholder: {
     type: String,
     default: ''
+  },
+  multiline: {
+    type: Boolean,
+    default: false
   },
   labelWidthInRem: {
     type: Number,
@@ -65,10 +71,11 @@ const inputId = computed(() => {
 <template>
   <settings-item :label="label" :input-id="inputId" :label-width-in-rem="labelWidthInRem">
     <div class="flex flex-col flex-1">
-      <InputText v-model="value"
+      <component :is="multiline ? Textarea : InputText"
+                 v-model="value"
                  :data-cy="`${name}TextInput`"
                  :id="inputId"
-                 type="text"
+                 :rows="multiline ? 3 : undefined"
                  @input="emit('input', [name, $event.target.value])"
                  class="w-full"
                  :placeholder="placeholder"

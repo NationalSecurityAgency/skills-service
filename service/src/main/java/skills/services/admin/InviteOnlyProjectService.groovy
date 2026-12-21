@@ -291,6 +291,7 @@ class InviteOnlyProjectService {
             }
         }
 
+        String customSignature = settingsDataAccessor.getProjectSetting(projectId, Settings.PROJECT_INVITATION_SIGNATURE.settingName)?.value
         Date created = new Date()
         emailAddresses.each {String email ->
             if (PatternsUtil.isValidEmail(email)) {
@@ -309,7 +310,8 @@ class InviteOnlyProjectService {
                                         validTime       : invite.validFor,
                                         inviteCode      : invite.token,
                                         communityHeaderDescriptor : uiConfigProperties.ui.defaultCommunityDescriptor,
-                                        ccRecipients    : validCcRecipients.join(',')
+                                        ccRecipients    : validCcRecipients.join(','),
+                                        customSignature : customSignature ?: ''
                                 ],
                         )
                         notifier.sendNotification(request)
