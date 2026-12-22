@@ -152,10 +152,18 @@ class UserAuthService {
         RequestAttributes requestAttributes = AuthUtils.getRequestAttributes()
         AccessSettingsStorageService.UserAndUserAttrsHolder userAndUserAttrs = accessSettingsStorageService.createAppUser(userInfo, true)
         UserInfo updatedUserInfo = createUserInfo(userAndUserAttrs.user, userAndUserAttrs.userAttrs, requestAttributes)
+        if (userInfo.proxied) {
+            updatedUserInfo.proxied = true
+            updatedUserInfo.proxyingSystemId = userInfo.proxyingSystemId
+            updatedUserInfo.authorities = []
+        }
         if (authMode == AuthMode.FORM && refreshSecurityContext) {
             SecurityContext securityContext = SecurityContextHolder.getContext()
             Authentication authentication = securityContext?.getAuthentication()
-            if (authentication && authentication instanceof UsernamePasswordAuthenticationToken && authentication.getPrincipal() instanceof UserInfo) {
+            // A user update must never replace project-scoped authentication with
+            // the user's unrestricted persisted identity (or a different user).
+            if (authentication instanceof UsernamePasswordAuthenticationToken && authentication.principal instanceof UserInfo &&
+                    !((UserInfo) authentication.principal).proxied) {
                 Authentication updatedAuth = new UsernamePasswordAuthenticationToken(updatedUserInfo, authentication.getCredentials(), updatedUserInfo.getAuthorities())
                 securityContext.setAuthentication(updatedAuth)
                 securityContextRepository.saveContext(securityContext, AuthUtils.getServletRequest(), AuthUtils.getServletResponse())

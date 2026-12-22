@@ -24,7 +24,7 @@ export const usePageVisitService = () => {
      if (appConfig.enablePageVisitReporting) {
       const domain = new URL(window.location)
       axios.put(
-        '/api/pageVisit',
+        skillDisplay && projectId ? `/api/projects/${encodeURIComponent(projectId)}/pageVisit` : '/api/pageVisit',
         {
           path,
           fullPath,

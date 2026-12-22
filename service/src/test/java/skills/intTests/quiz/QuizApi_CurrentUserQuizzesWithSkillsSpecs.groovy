@@ -15,6 +15,8 @@
  */
 package skills.intTests.quiz
 
+import org.springframework.http.HttpMethod
+import org.springframework.http.HttpStatus
 import skills.intTests.inviteOnly.InviteOnlyBaseSpec
 import skills.intTests.utils.EmailUtils
 import skills.intTests.utils.QuizDefFactory
@@ -469,7 +471,7 @@ class QuizApi_CurrentUserQuizzesWithSkillsSpecs extends InviteOnlyBaseSpec {
     }
 
     @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
-    def "quiz completion and history respect invite-only project access for a #sessionType session"() {
+    def "shared quiz completion and history require a direct session and respect invite-only access"() {
         List<SkillsService> users = getRandomUserServices(2)
         SkillsService admin = users[0]
         SkillsService learner = users[1]
@@ -484,21 +486,21 @@ class QuizApi_CurrentUserQuizzesWithSkillsSpecs extends InviteOnlyBaseSpec {
         Integer attemptId = runQuizOrSurvey(learner, 1, 0, false)
 
         when:
-        Map completion
-        Map history
-        Map attemptDetails
-        if (proxied) {
-            admin.setProxyCredentials(publicSkill.projectId, admin.getClientSecret(publicSkill.projectId))
-            String token = admin.wsHelper.getTokenForUser(learner.userName)
-            completion = admin.wsHelper.proxyApiPost(token, "/quizzes/${quiz.quizId}/attempt/${attemptId}/complete", null).body
-            history = admin.wsHelper.proxyApiGet(token, '/quizAttempts', 'api',
-                    [quizNameQuery: '', limit: 10, page: 1, orderBy: 'started', ascending: true])
-            attemptDetails = admin.wsHelper.proxyApiGet(token, "/quizAttempts/${attemptId}")
-        } else {
-            completion = learner.completeQuizAttempt(quiz.quizId, attemptId).body
-            history = learner.getCurrentUserQuizAttempts()
-            attemptDetails = learner.getCurrentUserSingleQuizAttempt(attemptId)
+        admin.setProxyCredentials(publicSkill.projectId, admin.getClientSecret(publicSkill.projectId))
+        String token = admin.wsHelper.getTokenForUser(learner.userName)
+        admin.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${token}"
+        try {
+            assert admin.wsHelper.rawRequest(HttpMethod.POST, "api/quizzes/${quiz.quizId}/attempt/${attemptId}/complete").statusCode == HttpStatus.FORBIDDEN
+            assert admin.wsHelper.rawGet('api/quizAttempts',
+                    [quizNameQuery: '', limit: 10, page: 1, orderBy: 'started', ascending: true]).statusCode == HttpStatus.FORBIDDEN
+            assert admin.wsHelper.rawGet("api/quizAttempts/${attemptId}", [:]).statusCode == HttpStatus.FORBIDDEN
+        } finally {
+            admin.wsHelper.restTemplateWrapper.authenticationToken = null
         }
+        Map completion = learner.completeQuizAttempt(quiz.quizId, attemptId).body
+        Map history = learner.getCurrentUserQuizAttempts()
+        Map attemptDetails = learner.getCurrentUserSingleQuizAttempt(attemptId)
+        List<String> expectedProjects = [publicSkill.projectId, privateSkill.projectId].sort()
 
         then:
         completion.passed
@@ -507,11 +509,6 @@ class QuizApi_CurrentUserQuizzesWithSkillsSpecs extends InviteOnlyBaseSpec {
         history.data*.attemptId == [attemptId]
         history.data[0].associatedSkills*.projectId.sort() == expectedProjects
         attemptDetails.associatedSkills*.projectId.sort() == expectedProjects
-
-        where:
-        sessionType | proxied | expectedProjects
-        'direct'    | false   | [getDefaultProjId(1), getDefaultProjId(2)]
-        'proxied'   | true    | [getDefaultProjId(1)]
     }
 
     def "get quiz attempts - invite-only project skills and community protected skills are not returned for unauthorized users"() {

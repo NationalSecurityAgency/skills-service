@@ -35,6 +35,24 @@ describe('Embedded Skills Display progress and lifecycle recovery', () => {
     });
   });
 
+  it('validates justification and submits approval within the embedded project', () => {
+    cy.createSkill(1, 1, 1, { selfReportingType: 'Approval', justificationRequired: true });
+    cy.visit('/__e2e/skills-display-parent');
+    assertHome();
+    cy.wrapIframe().find('[data-cy="subjectTile-subj1"] [data-cy="subjectTileBtn"]').click();
+    cy.wrapIframe().find('[data-cy="skillProgressTitle-skill1"] [data-cy="skillProgressTitle"]').click();
+    cy.wrapIframe().find('[data-cy="requestApprovalBtn"]').should('be.visible').click();
+    cy.wrapIframe().find('[data-cy="selfReportMsgInput"]').type('jabberwocky');
+    cy.wrapIframe().find('[data-cy="descriptionError"]').should('be.visible').and('contain.text', 'paragraphs may not contain jabberwocky');
+    cy.wrapIframe().find('[data-cy="selfReportSubmitBtn"]').should('be.disabled');
+    cy.wrapIframe().find('[data-cy="selfReportMsgInput"]').type('{selectall}{backspace}Please approve this skill');
+    cy.wrapIframe().find('[data-cy="selfReportSubmitBtn"]').should('be.enabled').click();
+    cy.wrapIframe().find('[data-cy="selfReportAlert"]').should('be.visible').and('contain.text', 'Submitted successfully!');
+    cy.visit('/administrator/projects/proj1/self-report');
+    cy.get('[data-cy="skillsReportApprovalTable"] [data-cy="expandDetailsBtn_skill1"]').should('be.visible').click();
+    cy.get('[data-cy="skillsReportApprovalTable"]').should('contain.text', 'Please approve this skill');
+  });
+
   it('recovers in the same iframe when proxy learner casing changes in both directions', () => {
     let tokenForDisplay;
     let mixedCaseToken;
@@ -322,7 +340,7 @@ describe('Embedded Skills Display progress and lifecycle recovery', () => {
     assertHome();
     cy.get('iframe').then(($iframe) => { iframeDocument = $iframe[0].contentDocument; });
     // Network assertions are intentional: duplicate analytics reports are the behavior under test.
-    cy.intercept('PUT', '**/api/pageVisit').as('pageVisits');
+    cy.intercept('PUT', '**/api/projects/proj1/pageVisit').as('pageVisits');
     cy.get('[data-cy="routeChangedCount"]').invoke('text').then((text) => {
       const initialRouteChanges = Number(text);
       // Two consecutive recoveries expose accumulating listeners and stale config.
@@ -346,6 +364,7 @@ describe('Embedded Skills Display progress and lifecycle recovery', () => {
           const homeVisits = visits.filter(({ request }) => request.body.skillDisplay === true
             && request.body.projectId === 'proj1' && request.body.path === '/');
           expect(homeVisits, 'one home page-visit report per recovery cycle').to.have.length(cycle + 1);
+          homeVisits.forEach(({ response }) => expect(response?.statusCode, 'project telemetry accepted').to.equal(200));
         });
       }
     });
