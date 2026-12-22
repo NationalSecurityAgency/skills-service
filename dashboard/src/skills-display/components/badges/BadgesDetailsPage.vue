@@ -36,7 +36,7 @@ const loadBadges = () => {
   loading.value = true
   skillsDisplayService.getBadgeSummaries().then((res) => {
     badges.value = res
-    const filterWithCustomIcons = (badge) => badge.iconClass
+    const filterWithCustomIcons = (badge) => badge.global && badge.iconClass
     const globalBadgeIds = res.filter(filterWithCustomIcons).map((badge) => badge.badgeId)
     const refreshGlobalBadgeIcons = [...new Set(globalBadgeIds)].map((badgeId) => {
       return IconManagerService.refreshCustomIconCss(null, badgeId)
