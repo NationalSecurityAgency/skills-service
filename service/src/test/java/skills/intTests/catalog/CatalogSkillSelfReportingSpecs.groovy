@@ -602,6 +602,54 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
     }
 
 
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def "a project token sees only its learner's approval history for a finalized catalog import"() {
+        List<SkillsService> users = getRandomUserServices(4)
+        SkillsService sourceAdmin = users[0]
+        SkillsService importingAdmin = users[1]
+        SkillsService learner = users[2]
+        SkillsService otherLearner = users[3]
+        Map sourceProject = createProject(1)
+        Map importingProject = createProject(2)
+        Map importingSubject = createSubject(2, 1)
+        Map sourceSkill = createSkill(1, 1, 1, 0, 1, 0, 200) + [selfReportingType: SkillDef.SelfReportingType.Approval]
+        sourceAdmin.createProjectAndSubjectAndSkills(sourceProject, createSubject(1, 1), [sourceSkill])
+        importingAdmin.createProjectAndSubjectAndSkills(importingProject, importingSubject, [createSkill(2, 1, 2, 0, 1, 0, 100)])
+        sourceAdmin.exportSkillToCatalog(sourceProject.projectId, sourceSkill.skillId)
+        importingAdmin.importSkillFromCatalogAndFinalize(importingProject.projectId, importingSubject.subjectId, sourceProject.projectId, sourceSkill.skillId)
+
+        String learnerRequest = 'Learner training completed'
+        String learnerFeedback = 'Please include the completion date'
+        String otherRequest = 'Other learner training completed'
+        String otherFeedback = 'Please attach the certificate'
+        sourceAdmin.addSkill(sourceSkill, learner.userName, new Date(), learnerRequest)
+        sourceAdmin.addSkill(sourceSkill, otherLearner.userName, new Date(), otherRequest)
+        List<Map> approvals = sourceAdmin.getApprovals(sourceProject.projectId, 5, 1, 'requestedOn', false).data
+        Integer learnerApprovalId = approvals.find { it.userId == learner.userName }.id
+        Integer otherApprovalId = approvals.find { it.userId == otherLearner.userName }.id
+        sourceAdmin.rejectSkillApprovals(sourceProject.projectId, [learnerApprovalId], learnerFeedback)
+        sourceAdmin.rejectSkillApprovals(sourceProject.projectId, [otherApprovalId], otherFeedback)
+        sourceAdmin.configuredProjectAsInviteOnly(sourceProject.projectId)
+        assert sourceAdmin.canAccessProject(sourceProject.projectId, learner.userName) == false
+        importingAdmin.setProxyCredentials(importingProject.projectId, importingAdmin.getClientSecret(importingProject.projectId))
+        String token = importingAdmin.wsHelper.getTokenForUser(learner.userName)
+
+        when:
+        Map subject = importingAdmin.wsHelper.proxyApiGet(token, "/projects/${importingProject.projectId}/subjects/${importingSubject.subjectId}/summary")
+        Map skill = importingAdmin.wsHelper.proxyApiGet(token, "/projects/${importingProject.projectId}/skills/${sourceSkill.skillId}/summary")
+
+        then:
+        Map status = subject.skills.find { it.skillId == sourceSkill.skillId }.selfReporting
+        status.type == 'Approval'
+        status.approvalId == learnerApprovalId
+        status.rejectedOn
+        status.message == learnerFeedback
+        skill.selfReporting.approvalId == learnerApprovalId
+        skill.approvalHistory*.eventStatus == ['Rejected', 'Approval Requested']
+        skill.approvalHistory*.userId == [learner.userName, learner.userName]
+        skill.approvalHistory*.description == [learnerFeedback, learnerRequest]
+    }
+
     def "skills display summary endpoints must return self-report approval status for imported skills"() {
         def project1 = createProject(1)
         def project2 = createProject(2)
