@@ -15,12 +15,19 @@
  */
 package skills.intTests
 
+import com.nimbusds.jose.jwk.source.JWKSource
+import com.nimbusds.jose.proc.SecurityContext
 import groovy.json.JsonSlurper
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.core.io.ClassPathResource
 import org.springframework.core.io.Resource
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
+import org.springframework.security.oauth2.jwt.JwtClaimsSet
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
+import skills.auth.form.oauth2.AuthorizationServerConfig
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.QuizDefFactory
 import skills.intTests.utils.SkillsFactory
@@ -29,8 +36,13 @@ import skills.storage.model.SkillDef
 import skills.storage.model.UserAttrs
 import spock.lang.IgnoreIf
 
+import java.time.Instant
+
 @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
 class UserTokenSecuritySpecs extends DefaultIntSpec {
+
+    @Autowired
+    JWKSource<SecurityContext> jwtKeySource
 
     def "a project owner cannot use proxy identity to access global dashboard data including private projects"() {
         List<String> users = getRandomUsers(3)
@@ -175,6 +187,59 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         then:
         completion.passed
         skillsService.getQuizRuns(quiz.quizId).data*.status == ['PASSED']
+    }
+
+    def "pre-upgrade project tokens must renew for linked quizzes but still work for project requests"() {
+        SkillsService learner = getRandomUserServices(1).first()
+        Map project = SkillsFactory.createProject()
+        Map quiz = QuizDefFactory.createQuiz()
+        skillsService.createQuizDef(quiz)
+        skillsService.createQuizQuestionDefs(QuizDefFactory.createChoiceQuestions())
+        skillsService.createProjectAndSubjectAndSkills(project, SkillsFactory.createSubject(), [quizSkill(quiz.quizId)])
+        Map unlinkedQuiz = QuizDefFactory.createQuiz(2)
+        skillsService.createQuizDef(unlinkedQuiz)
+        Map quizAttachment = skillsService.uploadAttachment('quiz.pdf', 'Quiz attachment', null, null, quiz.quizId)
+
+        // Model an unexpired token from the same deployment before the new claims were issued.
+        Instant now = Instant.now()
+        JwtClaimsSet legacyClaims = JwtClaimsSet.builder()
+                .issuer(learner.wsHelper.skillsService)
+                .subject(project.projectId)
+                .audience([project.projectId])
+                .issuedAt(now)
+                .expiresAt(now.plusSeconds(600))
+                .claim(AuthorizationServerConfig.SKILLS_PROXY_USER, learner.userName)
+                .build()
+        String legacyToken = new NimbusJwtEncoder(jwtKeySource).encode(JwtEncoderParameters.from(legacyClaims)).tokenValue
+        ResponseEntity<String> previewExchange = skillsService.wsHelper.rawGet("admin/projects/${project.projectId}/token/${learner.userName}", [:])
+        assert previewExchange.statusCode == HttpStatus.OK
+        String previewToken = new JsonSlurper().parseText(previewExchange.body).access_token
+        String quizPath = "api/quizzes/${quiz.quizId}"
+        String attachmentPath = "api/download/${quizAttachment.uuid}"
+
+        expect: 'the old token still authenticates the learner within the issuing project'
+        bearerGet(learner, legacyToken, "api/projects/${project.projectId}/summary").statusCode == HttpStatus.OK
+        bearerGet(learner, legacyToken, 'app/projects').statusCode == HttpStatus.FORBIDDEN
+        bearerGet(learner, legacyToken, "api/quizzes/${unlinkedQuiz.quizId}").statusCode == HttpStatus.FORBIDDEN
+
+        when: 'the learner opens a linked quiz using the cached token'
+        ResponseEntity<String> staleResponse = bearerGet(learner, legacyToken, quizPath)
+
+        then: 'the response asks the client to authenticate again without permitting a quiz request'
+        staleResponse.statusCode == HttpStatus.UNAUTHORIZED
+        staleResponse.headers.getFirst('WWW-Authenticate').contains('error="invalid_token"')
+        bearerGet(learner, legacyToken, attachmentPath).statusCode == HttpStatus.UNAUTHORIZED
+        bearerRequest(learner, legacyToken, HttpMethod.POST, "${quizPath}/attempt", [:]).statusCode == HttpStatus.UNAUTHORIZED
+        skillsService.getQuizRuns(quiz.quizId).totalCount == 0
+
+        when: 'the embedding application gets a fresh project-secret token'
+        String freshToken = projectToken(createService(skillsService.userName), project.projectId, learner.userName)
+
+        then: 'the refreshed token gains only the normal linked-quiz access'
+        bearerGet(learner, freshToken, quizPath).statusCode == HttpStatus.OK
+        bearerGet(learner, freshToken, attachmentPath).body == 'Quiz attachment'
+        bearerGet(learner, freshToken, "api/quizzes/${unlinkedQuiz.quizId}").statusCode == HttpStatus.FORBIDDEN
+        bearerGet(learner, previewToken, quizPath).statusCode == HttpStatus.FORBIDDEN
     }
 
     def "proxied users cannot email project admins or request a new invite"() {

@@ -24,6 +24,7 @@ import org.springframework.security.authorization.AuthorizationManager
 import org.springframework.security.authorization.AuthorizationResult
 import org.springframework.security.core.Authentication
 import org.springframework.security.core.context.SecurityContextHolder
+import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher
 import org.springframework.security.web.util.matcher.OrRequestMatcher
@@ -123,6 +124,7 @@ class ProjectProxyAuthorizationManager implements AuthorizationManager<RequestAu
                     (!destination || destination == user.proxyingSystemId || user.learnerSessionToken))
         }
 
+        boolean canUseOrRenewForQuizzes = user.canUseLinkedQuizzes() || user.legacyProjectToken
         RequestMatcher.MatchResult download = DOWNLOAD.matcher(request)
         if (read && download.isMatch()) {
             String uuid = download.variables.uuid
@@ -138,10 +140,10 @@ class ProjectProxyAuthorizationManager implements AuthorizationManager<RequestAu
                 return new AuthorizationDecision(true)
             }
             return authorizeQuizRoute(request, user,
-                    user.canUseLinkedQuizzes() && isQuizLinkedToProject(attachmentRepo.findQuizIdForAttachment(uuid), user))
+                    canUseOrRenewForQuizzes && isQuizLinkedToProject(attachmentRepo.findQuizIdForAttachment(uuid), user))
         }
 
-        if (!user.canUseLinkedQuizzes()) {
+        if (!canUseOrRenewForQuizzes) {
             return new AuthorizationDecision(false)
         }
 
@@ -161,10 +163,15 @@ class ProjectProxyAuthorizationManager implements AuthorizationManager<RequestAu
     }
 
     private static AuthorizationDecision authorizeQuizRoute(HttpServletRequest request, UserInfo user, boolean allowed) {
-        if (allowed) {
-            // These URLs don't carry the project ID. Apply normal project protections using the authenticated token scope.
-            request.setAttribute(AuthUtils.QUIZ_TOKEN_PROJECT, user.proxyingSystemId)
+        if (!allowed) {
+            return new AuthorizationDecision(false)
         }
-        return new AuthorizationDecision(allowed)
+        // A cached pre-upgrade token can still authenticate but cannot establish quiz access.
+        if (user.legacyProjectToken) {
+            throw new InvalidBearerTokenException('Renew the project token to use quizzes')
+        }
+        // These URLs don't carry the project ID. Apply normal project protections using the authenticated token scope.
+        request.setAttribute(AuthUtils.QUIZ_TOKEN_PROJECT, user.proxyingSystemId)
+        return new AuthorizationDecision(true)
     }
 }

@@ -64,6 +64,7 @@ class AuthorizationServerConfig {
     public static final String SKILLS_PROXY_USER = 'proxy_user'
     public static final String LEARNER_SESSION = 'learner_session'
     public static final String PROJECT_SECRET = 'project_secret'
+    public static final String PROJECT_TOKEN_VERSION = 'project_token_version'
 
     // Internal exchanges use stored credentials; only OAuth client authentication proves the app holds the secret.
     static final class InternalClientAuthentication extends OAuth2ClientAuthenticationToken {
@@ -106,6 +107,8 @@ class AuthorizationServerConfig {
                 String proxyUser = authToken.getAdditionalParameters().get(SKILLS_PROXY_USER)
                 if (proxyUser) {
                     claims.claim(SKILLS_PROXY_USER, proxyUser);
+                    // Preview tokens also need a marker, even though they lack both quiz-access claims.
+                    claims.claim(PROJECT_TOKEN_VERSION, 1)
                     Authentication client = context.getPrincipal()
                     if (client instanceof InternalClientAuthentication) {
                         if (((InternalClientAuthentication) client).learnerSession) {

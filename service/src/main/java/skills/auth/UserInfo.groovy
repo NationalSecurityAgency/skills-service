@@ -41,6 +41,7 @@ class UserInfo implements UserDetails {
     boolean proxied = false
     boolean learnerSessionToken = false
     boolean projectSecretToken = false
+    boolean legacyProjectToken = false
     boolean emailVerified = false
     String proxyingSystemId
     Map<String, Object> userTags = [:]

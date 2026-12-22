@@ -105,6 +105,31 @@ describe('Client Display Quiz Tests', () => {
             cy.wrapIframe().find('[data-cy="questionDisplayCard-1"] [data-cy="answer-0_displayText"]')
                 .should('be.visible').and('have.text', 'Question 1 - First Answer')
         })
+
+        it('renews the embedded session and opens the quiz when the quiz request requires a fresh token', () => {
+            cy.createQuizDef(1)
+            cy.createQuizQuestionDef(1, 1)
+            cy.createProject(1)
+            cy.createSubject(1, 1)
+            cy.createSkill(1, 1, 1, { selfReportingType: 'Quiz', quizId: 'quiz1', numPerformToCompletion: 1 })
+
+            // The backend integration test verifies the response for a signed pre-upgrade token.
+            cy.intercept({ method: 'GET', pathname: '/api/quizzes/quiz1', times: 1 }, {
+                statusCode: 401,
+                headers: { 'WWW-Authenticate': 'Bearer error="invalid_token"' },
+            })
+            cy.on('uncaught:exception', (error) => {
+                if (error.name === 'AxiosError' && error.message === 'Request failed with status code 401') return false
+            })
+
+            cy.visit('/__e2e/skills-display-parent')
+            cy.wrapIframe().find('[data-cy="subjectTile-subj1"] [data-cy="subjectTileBtn"]').click()
+            cy.wrapIframe().find('[data-cy="skillProgress_index-0"] [data-cy="skillProgressTitle"]').click()
+            cy.wrapIframe().find('[data-cy="takeQuizBtn"]').click()
+
+            cy.wrapIframe().find('[data-cy="skillsDisplaySessionRestored"]').should('be.visible')
+            cy.wrapIframe().find('[data-cy="startQuizAttempt"]').should('be.enabled')
+        })
     })
 
     it('visit quiz without any questions', () => {
