@@ -15,11 +15,9 @@
  */
 package skills.controller
 
-import jakarta.servlet.http.HttpServletRequest
-import jakarta.servlet.http.HttpServletResponse
 import skills.auth.AuthMode
-import skills.auth.UserInfo
 import skills.auth.form.CreateAccountController
+import skills.auth.form.CreateAccountController.SignupRequest
 import skills.controller.exceptions.ErrorCode
 import skills.controller.exceptions.SkillException
 import spock.lang.Specification
@@ -31,10 +29,7 @@ class CreateAccountControllerSpec extends Specification {
         when:
         CreateAccountController createAccountController = new CreateAccountController(oAuthOnly: true)
 
-        UserInfo userInfo = Mock()
-        HttpServletRequest httpServletRequest = Mock()
-        HttpServletResponse httpServletResponse = Mock()
-        createAccountController.createAppUser(userInfo, httpServletRequest, httpServletResponse)
+        createAccountController.createAppUser(new SignupRequest())
 
         then:
         SkillException e = thrown(SkillException)
@@ -47,10 +42,7 @@ class CreateAccountControllerSpec extends Specification {
         when:
         CreateAccountController createAccountController = new CreateAccountController(authMode: AuthMode.PKI)
 
-        UserInfo userInfo = Mock()
-        HttpServletRequest httpServletRequest = Mock()
-        HttpServletResponse httpServletResponse = Mock()
-        createAccountController.createAppUser(userInfo, httpServletRequest, httpServletResponse)
+        createAccountController.createAppUser(new SignupRequest())
 
         then:
         SkillException e = thrown(SkillException)

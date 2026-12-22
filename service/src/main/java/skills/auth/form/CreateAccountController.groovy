@@ -15,6 +15,7 @@
  */
 package skills.auth.form
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
@@ -87,20 +88,18 @@ class CreateAccountController {
 
     @Conditional(SecurityMode.FormAuth)
     @PutMapping("createAccount")
-    RequestResult createAppUser(@RequestBody UserInfo userInfo, HttpServletRequest request, HttpServletResponse response) {
+    RequestResult createAppUser(@RequestBody SignupRequest signup) {
         if (oAuthOnly || authMode == AuthMode.PKI) {
             throw new SkillException("Username/Password account creation is disabled for this installation of the SkillTree", null, null, ErrorCode.AccessDenied)
         }
-        if (verifyEmailAddresses) {
-            userInfo.emailVerified = false
-        }
-        String userId = userInfo.username ?: userInfo.email
+        String userId = signup.username ?: signup.email
         if (userAuthService.userExists(userId)) {
             log.info("ignoring account creation request for an existing user")
             return RequestResult.success()
         }
+        UserInfo userInfo
         try {
-            userInfo = createUser(userInfo)
+            userInfo = createUser(toUserInfo(signup))
         } catch (SkillException e) {
             if (e.errorCode == ErrorCode.UserAlreadyExists) {
                 log.info("ignoring concurrent account creation request for an existing user")
@@ -117,11 +116,23 @@ class CreateAccountController {
 
     @Conditional(SecurityMode.FormAuth)
     @PutMapping("createRootAccount")
-    void createRootUser(@RequestBody UserInfo userInfo, HttpServletRequest request, HttpServletResponse response) {
-        String password = userInfo.password
+    void createRootUser(@RequestBody SignupRequest signup, HttpServletRequest request, HttpServletResponse response) {
+        UserInfo userInfo = toUserInfo(signup)
         prepareUser(userInfo)
         userInfo = userAuthService.createFirstRoot(userInfo)
-        autoLoginService.autologin(userInfo, password, request, response)
+        autoLoginService.autologin(userInfo, signup.password, request, response)
+    }
+
+    private static UserInfo toUserInfo(SignupRequest signup) {
+        return new UserInfo(
+                firstName: signup.firstName,
+                lastName: signup.lastName,
+                nickname: signup.nickname,
+                email: signup.email,
+                username: signup.username,
+                usernameForDisplay: signup.usernameForDisplay,
+                password: signup.password,
+        )
     }
 
     private UserInfo createUser(UserInfo userInfo) {
@@ -166,6 +177,17 @@ class CreateAccountController {
             }
         }
         return providers
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    static class SignupRequest {
+        String firstName
+        String lastName
+        String nickname
+        String email
+        String username
+        String usernameForDisplay
+        String password
     }
 
     @Component
