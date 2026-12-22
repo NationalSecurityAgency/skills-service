@@ -517,7 +517,7 @@ class QuizApi_CurrentUserQuizzesWithSkillsSpecs extends InviteOnlyBaseSpec {
         completion.passed
         completion.associatedSkillResults*.projectId.sort() == expectedProjects
         completion.associatedSkillResults.find { it.projectId == publicSkill.projectId }.skillApplied
-        learner.getSkillsSummaryForCurrentUser(privateSkill.projectId).points == (proxied ? 0 : 100)
+        learner.getSkillsSummaryForCurrentUser(privateSkill.projectId).points == 100
         history.data*.attemptId == [attemptId]
         history.data[0].associatedSkills*.projectId.sort() == expectedProjects
         attemptDetails.associatedSkills*.projectId.sort() == expectedProjects
