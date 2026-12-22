@@ -31,6 +31,8 @@ class User implements Serializable {
 
     String userId
 
+    String oidcIdentity
+
     // optional, not used during PKI authentication
     String password
 }

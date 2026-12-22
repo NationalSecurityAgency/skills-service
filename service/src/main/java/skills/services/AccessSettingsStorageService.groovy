@@ -22,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.data.domain.PageRequest
 import org.springframework.security.core.GrantedAuthority
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import skills.auth.UserInfo
@@ -539,11 +540,35 @@ class AccessSettingsStorageService {
     @Transactional()
     @Profile
     UserAndUserAttrsHolder createAppUser(UserInfo userInfo, boolean createOrUpdate) {
+        return saveAppUser(userInfo, createOrUpdate, false, null)
+    }
+
+    @Transactional
+    UserAndUserAttrsHolder createOrUpdateOAuthUser(UserInfo userInfo, boolean useOidcIdentity) {
+        String oidcIdentity = useOidcIdentity ? userInfo.username : null
+        if (oidcIdentity) {
+            User boundUser = userRepository.findByOidcIdentity(oidcIdentity)
+            if (!boundUser) {
+                // Serialize first sign-ins for this identity across application instances.
+                userAttrsService.lockUser(oidcIdentity)
+                boundUser = userRepository.findByOidcIdentity(oidcIdentity)
+            }
+            if (boundUser) {
+                userInfo.username = boundUser.userId
+            }
+        }
+        return saveAppUser(userInfo, true, true, oidcIdentity)
+    }
+
+    private UserAndUserAttrsHolder saveAppUser(UserInfo userInfo, boolean createOrUpdate, boolean oauthLogin, String oidcIdentity) {
         userInfoValidator.validate(userInfo)
         String userId = userInfo.username?.toLowerCase()
         UserAttrs userAttrs = userAttrsService.saveUserAttrs(userId, userInfo)
 
         User user = loadUserFromLocalDb(userId)
+        if (oauthLogin && user && user.oidcIdentity != oidcIdentity) {
+            throw new OAuth2AuthenticationException('oidc_identity_mismatch')
+        }
         if (!createOrUpdate) {
             if (user) {
                 SkillException exception = new SkillException("User [${userInfo.username?.toLowerCase()}] already exists.")
@@ -559,7 +584,7 @@ class AccessSettingsStorageService {
         } else {
             // create new user with APP_USER role
             log.debug("Creating new app user for ID [{}], DN [{}]", userInfo.username, userInfo.userDn)
-            user = createNewUser(userInfo)
+            user = createNewUser(userInfo, oidcIdentity)
         }
         return new UserAndUserAttrsHolder(user: user, userAttrs: userAttrs)
     }
@@ -645,11 +670,12 @@ class AccessSettingsStorageService {
     }
 
     @Profile
-    private User createNewUser(UserInfo userInfo) {
+    private User createNewUser(UserInfo userInfo, String oidcIdentity = null) {
         String userId = userInfo.username?.toLowerCase()
         User user = new User(
                 userId: userId,
                 password: userInfo.password,
+                oidcIdentity: oidcIdentity,
         )
         userRepository.save(user)
 

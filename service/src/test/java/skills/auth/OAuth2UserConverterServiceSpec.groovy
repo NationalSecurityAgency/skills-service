@@ -16,10 +16,15 @@
 package skills.auth
 
 import org.springframework.security.core.GrantedAuthority
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException
+import org.springframework.security.oauth2.core.oidc.OidcIdToken
+import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser
 import org.springframework.security.oauth2.core.user.OAuth2User
 import skills.auth.form.FormSecurityConfiguration
 import skills.auth.form.oauth2.OAuth2UserConverterService
 import spock.lang.Specification
+
+import java.time.Instant
 
 class OAuth2UserConverterServiceSpec extends Specification {
 
@@ -181,38 +186,63 @@ class OAuth2UserConverterServiceSpec extends Specification {
         result == expected
     }
 
-    def "Azure OAuth Converter"() {
+    def "#providerId keeps profile claims separate from the OIDC account identifier"() {
         OAuth2UserConverterService service = new OAuth2UserConverterService()
         service.lookup = new FormSecurityConfiguration().oAuth2UserConverterMap()
 
-        final String providerId = 'azure'
-        final String userName = 'joeuser'
-        final String firstName = 'Joe'
-        final String lastName = 'User'
-        final String email = "${userName}@email.com"
         Map<String, Object> attributes = [
-                given_name: firstName,
-                family_name: lastName,
-                email: email,
+                iss: 'https://accounts.example.org',
+                sub: 'SubjectA',
+                given_name: 'Joe',
+                family_name: 'User',
+                email: 'joeuser@example.org',
         ]
 
-        OAuth2User oAuth2User = createOAuth2User(userName, attributes)
-        UserInfo expected = new UserInfo(
-                username: "${userName}-${providerId}",
-                usernameForDisplay: userName,
-                email: email,
-                firstName: firstName,
-                lastName: lastName
-        )
-
         when:
-        UserInfo result = service.convert(providerId, oAuth2User)
+        UserInfo original = service.convert(providerId, createOidcUser(attributes))
+        UserInfo updated = service.convert(providerId, createOidcUser(attributes + [email: 'joe.new@example.org']))
+        UserInfo differentSubject = service.convert(providerId, createOidcUser(attributes + [sub: 'subjecta']))
+        UserInfo differentIssuer = service.convert(providerId, createOidcUser(attributes + [iss: 'https://sso.example.net']))
 
         then:
-        result == expected
+        original.username.endsWith("-${providerId}")
+        original.usernameForDisplay == 'joeuser'
+        original.email == 'joeuser@example.org'
+        original.firstName == 'Joe'
+        original.lastName == 'User'
+        updated.username == original.username
+        updated.usernameForDisplay == 'joe.new'
+        updated.email == 'joe.new@example.org'
+        [original.username, differentSubject.username, differentIssuer.username].toSet().size() == 3
+
+        where:
+        providerId << ['azure', 'hydra']
     }
 
-    private OAuth2User createOAuth2User(String providerUserId, Map<String, Object> attributes) {
+    def "#providerId requires a validated ID token with issuer and subject"() {
+        OAuth2UserConverterService service = new OAuth2UserConverterService()
+        service.lookup = new FormSecurityConfiguration().oAuth2UserConverterMap()
+
+        when:
+        service.convert(providerId, user)
+
+        then:
+        thrown(OAuth2AuthenticationException)
+
+        where:
+        [providerId, user] << [['azure', 'hydra'], [
+                createOAuth2User('profile', [email: 'profile@example.org']),
+                createOidcUser([sub: 'SubjectA', email: 'profile@example.org']),
+                createOidcUser([iss: 'https://accounts.example.org', email: 'profile@example.org']),
+        ]].combinations()
+    }
+
+    private static OAuth2User createOidcUser(Map<String, Object> claims) {
+        OidcIdToken token = new OidcIdToken('test-id-token', Instant.now(), Instant.now().plusSeconds(60), claims)
+        return new DefaultOidcUser([], token, 'email')
+    }
+
+    private static OAuth2User createOAuth2User(String providerUserId, Map<String, Object> attributes) {
         return new OAuth2User() {
             @Override
             Map<String, Object> getAttributes() {

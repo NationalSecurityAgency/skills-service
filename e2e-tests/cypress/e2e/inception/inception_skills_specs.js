@@ -19,7 +19,7 @@ describe('Inception Skills Tests', () => {
     beforeEach(() => {
         cy.fixture('vars.json')
             .then((vars) => {
-                defaultUser = Cypress.expose('oauthMode') ? 'foo-hydra' : vars.defaultUser
+                defaultUser = Cypress.expose('oauthMode') ? Cypress.expose('proxyUser') : vars.defaultUser
             })
 
 

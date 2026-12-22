@@ -1465,6 +1465,10 @@ Cypress.Commands.add('loginBySingleSignOn', (projId = 'proj1') => {
             } else {
                 cy.log('Received Skills token, already authenticated with OAuth provider.');
             }
+        }).then(() => {
+            cy.request('http://localhost:8080/app/userInfo').its('body.userId').should('be.a', 'string').then((userId) => {
+                Cypress.expose('proxyUser', userId)
+            });
         })
     });
 });

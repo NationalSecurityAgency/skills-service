@@ -147,6 +147,17 @@ class UserAuthService {
     }
 
     @Transactional
+    UserInfo createOrUpdateOAuthUser(UserInfo userInfo, boolean useOidcIdentity) {
+        AccessSettingsStorageService.UserAndUserAttrsHolder saved = accessSettingsStorageService.createOrUpdateOAuthUser(userInfo, useOidcIdentity)
+        return createUserInfo(saved.user, saved.userAttrs, AuthUtils.getRequestAttributes())
+    }
+
+    @Transactional(readOnly = true)
+    boolean hasOidcBinding(String userId, String oidcIdentity) {
+        return userRepository.existsByUserIdAndOidcIdentity(userId, oidcIdentity)
+    }
+
+    @Transactional
     @Profile
     UserInfo createOrUpdateUser(UserInfo userInfo, boolean refreshSecurityContext=true) {
         RequestAttributes requestAttributes = AuthUtils.getRequestAttributes()

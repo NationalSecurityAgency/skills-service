@@ -61,6 +61,9 @@ class PasswordResetController {
             log.info("ignoring password reset request for an unknown user")
             return RequestResult.success()
         }
+        if (user.oidcIdentity) {
+            return RequestResult.success()
+        }
         resetService.createResetPasswordTokenAndNotifyUser(user)
         return RequestResult.success()
     }
@@ -68,7 +71,7 @@ class PasswordResetController {
     @PostMapping("performPasswordReset")
     RequestResult resetPassword(@RequestBody PasswordReset reset) {
         UserToken token = resetService.loadToken(reset.resetToken)
-        if (token?.getUser()?.getUserId() != reset.userId) {
+        if (!token || token.user.userId != reset.userId || token.user.oidcIdentity) {
             throw new SkillException("Supplied reset token is not for the specified user")
         }
 
