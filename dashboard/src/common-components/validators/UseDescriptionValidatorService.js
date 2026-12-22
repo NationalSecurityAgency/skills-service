@@ -15,10 +15,22 @@
  */
 import axios from 'axios';
 import { useRoute } from 'vue-router';
+import { useSkillsDisplayAttributesState } from '@/skills-display/stores/UseSkillsDisplayAttributesState.js'
+import SkillsClientPath from '@/router/SkillsClientPath.js'
 
 export const useDescriptionValidatorService = () => {
 
   const route = useRoute()
+  const displayAttributes = useSkillsDisplayAttributesState()
+
+    const validationPath = (operation, body) => {
+        // The iframe uses a memory router; its document path identifies the embedded client.
+        if (SkillsClientPath.isSkillsClientPath()) {
+            body.projectId = body.projectId || displayAttributes.projectId
+            return `/api/projects/${encodeURIComponent(displayAttributes.projectId)}/validation/${operation}`
+        }
+        return `/api/validation/${operation}`
+    }
 
     const getBody = (description, enableProjectIdParam = true, useProtectedCommunityValidator = null, enableQuizIdParam = true) => {
         return {
@@ -31,7 +43,7 @@ export const useDescriptionValidatorService = () => {
 
     const validateDescription = (description, enableProjectIdParam = true, useProtectedCommunityValidator = null, enableQuizIdParam = true) => {
         const body = getBody(description, enableProjectIdParam, useProtectedCommunityValidator, enableQuizIdParam)
-        return axios.post('/api/validation/description', body).then((result) => result.data);
+        return axios.post(validationPath('description', body), body).then((result) => result.data);
     }
 
     const validateDescriptionWithIdsProvided = (description, projectId = null, quizId = null, useProtectedCommunityValidator = null, globalBadgeId = null) => {
@@ -42,13 +54,13 @@ export const useDescriptionValidatorService = () => {
             quizId,
             globalBadgeId
         }
-        return axios.post('/api/validation/description', body).then((result) => result.data);
+        return axios.post(validationPath('description', body), body).then((result) => result.data);
     }
 
     const addPrefixToInvalidParagraphs = (description, prefix, enableProjectIdParam = true, useProtectedCommunityValidator = null, enableQuizIdParam = true) => {
         const body = getBody(description, enableProjectIdParam, useProtectedCommunityValidator, enableQuizIdParam)
         body.prefix = prefix
-        return axios.post('/api/validation/addPrefixToInvalidParagraphs', body).then((result) => result.data);
+        return axios.post(validationPath('addPrefixToInvalidParagraphs', body), body).then((result) => result.data);
     }
 
     const attachmentsNotAllowed = (value) => {

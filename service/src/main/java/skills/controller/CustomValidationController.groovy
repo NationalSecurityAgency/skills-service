@@ -18,6 +18,7 @@ package skills.controller
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.web.bind.annotation.*
+import skills.controller.exceptions.SkillsValidator
 import skills.controller.result.model.ModifiedDescription
 import skills.controller.result.model.ValidationResult
 import skills.dbupgrade.DBUpgradeSafe
@@ -27,7 +28,7 @@ import skills.services.CustomValidator
 import skills.utils.InputSanitizer
 
 @RestController
-@RequestMapping("/api/validation")
+@RequestMapping("/api")
 @Slf4j
 @EnableCallStackProf
 class CustomValidationController {
@@ -36,7 +37,7 @@ class CustomValidationController {
     CustomValidator customValidator
 
     @DBUpgradeSafe
-    @RequestMapping(value = "/description", method = RequestMethod.POST, produces = "application/json")
+    @RequestMapping(value = "/validation/description", method = RequestMethod.POST, produces = "application/json")
     @ResponseBody
     ValidationResult validateDescription(@RequestBody Map<String,String> body){
         String dMsg = "validateDescription: projId=[{}], quizId=[{}], Description:\n-----------------\n{}\n-----------------"
@@ -55,11 +56,33 @@ class CustomValidationController {
 
 
     @DBUpgradeSafe
-    @RequestMapping(value = "/addPrefixToInvalidParagraphs", method = RequestMethod.POST, produces = "application/json")
+    @RequestMapping(value = "/validation/addPrefixToInvalidParagraphs", method = RequestMethod.POST, produces = "application/json")
     @ResponseBody
     ModifiedDescription addPrefixToInvalidParagraphs(@RequestBody Map<String,String> body){
         ModifiedDescription result = customValidator.addPrefixToInvalidParagraphs(body.value, body.prefix, body.projectId, shouldUseProtectedCommunityValidator(body), body.quizId, body.globalBadgeId)
         return result
+    }
+
+    @RequestMapping(value = "/projects/{projectId}/validation/description", method = RequestMethod.POST, produces = "application/json")
+    ValidationResult validateProjectDescription(@PathVariable String projectId, @RequestBody Map<String, String> body) {
+        return validateDescription(projectValidationBody(projectId, body))
+    }
+
+    @RequestMapping(value = "/projects/{projectId}/validation/addPrefixToInvalidParagraphs", method = RequestMethod.POST, produces = "application/json")
+    ModifiedDescription addPrefixToInvalidProjectParagraphs(@PathVariable String projectId, @RequestBody Map<String, String> body) {
+        SkillsValidator.isNotBlank(body.prefix, 'prefix', projectId)
+        return addPrefixToInvalidParagraphs(projectValidationBody(projectId, body))
+    }
+
+    private static Map<String, String> projectValidationBody(String projectId, Map<String, String> body) {
+        SkillsValidator.isTrue(!body.projectId || body.projectId == projectId,
+                'Project ID in the request must match the URL', projectId)
+        SkillsValidator.isTrue(!body.quizId && !body.globalBadgeId,
+                'Project validation does not support quiz or global badge context', projectId)
+        SkillsValidator.isTrue(!Boolean.valueOf(body.useProtectedCommunityValidator),
+                'Project validation uses the project community configuration', projectId)
+        // Resolve validation rules from the authorized path, not caller-selected context.
+        return [value: body.value, prefix: body.prefix, projectId: projectId]
     }
 
     private static Boolean shouldUseProtectedCommunityValidator(Map<String,String> body) {
@@ -68,7 +91,7 @@ class CustomValidationController {
     }
 
     @DBUpgradeSafe
-    @RequestMapping(value = "/name", method = RequestMethod.POST, produces = "application/json")
+    @RequestMapping(value = "/validation/name", method = RequestMethod.POST, produces = "application/json")
     @ResponseBody
     ValidationResult validateName(@RequestBody Map<String,String> body){
         CustomValidationResult vr = customValidator.validateName(body.value)
@@ -77,7 +100,7 @@ class CustomValidationController {
     }
 
     @DBUpgradeSafe
-    @RequestMapping(value="/url", method = RequestMethod.POST, produces = "application/json")
+    @RequestMapping(value="/validation/url", method = RequestMethod.POST, produces = "application/json")
     @ResponseBody
     ValidationResult validateUrl(@RequestBody Map<String, String> body) {
         ValidationResult validationResult = new ValidationResult()

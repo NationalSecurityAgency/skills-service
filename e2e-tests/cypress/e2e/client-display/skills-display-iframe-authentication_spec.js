@@ -210,7 +210,7 @@ describe('Embedded Skills Display authentication recovery', () => {
           });
         }).as('oldPublicConfig');
         // Analytics is the observable public-config setting being exercised here.
-        cy.intercept('PUT', '**/api/pageVisit').as('pageVisits');
+        cy.intercept('PUT', '**/api/projects/proj1/pageVisit').as('pageVisits');
         cy.visit('/__e2e/skills-display-parent?manualRecovery=true&allowManualRefresh=true');
         cy.wrap(null).should(() => { expect(configReceived, 'old public config is held').to.be.true; });
         cy.get(refreshAuthentication).click();
