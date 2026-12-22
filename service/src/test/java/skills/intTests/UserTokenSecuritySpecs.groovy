@@ -356,6 +356,37 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         bearerGet(learner, unrelatedToken, unrelatedPath).statusCode == HttpStatus.BAD_REQUEST
     }
 
+    def "project tokens can read generic client display configuration and configuration for their own project"() {
+        SkillsService learner = createService(getRandomUsers(1)[0])
+        Map project = SkillsFactory.createProject(1)
+        Map otherProject = SkillsFactory.createProject(2)
+        skillsService.createProject(project)
+        skillsService.createProject(otherProject)
+        skillsService.addOrUpdateProjectSetting(project.projectId, 'project.displayName', 'Work Role')
+        skillsService.addOrUpdateProjectSetting(otherProject.projectId, 'project.displayName', 'Other Role')
+        skillsService.addOrUpdateProjectSetting(project.projectId, 'skills-display-compact-view-default', 'true')
+        String token = projectToken(skillsService, project.projectId, learner.userName)
+        String path = 'public/clientDisplay/config'
+
+        when:
+        ResponseEntity<String> genericConfig = bearerGet(learner, token, path)
+        ResponseEntity<String> projectConfig = bearerGet(learner, token, "${path}?projectId=${project.projectId}")
+        ResponseEntity<String> otherProjectConfig = bearerGet(learner, token, "${path}?projectId=${otherProject.projectId}")
+
+        then:
+        genericConfig.statusCode == HttpStatus.OK
+        Map generic = new JsonSlurper().parseText(genericConfig.body)
+        generic.projectDisplayName == 'Project'
+        generic.compactViewDefault == false
+        !generic.containsKey('projectName')
+        projectConfig.statusCode == HttpStatus.OK
+        Map scoped = new JsonSlurper().parseText(projectConfig.body)
+        scoped.projectDisplayName == 'Work Role'
+        scoped.compactViewDefault == true
+        otherProjectConfig.statusCode == HttpStatus.FORBIDDEN
+        learner.getPublicClientDisplayConfigs(otherProject.projectId).projectDisplayName == 'Other Role'
+    }
+
     def "self-proxy tokens cannot access privileged or other-project endpoints for a [#role] requester"() {
         List<String> users = getRandomUsers(2)
         SkillsService requester = role == 'root' ? createRootSkillService(users[0]) : createService(users[0])
