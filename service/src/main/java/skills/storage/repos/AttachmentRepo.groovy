@@ -34,6 +34,9 @@ interface AttachmentRepo extends CrudRepository<Attachment, Integer> {
     Integer deleteByUuid(String uuid)
 
     @Modifying
+    Integer deleteByUuidAndProjectIdAndSkillId(String uuid, String projectId, String skillId)
+
+    @Modifying
     Integer deleteBySkillIdAndProjectIdIsNull(String skillId)
 
     @Query(value = '''SELECT lo_get(CAST(content AS oid), :start, CAST(:length AS integer)) 

@@ -591,6 +591,26 @@ class SkillVideoConfigSpecs extends DefaultIntSpec {
         skillsClientException.message.contains("Cannot set video attributes of read-only skill")
     }
 
+    def "do not allow to delete video attributes on an imported skill"() {
+        Map sourceProject = createProject(1)
+        Map sourceSubject = createSubject(1, 1)
+        Map sourceSkill = createSkill(1, 1, 1, 1, 10)
+        skillsService.createProjectAndSubjectAndSkills(sourceProject, sourceSubject, [sourceSkill])
+        skillsService.bulkExportSkillsToCatalog(sourceProject.projectId, [sourceSkill.skillId])
+
+        Map importingProject = createProject(2)
+        Map importingSubject = createSubject(2, 1)
+        skillsService.createProjectAndSubjectAndSkills(importingProject, importingSubject, [])
+        skillsService.importSkillFromCatalog(importingProject.projectId, importingSubject.subjectId, sourceProject.projectId, sourceSkill.skillId)
+
+        when:
+        skillsService.deleteSkillVideoAttributes(importingProject.projectId, sourceSkill.skillId)
+
+        then:
+        SkillsClientException skillsClientException = thrown()
+        skillsClientException.message.contains("read-only skill")
+    }
+
     def "do not allow to set video attributes on reused skill"() {
         def p1 = createProject(1)
         def p1subj1 = createSubject(1, 1)
