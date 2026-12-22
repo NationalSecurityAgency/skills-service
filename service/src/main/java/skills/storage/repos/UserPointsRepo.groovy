@@ -963,32 +963,7 @@ GROUP BY upa.user_id
     @Query(value = PROJECT_USER_POPULATION_CTE + ' SELECT user_id FROM population WHERE user_id IN (:userIds)', nativeQuery = true)
     List<String> findProjectUserIds(@Param('projectId') String projectId, @Param('userIds') List<String> userIds)
 
-    static final String PROJECT_USERS_CTE = PROJECT_USER_POPULATION_CTE + ''', project_users AS (
-SELECT population.user_id as userId,
-    least(activity.first_earned, participant.created) as firstUpdated,
-    activity.last_earned as lastUpdated,
-    case when activity.last_earned is null then 1 else 0 end as lastUpdatedMissing,
-    coalesce(activity.total_points, 0) as totalPoints,
-    ua.first_name as firstName,
-    ua.last_name as lastName,
-    ua.dn as dn,
-    ua.email as email,
-    ua.user_id_for_display as userIdForDisplay,
-    coalesce(uAchievement.level, 0) as userMaxLevel,
-    ut.value as userTag
-FROM population
-    LEFT JOIN activity ON activity.user_id = population.user_id
-    LEFT JOIN project_participation participant ON participant.project_id = :projectId and participant.user_id = population.user_id
-    LEFT JOIN (
-        SELECT uAchievement.user_id, max(uAchievement.level) as level
-        FROM user_achievement uAchievement
-        WHERE uAchievement.project_id = :projectId
-          and uAchievement.skill_id is null
-          and uAchievement.level is not null
-        GROUP BY uAchievement.user_id
-    ) uAchievement ON uAchievement.user_id = population.user_id
-         JOIN user_attrs ua ON ua.user_id=population.user_id
-         LEFT JOIN (SELECT ut.user_id, max(ut.value) AS value FROM user_tags ut WHERE ut.key = :usersTableAdditionalUserTagKey group by ut.user_id) ut ON ut.user_id=ua.user_id
+    static final String PROJECT_USERS_FILTER_SQL = '''
 WHERE
     ((lower(CONCAT(ua.first_name, ' ', ua.last_name, ' (',  ua.user_id_for_display, ')')) like lower(CONCAT('%', :query, '%'))) OR
      (lower(CONCAT(ua.user_id_for_display, ' (', ua.last_name, ', ', ua.first_name,  ')')) like lower(CONCAT('%', :query, '%'))) OR
@@ -996,14 +971,78 @@ WHERE
         ) and
     (:userTagFilter = '' or lower(ut.value) like lower(CONCAT('%', :userTagFilter, '%'))) and
     not exists (select 1 from archived_users au where au.user_id = population.user_id and au.project_id = :projectId)
-    and coalesce(activity.total_points, 0) >= :minimumPoints
-    and coalesce(activity.total_points, 0) < :maximumPoints
-) '''
+    and coalesce(metrics.total_points, 0) >= :minimumPoints
+    and coalesce(metrics.total_points, 0) < :maximumPoints
+'''
+
+    static final String PROJECT_USERS_SELECT_SQL = '''
+SELECT ua.user_id as userId,
+    least(metrics.first_earned, participant.created) as firstUpdated,
+    metrics.last_earned as lastUpdated,
+    case when metrics.last_earned is null then 1 else 0 end as lastUpdatedMissing,
+    coalesce(metrics.total_points, 0) as totalPoints,
+    ua.first_name as firstName,
+    ua.last_name as lastName,
+    ua.dn as dn,
+    ua.email as email,
+    ua.user_id_for_display as userIdForDisplay,
+    coalesce(uAchievement.level, 0) as userMaxLevel,
+    ut.value as userTag
+'''
+
+    static final String PROJECT_USERS_DISPLAY_JOINS_SQL = '''
+    LEFT JOIN project_participation participant ON participant.project_id = :projectId and participant.user_id = ua.user_id
+    LEFT JOIN (
+        SELECT uAchievement.user_id, max(uAchievement.level) as level
+        FROM user_achievement uAchievement
+        WHERE uAchievement.project_id = :projectId
+          and uAchievement.skill_id is null
+          and uAchievement.level is not null
+        GROUP BY uAchievement.user_id
+    ) uAchievement ON uAchievement.user_id = ua.user_id
+    LEFT JOIN (
+        SELECT user_id, max(value) AS value
+        FROM user_tags
+        WHERE key = :usersTableAdditionalUserTagKey
+        GROUP BY user_id
+    ) ut ON ut.user_id = ua.user_id
+'''
+
+    static final String PROJECT_USERS_CTE = PROJECT_USER_POPULATION_CTE + ''', project_users AS (
+''' + PROJECT_USERS_SELECT_SQL + '''
+FROM population
+    LEFT JOIN activity metrics ON metrics.user_id = population.user_id
+    JOIN user_attrs ua ON ua.user_id = population.user_id
+''' + PROJECT_USERS_DISPLAY_JOINS_SQL + PROJECT_USERS_FILTER_SQL + ') '
+
+    static final String MATCHING_PROJECT_USERS_FROM_SQL = '''
+FROM population
+    LEFT JOIN activity metrics ON metrics.user_id = population.user_id
+    JOIN user_attrs ua ON ua.user_id = population.user_id
+    LEFT JOIN (
+        SELECT user_id, max(value) AS value
+        FROM user_tags
+        WHERE key = :usersTableAdditionalUserTagKey AND :userTagFilter IS DISTINCT FROM ''
+        GROUP BY user_id
+    ) ut ON ut.user_id = ua.user_id
+''' + PROJECT_USERS_FILTER_SQL
+
+    // The window buffers matching IDs and activity metrics, before display fields are joined.
+    static final String FIND_DISTINCT_USERS_WITH_COUNT_SQL = PROJECT_USER_POPULATION_CTE + ''', matching_users AS (
+    SELECT population.user_id,
+           metrics.first_earned,
+           metrics.last_earned,
+           metrics.total_points,
+           count(*) OVER () AS "totalMatchingUsers"
+''' + MATCHING_PROJECT_USERS_FROM_SQL + '''
+), project_users AS (
+''' + PROJECT_USERS_SELECT_SQL + ''', metrics."totalMatchingUsers"
+FROM matching_users metrics
+    JOIN user_attrs ua ON ua.user_id = metrics.user_id
+''' + PROJECT_USERS_DISPLAY_JOINS_SQL + ') SELECT * FROM project_users'
 
     static final String FIND_DISTINCT_USERS_SQL = PROJECT_USERS_CTE + 'SELECT * FROM project_users'
-    static final String FIND_DISTINCT_USERS_WITH_COUNT_SQL = PROJECT_USERS_CTE + 'SELECT *, count(*) OVER () AS "totalMatchingUsers" FROM project_users'
-    static final String COUNT_DISTINCT_USERS_SQL = PROJECT_USERS_CTE + 'SELECT count(*) FROM project_users'
-
+    static final String COUNT_DISTINCT_USERS_SQL = PROJECT_USER_POPULATION_CTE + ' SELECT count(*)' + MATCHING_PROJECT_USERS_FROM_SQL
     @Query(value = FIND_DISTINCT_USERS_WITH_COUNT_SQL, nativeQuery = true)
     List<ProjectUserWithCount> findDistinctProjectUsersAndUserIdLike(@Param("projectId") String projectId,
                                                                      @Param("usersTableAdditionalUserTagKey") String usersTableAdditionalUserTagKey,
