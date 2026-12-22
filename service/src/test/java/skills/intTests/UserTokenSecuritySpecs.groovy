@@ -26,6 +26,7 @@ import skills.intTests.utils.QuizDefFactory
 import skills.intTests.utils.SkillsFactory
 import skills.intTests.utils.SkillsService
 import skills.storage.model.SkillDef
+import skills.storage.model.UserAttrs
 import spock.lang.IgnoreIf
 
 @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
@@ -78,7 +79,7 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         !victim.getProjects().any { it.projectId == 'proxyCreatedProject' }
     }
 
-    def "proxy tokens can read only the user ID and cannot change profile or preferences using #method"() {
+    def "project-secret tokens can read display identity but cannot change profile or preferences using #method"() {
         List<String> users = getRandomUsers(2)
         SkillsService attacker = createService(users[0])
         SkillsService victim = createService(users[1])
@@ -98,10 +99,40 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         !victim.getUserSettings().find { it.setting == 'home_page' }
         ResponseEntity<String> proxyUserInfo = bearerGet(attacker, token, 'app/userInfo')
         proxyUserInfo.statusCode == HttpStatus.OK
-        new JsonSlurper().parseText(proxyUserInfo.body) == [userId: victim.userName]
+        new JsonSlurper().parseText(proxyUserInfo.body) == [userId: victim.userName, userIdForDisplay: victim.getCurrentUser().userIdForDisplay]
 
         where:
         method << [HttpMethod.POST, HttpMethod.PUT]
+    }
+
+    def "learner-session and project-secret tokens can read a distinct display ID without profile fields"() {
+        List<SkillsService> users = getRandomUserServices(2)
+        SkillsService owner = users[0]
+        SkillsService learner = users[1]
+        Map project = SkillsFactory.createProject()
+        owner.createProject(project)
+        learner.updateUserInfo([first: 'Original', last: 'Learner', nickname: 'Private Nickname'])
+        String displayId = 'Transcript Learner'
+        runInTransaction {
+            UserAttrs attrs = userAttrsRepo.findByUserIdIgnoreCase(learner.userName)
+            attrs.userIdForDisplay = displayId
+            userAttrsRepo.save(attrs)
+        }
+        String verifiedToken = learnerToken(learner, project.projectId)
+        ResponseEntity<String> previewExchange = owner.wsHelper.rawGet("admin/projects/${project.projectId}/token/${learner.userName}", [:])
+        assert previewExchange.statusCode == HttpStatus.OK
+        String previewToken = new JsonSlurper().parseText(previewExchange.body).access_token
+        String delegatedToken = projectToken(owner, project.projectId, learner.userName)
+
+        expect:
+        [verifiedToken, delegatedToken].every { String token ->
+            ResponseEntity<String> info = bearerGet(learner, token, 'app/userInfo')
+            info.statusCode == HttpStatus.OK &&
+                    new JsonSlurper().parseText(info.body) == [userId: learner.userName, userIdForDisplay: displayId]
+        }
+        ResponseEntity<String> previewInfo = bearerGet(learner, previewToken, 'app/userInfo')
+        previewInfo.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(previewInfo.body) == [userId: learner.userName]
     }
 
     def "project-secret tokens cannot read or mutate attempts for an unlinked quiz"() {

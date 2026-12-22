@@ -122,7 +122,12 @@ class UserInfoController {
         UserInfo currentUser = loadCurrentUser()
         if (currentUser?.proxied) {
             // Skills Display uses the server-verified user ID to bind the iframe session.
-            return ResponseEntity.ok([userId: currentUser.username])
+            Map<String, String> identity = [userId: currentUser.username]
+            // Embedded transcripts use the display ID without exposing the rest of the profile.
+            if ((currentUser.learnerSessionToken || currentUser.projectSecretToken) && currentUser.usernameForDisplay?.trim()) {
+                identity.userIdForDisplay = currentUser.usernameForDisplay
+            }
+            return ResponseEntity.ok(identity)
         }
 
         def res = 'null'
