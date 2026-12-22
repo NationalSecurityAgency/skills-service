@@ -26,7 +26,10 @@ const service = vi.hoisted(() => ({
   getBadgeSkills: vi.fn(), getSkillsGroupSummary: vi.fn(), getSkillTagSummary: vi.fn(),
 }))
 vi.mock('@/skills-display/services/UseSkillsDisplayService.js', () => ({ useSkillsDisplayService: () => service }))
-vi.mock('vue-router', () => ({ useRoute: () => ({ name: 'SkillsDisplaySubject' }) }))
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ name: 'SkillsDisplaySubject' }),
+  useRouter: () => ({}),
+}))
 vi.mock('@/components/badges/global/GlobalBadgeService.js', () => ({ default: {} }))
 
 const projectLoaders = [
