@@ -249,6 +249,10 @@ class SkillEventsTransactionalService {
 
         boolean requiresApproval = !approvalParams.disableChecks && !approvalParams.doNotRequireApproval &&
                 skillDefinition.getSelfReportingType() == SkillDef.SelfReportingType.Approval
+        // A catalog export shares the skill even when its source project is invite-only.
+        // A learner may self-report through a finalized import, including with the importing
+        // project's token for that learner. The source skill's approval rules still apply.
+        // Source admin access is required to report for another learner or explicitly change a performance date.
         if ((approvalParams.forAnotherUser || approvalParams.bulkReportForAnotherUser || approvalParams.updatePerformedOn) &&
                 !requestedSkill.projectId.equalsIgnoreCase(projectId)) {
             UserInfo caller = userInfoService.currentUser

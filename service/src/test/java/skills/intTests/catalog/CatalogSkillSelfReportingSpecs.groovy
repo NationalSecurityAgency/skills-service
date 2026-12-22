@@ -25,6 +25,7 @@ import skills.storage.model.SkillDef
 import skills.storage.repos.SkillApprovalRepo
 import skills.storage.repos.SkillDefRepo
 import skills.storage.repos.UserPerformedSkillRepo
+import spock.lang.IgnoreIf
 
 import java.time.Instant
 
@@ -129,6 +130,37 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
         skillsService.getUserStats(project2.projectId, user).userTotalPoints == 0
     }
 
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def "a project token can claim imported Honor System credit without an invitation to the source project"() {
+        List<SkillsService> users = getRandomUserServices(3)
+        SkillsService sourceAdmin = users[0]
+        SkillsService importingAdmin = users[1]
+        SkillsService learner = users[2]
+        Map sourceProject = createProject(1)
+        Map importingProject = createProject(2)
+        Map importingSubject = createSubject(2, 1)
+        Map sourceSkill = createSkill(1, 1, 1, 0, 1, 0, 200) + [selfReportingType: SkillDef.SelfReportingType.HonorSystem]
+        sourceAdmin.createProjectAndSubjectAndSkills(sourceProject, createSubject(1, 1), [sourceSkill])
+        importingAdmin.createProjectAndSubjectAndSkills(importingProject, importingSubject, [createSkill(2, 1, 2, 0, 1, 0, 100)])
+        sourceAdmin.exportSkillToCatalog(sourceProject.projectId, sourceSkill.skillId)
+        importingAdmin.importSkillFromCatalogAndFinalize(importingProject.projectId, importingSubject.subjectId, sourceProject.projectId, sourceSkill.skillId)
+        sourceAdmin.configuredProjectAsInviteOnly(sourceProject.projectId)
+        assert sourceAdmin.canAccessProject(sourceProject.projectId, learner.userName) == false
+        participateInProject(importingProject.projectId, [learner.userName])
+        importingAdmin.setProxyCredentials(importingProject.projectId, importingAdmin.getClientSecret(importingProject.projectId))
+
+        when:
+        Map claim = importingAdmin.addSkillAsProxy([projectId: importingProject.projectId, skillId: sourceSkill.skillId], learner.userName).body
+        waitForAsyncTasksCompletion.waitForAllScheduleTasks()
+
+        then:
+        claim.skillApplied
+        claim.pointsEarned == 200
+        sourceAdmin.getUserStats(sourceProject.projectId, learner.userName).userTotalPoints == 200
+        learner.getSingleSkillSummaryForCurrentUser(importingProject.projectId, sourceSkill.skillId).points == 200
+        sourceAdmin.canAccessProject(sourceProject.projectId, learner.userName) == false
+    }
 
     def "#reportType reporting an imported Honor System skill for another learner requires native project admin access (invite only: #inviteOnly)"() {
         List<String> users = getRandomUsers(3)
