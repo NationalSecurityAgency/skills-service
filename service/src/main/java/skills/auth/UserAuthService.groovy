@@ -155,6 +155,7 @@ class UserAuthService {
         if (userInfo.proxied) {
             updatedUserInfo.proxied = true
             updatedUserInfo.learnerSessionToken = userInfo.learnerSessionToken
+            updatedUserInfo.projectSecretToken = userInfo.projectSecretToken
             updatedUserInfo.proxyingSystemId = userInfo.proxyingSystemId
             updatedUserInfo.authorities = []
         }

@@ -104,7 +104,7 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         method << [HttpMethod.POST, HttpMethod.PUT]
     }
 
-    def "project proxy tokens cannot read or mutate global quiz attempts"() {
+    def "project-secret tokens cannot read or mutate attempts for an unlinked quiz"() {
         List<String> users = getRandomUsers(2)
         SkillsService attacker = createService(users[0])
         SkillsService learner = createService(users[1])
@@ -224,7 +224,7 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         ]
     }
 
-    def "only the learner who started an embedded #kind attempt can complete it and read its result"() {
+    def "only the owner of an embedded #kind attempt can complete it and read its result with a #tokenType token"() {
         List<String> users = getRandomUsers(2)
         SkillsService learner = createService(users[0])
         SkillsService otherLearner = createService(users[1])
@@ -244,17 +244,14 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         Map context = [projectId: project.projectId, skillId: skill.skillId]
 
         when:
-        ResponseEntity<String> selfToken = learner.wsHelper.rawGet("api/projects/${project.projectId}/token", [:])
-        ResponseEntity<String> otherSelfToken = otherLearner.wsHelper.rawGet("api/projects/${project.projectId}/token", [:])
+        String token = tokenType == 'project-secret' ? projectToken(skillsService, project.projectId, learner.userName) : learnerToken(learner, project.projectId)
+        String otherToken = tokenType == 'project-secret' ? skillsService.wsHelper.getTokenForUser(otherLearner.userName) : learnerToken(otherLearner, project.projectId)
         ResponseEntity<String> previewToken = skillsService.wsHelper.rawGet("admin/projects/${project.projectId}/token/${learner.userName}", [:])
 
         then:
-        selfToken.statusCode == HttpStatus.OK
-        otherSelfToken.statusCode == HttpStatus.OK
         previewToken.statusCode == HttpStatus.OK
 
         when:
-        String token = new JsonSlurper().parseText(selfToken.body).access_token
         String preview = new JsonSlurper().parseText(previewToken.body).access_token
         ResponseEntity<String> info = bearerGet(learner, token, "${path}?skillId=${skill.skillId}&projectId=${project.projectId}")
         ResponseEntity<String> validation = bearerRequest(learner, token, HttpMethod.POST, 'api/validation/description',
@@ -287,7 +284,6 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         answer.statusCode == HttpStatus.OK
 
         when:
-        String otherToken = new JsonSlurper().parseText(otherSelfToken.body).access_token
         String completionPath = "${path}/attempt/${attempt.id}/complete"
         ResponseEntity<String> deniedCompletion = bearerRequest(otherLearner, otherToken, HttpMethod.POST, completionPath)
 
@@ -308,7 +304,7 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         otherLearner.getSingleSkillSummaryForCurrentUser(project.projectId, skill.skillId).points == 0
 
         where:
-        kind << ['Quiz', 'Survey']
+        [kind, tokenType] << [['Quiz', 'Survey'], ['learner-session', 'project-secret']].combinations()
     }
 
     def "proxy attachment downloads respect stored ownership with private project #privateProject"() {
@@ -577,7 +573,7 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         method << [HttpMethod.POST, HttpMethod.PUT]
     }
 
-    def "a learner token can access a quiz only after its project has a finalized link to the quiz"() {
+    def "a #tokenType token can access a catalog quiz only after the import is finalized"() {
         SkillsService learner = createService(getRandomUsers(1).first())
         Map source = SkillsFactory.createProject(1)
         Map importing = SkillsFactory.createProject(2)
@@ -593,7 +589,7 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         Map attachment = skillsService.uploadAttachment('quiz.pdf', 'Quiz attachment', null, null, quiz.quizId)
         Map attempt = learner.startQuizAttempt(quiz.quizId).body
         learner.reportQuizAnswer(quiz.quizId, attempt.id, attempt.questions[0].answerOptions[0].id)
-        String token = learnerToken(learner, importing.projectId)
+        String token = tokenType == 'project-secret' ? projectToken(skillsService, importing.projectId, learner.userName) : learnerToken(learner, importing.projectId)
         String quizPath = "api/quizzes/${quiz.quizId}"
         String attemptPath = "api/quizAttempts/${attempt.id}"
         String completionPath = "${quizPath}/attempt/${attempt.id}/complete"
@@ -622,9 +618,12 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         bearerGet(learner, token, attemptPath).statusCode == HttpStatus.OK
         bearerGet(learner, token, downloadPath).body == 'Quiz attachment'
         bearerRequest(learner, token, HttpMethod.POST, 'api/validation/description', validation).statusCode == HttpStatus.OK
+
+        where:
+        tokenType << ['learner-session', 'project-secret']
     }
 
-    def "quiz answer validation and prefix handling require a learner token with access to the protected quiz"() {
+    def "quiz answer validation and prefix handling require a token with access to the protected quiz"() {
         SkillsService member = createService(getRandomUsers(1).first())
         SkillsService root = createRootSkillService()
         root.saveUserTag(skillsService.userName, 'dragons', ['DivineDragon'])
@@ -652,7 +651,7 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         prefixed.statusCode == HttpStatus.OK
         new JsonSlurper().parseText(prefixed.body).newDescription.contains('(A) A divinedragon answer')
 
-        bearerRequest(member, delegatedToken, HttpMethod.POST, prefixPath, prefixBody).statusCode == HttpStatus.FORBIDDEN
+        bearerRequest(member, delegatedToken, HttpMethod.POST, prefixPath, prefixBody).statusCode == HttpStatus.OK
         bearerRequest(member, memberToken, HttpMethod.POST, prefixPath,
                 prefixBody + [useProtectedCommunityValidator: 'true']).statusCode == HttpStatus.FORBIDDEN
 
@@ -662,9 +661,10 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         then:
         bearerRequest(member, memberToken, HttpMethod.POST, descriptionPath, body).statusCode == HttpStatus.FORBIDDEN
         bearerRequest(member, memberToken, HttpMethod.POST, prefixPath, prefixBody).statusCode == HttpStatus.FORBIDDEN
+        bearerRequest(member, delegatedToken, HttpMethod.POST, prefixPath, prefixBody).statusCode == HttpStatus.FORBIDDEN
     }
 
-    def "quiz attachment downloads require a learner token with access to the protected quiz"() {
+    def "quiz attachment downloads require a token with access to the protected quiz"() {
         SkillsService member = createService(getRandomUsers(1).first())
         SkillsService root = createRootSkillService()
         root.saveUserTag(skillsService.userName, 'dragons', ['DivineDragon'])
@@ -685,13 +685,14 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         then:
         download.statusCode == HttpStatus.OK
         download.body == content
-        bearerGet(member, delegatedToken, path).statusCode == HttpStatus.FORBIDDEN
+        bearerGet(member, delegatedToken, path).body == content
 
         when: 'the learner loses community access after token issuance'
         runInTransaction { userTagRepo.deleteByUserId(member.userName) }
 
         then:
         bearerGet(member, memberToken, path).statusCode == HttpStatus.FORBIDDEN
+        bearerGet(member, delegatedToken, path).statusCode == HttpStatus.FORBIDDEN
     }
 
     private static Map quizSkill(String quizId) {

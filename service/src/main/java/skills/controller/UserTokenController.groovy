@@ -34,7 +34,6 @@ import org.springframework.security.core.Authentication
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.security.oauth2.client.InMemoryOAuth2AuthorizedClientService
 import org.springframework.security.oauth2.core.AuthorizationGrantType
-import org.springframework.security.oauth2.core.ClientAuthenticationMethod
 import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientAuthenticationToken
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient
@@ -47,7 +46,7 @@ import skills.auth.SecurityMode
 import skills.auth.UserInfo
 import skills.auth.UserInfoService
 import skills.auth.form.oauth2.AuthorizationServerConfig
-import skills.auth.form.oauth2.AuthorizationServerConfig.LearnerSessionClientAuthentication
+import skills.auth.form.oauth2.AuthorizationServerConfig.InternalClientAuthentication
 import skills.services.inception.InceptionProjectService
 
 import java.security.Principal
@@ -94,8 +93,7 @@ class UserTokenController {
     private void setOAuth2ClientAuthenticationToken(String clientId, boolean learnerSession = false) {
         RegisteredClient registeredClient = registeredClientRepository.findByClientId(clientId)
         assert registeredClient
-        OAuth2ClientAuthenticationToken clientAuth = learnerSession ? new LearnerSessionClientAuthentication(registeredClient) :
-                new OAuth2ClientAuthenticationToken(registeredClient, ClientAuthenticationMethod.CLIENT_SECRET_BASIC, registeredClient.clientSecret)
+        OAuth2ClientAuthenticationToken clientAuth = new InternalClientAuthentication(registeredClient, learnerSession)
         clientAuth.authenticated = true
         SecurityContextHolder.clearContext()
         SecurityContextHolder.getContext().setAuthentication(clientAuth)

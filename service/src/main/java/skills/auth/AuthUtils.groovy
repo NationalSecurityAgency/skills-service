@@ -75,8 +75,10 @@ class AuthUtils {
             '/app/badges/{id}',
     ].collect { String pattern -> (RequestMatcher) PathPatternRequestMatcher.pathPattern(pattern) })
 
+    static final String QUIZ_TOKEN_PROJECT = AuthUtils.name + '.quizTokenProject'
+
     static String getProjectIdForProtection(HttpServletRequest request) {
-        return getPathVariable(request, 'projectId', PROJECT_PROTECTION_MATCHERS)
+        return getPathVariable(request, 'projectId', PROJECT_PROTECTION_MATCHERS) ?: (String) request.getAttribute(QUIZ_TOKEN_PROJECT)
     }
 
     static String getCrossProjectReportDestination(HttpServletRequest request) {

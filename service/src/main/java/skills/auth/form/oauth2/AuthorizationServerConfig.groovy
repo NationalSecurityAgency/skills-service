@@ -31,6 +31,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.security.config.Customizer
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.OAuth2AuthorizationServerConfigurer
+import org.springframework.security.core.Authentication
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.security.oauth2.core.*
 import org.springframework.security.oauth2.jwt.JwtClaimsSet
@@ -62,11 +63,15 @@ class AuthorizationServerConfig {
 
     public static final String SKILLS_PROXY_USER = 'proxy_user'
     public static final String LEARNER_SESSION = 'learner_session'
+    public static final String PROJECT_SECRET = 'project_secret'
 
-    // Created only by the current-user token endpoint after authenticating the learner.
-    static final class LearnerSessionClientAuthentication extends OAuth2ClientAuthenticationToken {
-        LearnerSessionClientAuthentication(RegisteredClient client) {
+    // Internal exchanges use stored credentials; only OAuth client authentication proves the app holds the secret.
+    static final class InternalClientAuthentication extends OAuth2ClientAuthenticationToken {
+        final boolean learnerSession
+
+        InternalClientAuthentication(RegisteredClient client, boolean learnerSession) {
             super(client, ClientAuthenticationMethod.CLIENT_SECRET_BASIC, client.clientSecret)
+            this.learnerSession = learnerSession
         }
     }
 
@@ -101,8 +106,14 @@ class AuthorizationServerConfig {
                 String proxyUser = authToken.getAdditionalParameters().get(SKILLS_PROXY_USER)
                 if (proxyUser) {
                     claims.claim(SKILLS_PROXY_USER, proxyUser);
-                    if (context.getPrincipal() instanceof LearnerSessionClientAuthentication) {
-                        claims.claim(LEARNER_SESSION, true)
+                    Authentication client = context.getPrincipal()
+                    if (client instanceof InternalClientAuthentication) {
+                        if (((InternalClientAuthentication) client).learnerSession) {
+                            claims.claim(LEARNER_SESSION, true)
+                        }
+                    } else if (client instanceof OAuth2ClientAuthenticationToken &&
+                            ((OAuth2ClientAuthenticationToken) client).clientAuthenticationMethod == ClientAuthenticationMethod.CLIENT_SECRET_BASIC) {
+                        claims.claim(PROJECT_SECRET, true)
                     }
                 } else {
                     log.warn("No $SKILLS_PROXY_USER found on OAuth2 request.")

@@ -17,6 +17,7 @@ import dayjs from 'dayjs';
 import relativeTimePlugin from 'dayjs/plugin/relativeTime';
 import advancedFormatPlugin from 'dayjs/plugin/advancedFormat';
 import moment from "moment-timezone";
+import { useIframeParentFixture } from '../../support/iframe-tests';
 
 dayjs.extend(relativeTimePlugin);
 dayjs.extend(advancedFormatPlugin);
@@ -78,6 +79,45 @@ describe('Client Display Quiz Tests', () => {
         cy.wrapIframe().find('[data-cy="quizCompletion"]').should('contain.text', 'You just earned 150 points for Very Great Skill 1 skill')
         cy.wrapIframe().find('[data-cy="quizCompletion"] [data-cy="closeQuizBtn"]').click()
         cy.wrapIframe().find('[data-cy="overallPointsEarnedCard"] [data-cy="mediaInfoCardTitle"]').should('have.text', '150 Total')
+    })
+
+    describe('third-party embedded display', () => {
+        useIframeParentFixture()
+
+        it('completes a linked quiz and shows the result without a SkillTree session', () => {
+            cy.createQuizDef(1)
+            cy.createQuizQuestionDef(1, 1)
+            cy.createProject(1)
+            cy.createSubject(1, 1)
+            cy.createSkill(1, 1, 1, { selfReportingType: 'Quiz', quizId: 'quiz1', pointIncrement: '150', numPerformToCompletion: 1 })
+
+            // Act as the host backend: exchange the project secret for a learner token.
+            cy.request({ url: '/admin/projects/proj1/clientSecret', log: false }).then(({ body: clientSecret }) => {
+                cy.logout()
+                return cy.request({
+                    method: 'POST',
+                    url: 'http://localhost:8080/oauth/token',
+                    headers: { Authorization: `Basic ${btoa(`proj1:${clientSecret}`)}` },
+                    form: true,
+                    body: { grant_type: 'client_credentials', proxy_user: 'embedded-quiz-learner' },
+                    log: false,
+                })
+            }).then(({ body }) => {
+                cy.intercept('GET', '/__e2e/skills-display-token', { body, log: false })
+            })
+            cy.visit('/__e2e/skills-display-parent?delegatedAuth=true')
+            cy.wrapIframe().find('[data-cy="subjectTile-subj1"] [data-cy="subjectTileBtn"]').click()
+            cy.wrapIframe().find('[data-cy="skillProgress_index-0"] [data-cy="skillProgressTitle"]').click()
+            cy.wrapIframe().find('[data-cy="takeQuizBtn"]').contains('Take Quiz').click()
+            cy.wrapIframe().find('[data-cy="startQuizAttempt"]').should('be.enabled').click()
+            cy.wrapIframe().find('[data-cy="question_1"] [data-cy="answer_1"]').click()
+            cy.wrapIframe().find('[data-cy="completeQuizBtn"]').should('be.enabled').click()
+            cy.wrapIframe().find('[data-cy="quizCompletion"]').should('contain.text', 'You just earned 150 points for Very Great Skill 1 skill')
+            cy.wrapIframe().find('[data-cy="quizCompletion"] [data-cy="closeQuizBtn"]').click()
+            cy.wrapIframe().find('[data-cy="viewQuizAttemptInfo"]').click()
+            cy.wrapIframe().find('[data-cy="questionDisplayCard-1"] [data-cy="answer-0_displayText"]')
+                .should('be.visible').and('have.text', 'Question 1 - First Answer')
+        })
     })
 
     it('visit quiz without any questions', () => {

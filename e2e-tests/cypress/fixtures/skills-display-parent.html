@@ -107,9 +107,10 @@ limitations under the License.
       let authenticationRequests = 0;
       const authenticate = async () => {
         // Match the SDK contract: renew credentials through the same authenticator.
-        // The fixture has no live learner-switch operation; identity-mismatch tests
-        // override this endpoint to verify that the iframe rejects a contract violation.
-        const response = await fetch('/api/projects/proj1/token');
+        const endpoint = params.get('delegatedAuth') === 'true'
+          ? '/__e2e/skills-display-token'
+          : '/api/projects/proj1/token';
+        const response = await fetch(endpoint);
         if (!response.ok) throw new Error('Unable to obtain the fixture authentication token');
         const token = await response.json();
         if (!token.access_token) throw new Error('Missing fixture authentication token');

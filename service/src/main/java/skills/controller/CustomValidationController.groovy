@@ -89,7 +89,7 @@ class CustomValidationController {
     private void authorizeUnscopedValidation(Map<String, String> body) {
         UserInfo caller = userInfoService.currentUser
         if (caller?.proxied) {
-            if (!caller.learnerSessionToken || !body.quizId?.trim() || body.projectId || body.globalBadgeId || shouldUseProtectedCommunityValidator(body)) {
+            if (!caller.canUseLinkedQuizzes() || !body.quizId?.trim() || body.projectId || body.globalBadgeId || shouldUseProtectedCommunityValidator(body)) {
                 throw new AccessDeniedException('Learner tokens may only use this endpoint for quiz validation')
             }
             if (!quizToSkillDefRepo.isQuizLinkedToEnabledSkillInProject(body.quizId, caller.proxyingSystemId)) {

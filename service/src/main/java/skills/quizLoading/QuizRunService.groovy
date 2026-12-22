@@ -183,9 +183,14 @@ class QuizRunService {
         if (!skillId || !projectId) {
             return false
         }
+        UserInfo currentUser = userInfoService.currentUser
+        if (currentUser?.projectSecretToken && currentUser.proxyingSystemId != projectId) {
+            return false
+        }
 
         SkillDef skill = skillDefRepo.findByProjectIdAndSkillIdAndType(projectId, skillId, SkillDef.ContainerType.Skill)
-        if (skill?.selfReportingType != SkillDef.SelfReportingType.Quiz) {
+        if (skill?.selfReportingType != SkillDef.SelfReportingType.Quiz ||
+                (currentUser?.projectSecretToken && skill.enabled != 'true')) {
             return false
         }
 
@@ -197,7 +202,6 @@ class QuizRunService {
         }
 
         if (inviteOnlyProjectService.isInviteOnlyProject(skill.projectId)) {
-            UserInfo currentUser = userInfoService.currentUser
             boolean isRootLearner = currentUser?.username?.equalsIgnoreCase(userId) && userInfoService.isCurrentUserASuperDuperUser()
             if ((currentUser?.proxied && !currentUser.learnerSessionToken) ||
                     (!isRootLearner && !inviteOnlyProjectService.canUserAccess(skill.projectId, userId))) {
@@ -1118,8 +1122,9 @@ class QuizRunService {
 
         UserInfo requester = userInfoService.currentUser
         gradedResult.associatedSkillResults = reportAnyAssociatedSkills(userQuizAttempt, quizDef).findAll { SkillEventResult result ->
-            !inviteOnlyProjectService.isInviteOnlyProject(result.projectId) ||
-                    quizAssociatedSkillsService.canViewInviteOnlyProject(result.projectId, requester)
+            (!requester?.projectSecretToken || result.projectId == requester.proxyingSystemId) &&
+                    (!inviteOnlyProjectService.isInviteOnlyProject(result.projectId) ||
+                            quizAssociatedSkillsService.canViewInviteOnlyProject(result.projectId, requester))
         }
         gradedResult.started = userQuizAttempt.started
         gradedResult.completed = userQuizAttempt.completed

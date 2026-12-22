@@ -40,7 +40,14 @@ class UserInfo implements UserDetails {
     boolean enabled = true
     boolean proxied = false
     boolean learnerSessionToken = false
+    boolean projectSecretToken = false
     boolean emailVerified = false
     String proxyingSystemId
     Map<String, Object> userTags = [:]
+
+    // A project token obtained with the project's client secret lets the learner take quizzes and surveys
+    // linked to that project and view their own results in Skills Display without signing in to SkillTree.
+    boolean canUseLinkedQuizzes() {
+        return learnerSessionToken || projectSecretToken
+    }
 }

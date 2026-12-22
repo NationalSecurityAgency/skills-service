@@ -123,26 +123,38 @@ class ProjectProxyAuthorizationManager implements AuthorizationManager<RequestAu
         if (read && download.isMatch()) {
             String uuid = download.variables.uuid
             // Catalog imports share the linked skill's configured media. Source access checks still apply.
-            return new AuthorizationDecision(attachmentRepo.existsByUuidAndProjectId(uuid, user.proxyingSystemId) ||
-                    attachmentRepo.existsByUuidForImportedSkillMedia(uuid, user.proxyingSystemId) ||
-                    (user.learnerSessionToken && isQuizLinkedToProject(attachmentRepo.findQuizIdForAttachment(uuid), user)))
+            if (attachmentRepo.existsByUuidAndProjectId(uuid, user.proxyingSystemId) ||
+                    attachmentRepo.existsByUuidForImportedSkillMedia(uuid, user.proxyingSystemId)) {
+                return new AuthorizationDecision(true)
+            }
+            return authorizeQuizRoute(request, user,
+                    user.canUseLinkedQuizzes() && isQuizLinkedToProject(attachmentRepo.findQuizIdForAttachment(uuid), user))
         }
 
-        if (!user.learnerSessionToken) {
+        if (!user.canUseLinkedQuizzes()) {
             return new AuthorizationDecision(false)
         }
 
         RequestMatcher.MatchResult quiz = (read ? QUIZ_READS : QUIZ_ATTEMPT_WRITES).matcher(request)
         if (quiz.isMatch()) {
             // The link scopes access to the quiz. A pass still awards credit in eligible linked projects.
-            return new AuthorizationDecision(isQuizLinkedToProject(quiz.variables.quizId, user))
+            return authorizeQuizRoute(request, user, isQuizLinkedToProject(quiz.variables.quizId, user))
         }
 
         // The handlers resolve the quiz from the stored attempt or the validated request body.
-        return new AuthorizationDecision((read && QUIZ_ATTEMPT_READ.matches(request)) || QUIZ_VALIDATION.matches(request))
+        boolean allowedRoute = (read && QUIZ_ATTEMPT_READ.matches(request)) || QUIZ_VALIDATION.matches(request)
+        return authorizeQuizRoute(request, user, allowedRoute)
     }
 
     private boolean isQuizLinkedToProject(String quizId, UserInfo user) {
         return quizId && quizToSkillDefRepo.isQuizLinkedToEnabledSkillInProject(quizId, user.proxyingSystemId)
+    }
+
+    private static AuthorizationDecision authorizeQuizRoute(HttpServletRequest request, UserInfo user, boolean allowed) {
+        if (allowed) {
+            // These URLs don't carry the project ID. Apply normal project protections using the authenticated token scope.
+            request.setAttribute(AuthUtils.QUIZ_TOKEN_PROJECT, user.proxyingSystemId)
+        }
+        return new AuthorizationDecision(allowed)
     }
 }

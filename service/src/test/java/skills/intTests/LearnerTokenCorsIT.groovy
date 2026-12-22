@@ -46,6 +46,8 @@ class LearnerTokenCorsIT extends DefaultIntSpec {
         Map quiz = QuizDefFactory.createQuiz()
         skillsService.createQuizDef(quiz)
         skillsService.createQuizQuestionDefs(QuizDefFactory.createChoiceQuestions())
+        skillsService.createSkill(SkillsFactory.createSkill(1, 1, 2, 0, 1, 0, 100) +
+                [selfReportingType: 'Quiz', quizId: quiz.quizId])
 
         // The JDK transport strips Origin. Use Apache HTTP and the learner's actual session cookie.
         learner.wsHelper.restTemplateWrapper.setRequestFactory(learner.wsHelper.restTemplateWrapper.getHttpRequestFactory())

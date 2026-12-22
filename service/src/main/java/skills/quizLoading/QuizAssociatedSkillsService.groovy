@@ -49,6 +49,9 @@ class QuizAssociatedSkillsService {
     List<QuizAttemptRowResult.AssociatedSkill> getAssociatedSkills(List<String> quizIds) {
         UserInfo requester = userInfoService.currentUser
         List<QuizToSkillDefRepo.AssociatedSkill> associatedSkills = quizToSkillDefRepo.findAssociatedSkillsWhereQuizIdIn(quizIds)
+        if (requester?.projectSecretToken) {
+            associatedSkills = associatedSkills.findAll { it.projectId == requester.proxyingSystemId }
+        }
 
         List<QuizAttemptRowResult.AssociatedSkill> res = null
         if (associatedSkills) {
