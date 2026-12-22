@@ -29,6 +29,30 @@ import static skills.intTests.utils.SkillsFactory.createSubject
 @Slf4j
 class QuizSkillAchievements_CopyProjectSpecs extends QuizSkillAchievementsBaseIntSpec {
 
+    def "copying an invite-only project only backfills quiz credit for learners with access to the copy"() {
+        Map quiz = createQuiz(1)
+        Map project = createProject(1)
+        Map subject = createSubject(1, 1)
+        List<Map> skills = SkillsFactory.createSkills(5, 1, 1, 100)
+        skills[0].selfReportingType = SkillDef.SelfReportingType.Quiz
+        skills[0].quizId = quiz.quizId
+        skillsService.createProjectAndSubjectAndSkills(project, subject, skills)
+        skillsService.configuredProjectAsInviteOnly(project.projectId)
+        SkillsService originalProjectAdmin = getRandomUserServices(1)[0]
+        skillsService.addProjectAdmin(project.projectId, originalProjectAdmin.userName)
+        passQuiz(originalProjectAdmin, quiz)
+        passQuiz(skillsService, quiz)
+        assert originalProjectAdmin.getSkillsSummaryForCurrentUser(project.projectId).points == 100
+        Map copiedProject = createProject(2)
+
+        when:
+        skillsService.copyProject(project.projectId, copiedProject)
+
+        then:
+        skillsService.getSkillsSummaryForCurrentUser(copiedProject.projectId).points == 100
+        skillsService.getSkillSummary(originalProjectAdmin.userName, copiedProject.projectId).points == 0
+    }
+
     def "copy project with quiz skills - quiz user achievements must be reflected in a new project - multiple subjects"() {
         def quiz1 = createQuiz(1)
         def quiz2 = createQuiz(2)

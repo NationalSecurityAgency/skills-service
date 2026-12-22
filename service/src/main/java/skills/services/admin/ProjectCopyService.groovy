@@ -622,9 +622,7 @@ class ProjectCopyService {
         if (skillIdsWithQuiz) {
             List<UserQuizAttempt> firstPassedRun = userQuizAttemptRepo.findByInSkillRefIdAndByStatus(skillIdsWithQuiz, UserQuizAttempt.QuizAttemptStatus.PASSED, PageRequest.of(0, 1))
             if (firstPassedRun) {
-                batchOperationsTransactionalAccessor.createUserPerformedEntriesFromPassedQuizzesForProject(projectId)
-                batchOperationsTransactionalAccessor.createSkillUserPointsFromPassedQuizzesForProject(projectId)
-                batchOperationsTransactionalAccessor.createUserAchievementsFromPassedQuizzes(projectId)
+                batchOperationsTransactionalAccessor.backfillCopiedProjectQuizCredit(projectId)
 
                 List<SkillDef> skillGroups = skillDefRepo.findAllByProjectIdAndType(projectId, SkillDef.ContainerType.SkillsGroup)
                 batchOperationsTransactionalAccessor.identifyAndAddGroupAchievements(skillGroups)

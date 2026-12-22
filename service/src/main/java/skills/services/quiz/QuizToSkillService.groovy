@@ -153,10 +153,7 @@ class QuizToSkillService {
         // Qualification retains project locks across this multi-user transaction. Take
         // all learner locks first so a concurrent visit cannot hold one while waiting on us.
         firstLocalUsers.sort().each { String userId -> lockingService.lockForSkillReporting(userId, savedSkill.projectId) }
-        batchOperationsTransactionalAccessor.createUserPerformedEntriesFromPassedQuizzes(quizDef.id, skillRef)
-        batchOperationsTransactionalAccessor.createUserEventEntriesFromPassedQuizzes(quizDef.id, skillRef)
-        batchOperationsTransactionalAccessor.createSkillUserPointsFromPassedQuizzes(quizDef.id, skillRef)
-        batchOperationsTransactionalAccessor.createUserAchievementsFromPassedQuizzes(quizDef.id, skillRef)
+        batchOperationsTransactionalAccessor.backfillQuizSkillCredit(quizDef.id, skillRef)
 
         updateGroupSubjectAndProjectPointsAndAchievements(savedSkill)
         firstLocalUsers.each { String userId -> catalogBackfillService.qualify(savedSkill.projectId, userId) }
