@@ -241,4 +241,23 @@ class DashboardUserActionsSpec extends DefaultIntSpec {
         0     | 1    | "Limit must be greater than 0, provided=[0]"
     }
 
+    def "root user actions reject unsupported filter value - #filterName: #filterValue"() {
+        SkillsService rootService = createRootSkillService()
+
+        when:
+        rootService.wsHelper.rootGet("/dashboardActions?limit=10&page=1&orderBy=created&ascending=true&${filterName}=${filterValue}".toString())
+
+        then:
+        SkillsClientException e = thrown(SkillsClientException)
+        e.httpStatus == HttpStatus.BAD_REQUEST
+        e.resBody.contains('"errorCode":"BadParam"')
+        e.resBody.contains(expectedMessage)
+
+        where:
+        filterName     | filterValue | expectedMessage
+        "itemFilter"   | "NotAnItem" | "Unsupported itemFilter value, provided=[NotAnItem]"
+        "itemFilter"   | "project"   | "Unsupported itemFilter value, provided=[project]"
+        "actionFilter" | "NotAnAct"  | "Unsupported actionFilter value, provided=[NotAnAct]"
+        "actionFilter" | "create"    | "Unsupported actionFilter value, provided=[create]"
+    }
 }
