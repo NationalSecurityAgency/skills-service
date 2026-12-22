@@ -24,7 +24,6 @@ import skills.controller.result.model.SkillsGraphRes
 import skills.services.BadgeUtils
 import skills.services.DependencyValidator
 import skills.services.admin.SkillsDepsService
-import skills.services.admin.UserCommunityService
 import skills.skillLoading.SharedSkillAccessService.ReadAccess
 import skills.skillLoading.model.SkillDependencyInfo
 import skills.skillLoading.model.SkillDependencyInfo.SkillRelationship
@@ -57,9 +56,6 @@ class SkillLearningPathLoader {
     DependencyValidator dependencyValidator
 
     @Autowired
-    UserCommunityService userCommunityService
-
-    @Autowired
     SkillRelDefRepo skillRelDefRepo
 
     @Autowired
@@ -75,9 +71,7 @@ class SkillLearningPathLoader {
         if (!includeProgress && access != ReadAccess.Inherited && dependencyValidator.isScopedProxyForLearner(projectId, userId)) {
             boolean directShare = access == ReadAccess.ExplicitShare &&
                     skillsDepsService.checkIfSkillInAnotherProjectPartOfLearningPath(projectId, crossProjectId, skillId)
-            includeProgress = directShare || skillRelDefRepo.findEnabledGlobalBadgeIdsForSharedSkill(projectId, crossProjectId, skillId).any { Integer badgeId ->
-                !userCommunityService.isUserCommunityOnlyGlobalBadge(badgeId) || userCommunityService.isUserCommunityMember(userId)
-            }
+            includeProgress = directShare || sharedSkillAccessService.hasAccessibleGlobalBadgeRequirement(projectId, userId, crossProjectId, skillId)
         }
         // The summary loader keeps its normal eligibility check for full-access reads.
         return skillsLoader.loadSkillSummary(projectId, userId, crossProjectId, skillId, subjectId, access == ReadAccess.Inherited, includeProgress)

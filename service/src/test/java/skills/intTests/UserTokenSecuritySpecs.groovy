@@ -472,6 +472,57 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         bearerGet(learner, token, downloadPath).statusCode == HttpStatus.FORBIDDEN
     }
 
+    def "a project token can download only the configured slides of a skill required by a published global badge"() {
+        List<SkillsService> users = getRandomUserServices(2)
+        SkillsService owner = users[0]
+        SkillsService learner = users[1]
+        Map sourceProject = SkillsFactory.createProject(1)
+        Map viewingProject = SkillsFactory.createProject(2)
+        Map unrelatedProject = SkillsFactory.createProject(3)
+        Map sourceSkill = SkillsFactory.createSkill(1, 1, 1, 1, 10)
+        Map viewingSkill = SkillsFactory.createSkill(2, 1, 1, 1, 10)
+        owner.createProjectAndSubjectAndSkills(sourceProject, SkillsFactory.createSubject(1, 1), [sourceSkill])
+        owner.createProjectAndSubjectAndSkills(viewingProject, SkillsFactory.createSubject(2, 1), [viewingSkill])
+        owner.createProject(unrelatedProject)
+        Resource slides = new ClassPathResource('/testSlides/test-slides-1.pdf')
+        String slidesUrl = owner.saveSlidesAttributes(sourceProject.projectId, sourceSkill.skillId, [file: slides]).url
+        Map otherAttachment = owner.uploadAttachment('other.pdf', 'Unshared attachment', sourceProject.projectId, sourceSkill.skillId)
+        Map badge = [badgeId: 'globalSlides', name: 'Global Badge Slides']
+        owner.createGlobalBadge(badge)
+        owner.assignSkillToGlobalBadge(viewingProject.projectId, badge.badgeId, viewingSkill.skillId)
+        owner.assignSkillToGlobalBadge(sourceProject.projectId, badge.badgeId, sourceSkill.skillId)
+
+        String token = projectToken(createService(owner.userName), viewingProject.projectId, learner.userName)
+        String unrelatedToken = projectToken(createService(owner.userName), unrelatedProject.projectId, learner.userName)
+        String downloadPath = "${slidesUrl.substring(1)}?alwaysReturnContentDispositionForPdf=true"
+
+        expect: 'a draft badge does not grant access to the slides'
+        bearerGet(learner, token, downloadPath).statusCode == HttpStatus.FORBIDDEN
+
+        when: 'the badge is published'
+        owner.updateGlobalBadge(badge + [enabled: true])
+        ResponseEntity<byte[]> download
+        learner.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${token}"
+        try {
+            download = learner.wsHelper.restTemplateWrapper.getForEntity("${learner.wsHelper.skillsService}/${downloadPath}", byte[].class)
+        } finally {
+            learner.wsHelper.restTemplateWrapper.authenticationToken = null
+        }
+
+        then:
+        download.statusCode == HttpStatus.OK
+        download.headers.contentDisposition.filename == 'test-slides-1.pdf'
+        download.body == slides.getFile().bytes
+        bearerGet(learner, token, "api/download/${otherAttachment.uuid}").statusCode == HttpStatus.FORBIDDEN
+        bearerGet(learner, unrelatedToken, downloadPath).statusCode == HttpStatus.FORBIDDEN
+
+        when: 'the published badge no longer requires the source skill'
+        owner.removeSkillFromGlobalBadge(sourceProject.projectId, badge.badgeId, sourceSkill.skillId)
+
+        then:
+        bearerGet(learner, token, downloadPath).statusCode == HttpStatus.FORBIDDEN
+    }
+
     def "project proxy tokens can only load icon CSS for published global badges their project participates in"() {
         List<String> users = getRandomUsers(2)
         SkillsService owner = createService(users[0])

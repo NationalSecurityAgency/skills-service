@@ -131,9 +131,9 @@ class ProjectProxyAuthorizationManager implements AuthorizationManager<RequestAu
                     attachmentRepo.existsByUuidForImportedSkillMedia(uuid, user.proxyingSystemId)) {
                 return new AuthorizationDecision(true)
             }
-            // A learning-path share exposes the configured slides, not other source attachments.
+            // A learning path or global badge exposes only the configured slides for a shared skill.
             Integer slideSkillRefId = attachmentRepo.findSkillRefIdForConfiguredSlides(uuid)
-            if (slideSkillRefId != null && sharedSkillAccessService.canReadExplicitlySharedPrerequisite(
+            if (slideSkillRefId != null && sharedSkillAccessService.canReadSharedSkillSlides(
                     user.proxyingSystemId, user.username, slideSkillRefId)) {
                 return new AuthorizationDecision(true)
             }

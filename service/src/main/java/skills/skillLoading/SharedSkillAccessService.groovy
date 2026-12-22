@@ -22,6 +22,7 @@ import skills.controller.exceptions.SkillsValidator
 import skills.services.DependencyValidator
 import skills.services.GlobalBadgesService
 import skills.services.admin.SkillsDepsService
+import skills.services.admin.UserCommunityService
 import skills.storage.model.SkillDef
 import skills.storage.repos.SkillDefRepo
 import skills.storage.repos.SkillRelDefRepo
@@ -45,14 +46,31 @@ class SharedSkillAccessService {
     @Autowired
     SkillRelDefRepo skillRelDefRepo
 
+    @Autowired
+    UserCommunityService userCommunityService
+
     enum ReadAccess {
         ExplicitShare, AssociatedGlobalBadge, Inherited
     }
 
     @Transactional(readOnly = true)
-    boolean canReadExplicitlySharedPrerequisite(String projectId, String userId, Integer skillRefId) {
-        return skillsDepsService.canAccessProject(projectId) &&
-                dependencyValidator.readableSharedPrerequisiteIds(projectId, userId).contains(skillRefId)
+    boolean canReadSharedSkillSlides(String projectId, String userId, Integer skillRefId) {
+        if (!dependencyValidator.isScopedProxyForLearner(projectId, userId) || !skillsDepsService.canAccessProject(projectId)) {
+            return false
+        }
+        if (dependencyValidator.readableSharedPrerequisiteIds(projectId, userId).contains(skillRefId)) {
+            return true
+        }
+
+        SkillDef sourceSkill = skillDefRepo.findById(skillRefId).orElse(null)
+        return sourceSkill != null && skillsDepsService.canAccessProject(sourceSkill.projectId) &&
+                hasAccessibleGlobalBadgeRequirement(projectId, userId, sourceSkill.projectId, sourceSkill.skillId)
+    }
+
+    boolean hasAccessibleGlobalBadgeRequirement(String projectId, String userId, String sourceProjectId, String skillId) {
+        return skillRelDefRepo.findEnabledGlobalBadgeIdsForSharedSkill(projectId, sourceProjectId, skillId).any { Integer badgeId ->
+            !userCommunityService.isUserCommunityOnlyGlobalBadge(badgeId) || userCommunityService.isUserCommunityMember(userId)
+        }
     }
 
     @Transactional(readOnly = true)
