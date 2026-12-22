@@ -30,6 +30,23 @@ interface AttachmentRepo extends CrudRepository<Attachment, Integer> {
 
     boolean existsByUuidAndProjectId(String uuid, String projectId)
 
+    @Query(value = '''select exists (
+            select 1
+            from attachments attachment
+            join skill_definition source on lower(source.project_id) = lower(attachment.project_id)
+                and lower(source.skill_id) = lower(attachment.skill_id) and source.type = 'Skill'
+            join skill_definition imported on imported.copied_from_skill_ref = source.id
+                and imported.copied_from_project_id = source.project_id
+            join skill_attributes_definition media on media.skill_ref_id = source.id
+            where attachment.uuid = :uuid
+                and imported.project_id = :projectId and imported.project_id <> source.project_id
+                and imported.type = 'Skill' and imported.enabled = 'true'
+                and media.attributes ->> 'internallyHostedAttachmentUuid' = attachment.uuid
+                and ((media.type = 'Video' and media.attributes ->> 'videoUrl' = concat('/api/download/', attachment.uuid))
+                    or (media.type = 'Slides' and media.attributes ->> 'url' = concat('/api/download/', attachment.uuid)))
+            )''', nativeQuery = true)
+    boolean existsByUuidForImportedSkillMedia(@Param('uuid') String uuid, @Param('projectId') String projectId)
+
     boolean existsByUuidAndProjectIdIsNullAndQuizIdIsNotNull(String uuid)
 
     List<Attachment> findByUuidIn(List<String> uuid)

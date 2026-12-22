@@ -17,6 +17,7 @@ package skills.intTests
 
 import groovy.json.JsonSlurper
 import org.springframework.core.io.ClassPathResource
+import org.springframework.core.io.Resource
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -332,6 +333,62 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
 
         where:
         privateProject << [false, true]
+    }
+
+    def "project proxy tokens can download configured media for a finalized catalog import"() {
+        List<String> users = getRandomUsers(3)
+        SkillsService sourceAdmin = createService(users[0])
+        SkillsService importingAdmin = createService(users[1])
+        SkillsService learner = createService(users[2])
+        Map sourceProject = SkillsFactory.createProject(1)
+        Map importingProject = SkillsFactory.createProject(2)
+        Map importingSubject = SkillsFactory.createSubject(2, 1)
+        Map sourceSkill = SkillsFactory.createSkill(1, 1, 1, 1, 10)
+        sourceAdmin.createProjectAndSubjectAndSkills(sourceProject, SkillsFactory.createSubject(1, 1), [sourceSkill])
+        importingAdmin.createProjectAndSubjectAndSkills(importingProject, importingSubject, [])
+
+        Resource video = new ClassPathResource('/testVideos/create-project.webm')
+        Resource slides = new ClassPathResource('/testSlides/test-slides-1.pdf')
+        String videoUrl = sourceAdmin.saveSkillVideoAttributes(sourceProject.projectId, sourceSkill.skillId, [file: video]).videoUrl
+        String slidesUrl = sourceAdmin.saveSlidesAttributes(sourceProject.projectId, sourceSkill.skillId, [file: slides]).url
+        Map otherAttachment = sourceAdmin.uploadAttachment('other.pdf', 'Unshared attachment', sourceProject.projectId, sourceSkill.skillId)
+        sourceAdmin.exportSkillToCatalog(sourceProject.projectId, sourceSkill.skillId)
+        importingAdmin.importSkillFromCatalog(importingProject.projectId, importingSubject.subjectId, sourceProject.projectId, sourceSkill.skillId)
+        String token = projectToken(importingAdmin, importingProject.projectId, learner.userName)
+
+        expect: 'media remains unavailable before finalization'
+        bearerGet(learner, token, videoUrl.substring(1)).statusCode == HttpStatus.FORBIDDEN
+        bearerGet(learner, token, slidesUrl.substring(1)).statusCode == HttpStatus.FORBIDDEN
+
+        when: 'the learner downloads the URLs advertised by the finalized import'
+        importingAdmin.finalizeSkillsImportFromCatalog(importingProject.projectId)
+        Map summary
+        ResponseEntity<byte[]> videoDownload
+        ResponseEntity<byte[]> slidesDownload
+        learner.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${token}"
+        try {
+            summary = learner.getSingleSkillSummaryForCurrentUser(importingProject.projectId, sourceSkill.skillId)
+            videoDownload = learner.wsHelper.restTemplateWrapper.getForEntity("${learner.wsHelper.skillsService}${summary.videoSummary.videoUrl}", byte[].class)
+            slidesDownload = learner.wsHelper.restTemplateWrapper.getForEntity("${learner.wsHelper.skillsService}${summary.slidesSummary.url}", byte[].class)
+        } finally {
+            learner.wsHelper.restTemplateWrapper.authenticationToken = null
+        }
+
+        then:
+        summary.videoSummary.videoUrl == videoUrl
+        summary.slidesSummary.url == slidesUrl
+        videoDownload.statusCode == HttpStatus.OK
+        videoDownload.body == video.getFile().bytes
+        slidesDownload.statusCode == HttpStatus.OK
+        slidesDownload.body == slides.getFile().bytes
+        bearerGet(learner, token, "api/download/${otherAttachment.uuid}").statusCode == HttpStatus.FORBIDDEN
+
+        when: 'the source project becomes invite-only'
+        sourceAdmin.configuredProjectAsInviteOnly(sourceProject.projectId)
+
+        then: 'the download still enforces source-project access'
+        bearerGet(learner, token, videoUrl.substring(1)).statusCode == HttpStatus.FORBIDDEN
+        bearerGet(learner, token, slidesUrl.substring(1)).statusCode == HttpStatus.FORBIDDEN
     }
 
     def "project proxy tokens can only load icon CSS for published global badges their project participates in"() {

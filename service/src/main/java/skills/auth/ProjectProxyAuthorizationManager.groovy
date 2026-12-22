@@ -117,7 +117,9 @@ class ProjectProxyAuthorizationManager implements AuthorizationManager<RequestAu
         RequestMatcher.MatchResult download = DOWNLOAD.matcher(request)
         if (read && download.isMatch()) {
             String uuid = download.variables.uuid
+            // Catalog imports share the linked skill's configured media. Source access checks still apply.
             return new AuthorizationDecision(attachmentRepo.existsByUuidAndProjectId(uuid, user.proxyingSystemId) ||
+                    attachmentRepo.existsByUuidForImportedSkillMedia(uuid, user.proxyingSystemId) ||
                     (user.learnerSessionToken && attachmentRepo.existsByUuidAndProjectIdIsNullAndQuizIdIsNotNull(uuid)))
         }
 
