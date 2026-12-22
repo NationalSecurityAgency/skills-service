@@ -16,6 +16,7 @@
 package skills.notify.builders
 
 import groovy.json.JsonSlurper
+import org.apache.commons.lang3.StringUtils
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
 import org.thymeleaf.context.Context
@@ -40,10 +41,16 @@ class InviteOnlyReminderNotificationBuilder implements NotificationEmailBuilder 
     @Override
     Res build(Notification notification, Formatting formatParams) {
         def parsed = jsonSlurper.parseText(notification.encodedParams)
+        String customSignature = parsed.customSignature as String
+        if (StringUtils.isBlank(customSignature)) {
+            customSignature = null
+        }
         Context context = buildThymeleafContext(parsed, formatParams)
+        context.setVariable("customSignature", customSignature)
+        context.setVariable("customSignatureLines", customSignature?.split(/\r\n|\r|\n/, -1))
         try {
             String htmlBody = thymeleafTemplateEngine.process(INVITE_REMINDER_TEMPLATE, context)
-            String plainText = buildPlainText(parsed, formatParams)
+            String plainText = buildPlainText(parsed, formatParams, customSignature)
             return new Res(
                     subject: "SkillTree Project Invitation Reminder",
                     html: htmlBody,
@@ -69,15 +76,16 @@ class InviteOnlyReminderNotificationBuilder implements NotificationEmailBuilder 
         return templateContext
     }
 
-    private String buildPlainText(Object parsed, Formatting formatting) {
+    private String buildPlainText(Object parsed, Formatting formatting, String customSignature) {
+
+        String signature = customSignature ?: "Always yours,\nSkillTree Bot"
 
         String pt = """
 This is a friendly reminder that you have been invited to join the ${parsed.projectName} project. Please use the link below to accept the invitation. Your invitation will expire approximately ${parsed.relativeTime}.
 
 ${parsed.publicUrl}join-project/${parsed.projectId}/${parsed.inviteCode}?pn=${parsed.projectName}
 
-Always yours,
-SkillTree Bot
+${signature}
 """
 
         if (formatting.plaintextHeader) {

@@ -16,6 +16,7 @@
 package skills.notify.builders
 
 import groovy.json.JsonSlurper
+import org.apache.commons.lang3.StringUtils
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
 import org.thymeleaf.context.Context
@@ -40,12 +41,18 @@ class InviteOnlyNotificationBuilder implements NotificationEmailBuilder {
     @Override
     Res build(Notification notification, Formatting formatParams) {
         def parsed = jsonSlurper.parseText(notification.encodedParams)
+        String customSignature = parsed.customSignature as String
+        if (StringUtils.isBlank(customSignature)) {
+            customSignature = null
+        }
         Context context = buildThymeleafContext(parsed, formatParams)
+        context.setVariable("customSignature", customSignature)
+        context.setVariable("customSignatureLines", customSignature?.split(/\r\n|\r|\n/, -1))
         String parsedRecipients = parsed["ccRecipients"]
         List<String> ccRecipients = parsedRecipients.size() > 0 ? parsedRecipients.split(",") : null
         try {
             String htmlBody = thymeleafTemplateEngine.process(INVITE_TEMPLATE, context)
-            String plainText = buildPlainText(parsed, formatParams)
+            String plainText = buildPlainText(parsed, formatParams, customSignature)
             return new Res(
                     subject: "SkillTree Project Invitation",
                     html: htmlBody,
@@ -72,15 +79,16 @@ class InviteOnlyNotificationBuilder implements NotificationEmailBuilder {
         return templateContext
     }
 
-    private String buildPlainText(Object parsed, Formatting formatting) {
+    private String buildPlainText(Object parsed, Formatting formatting, String customSignature = "") {
+
+        String signature = "Always yours,\nSkillTree Bot"
 
         String pt = """
 You have been invited to join the ${parsed.projectName} project. Please use the link below to accept the invitation. The link will be valid for ${parsed.validTime}.
 
 ${parsed.publicUrl}join-project/${parsed.projectId}/${parsed.inviteCode}?pn=${parsed.projectName}
 
-Always yours,
-SkillTree Bot
+${customSignature ?: signature}
 """
 
         if (formatting.plaintextHeader) {

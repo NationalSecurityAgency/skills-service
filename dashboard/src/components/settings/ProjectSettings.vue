@@ -44,6 +44,7 @@ const displayAttributes = useSkillsDisplayAttributesState()
 const publicNotDiscoverable = 'pnd';
 const discoverableProgressAndRanking = 'dpr';
 const privateInviteOnly = 'pio';
+const defaultInvitationSignature = 'Always yours,\nSkillTree Bot';
 
 const schema = yup.object({
   helpUrlHost: yup.string().max(appConfig.maxHostLength).label('Root Help Url').urlValidator(),
@@ -53,9 +54,10 @@ const schema = yup.object({
   skillDisplayName: yup.string().max(appConfig.maxCustomLabelLength).noHtml().label('Skill Display Text'),
   levelDisplayName: yup.string().max(appConfig.maxCustomLabelLength).noHtml().label('Level Display Text'),
   pointDisplayName: yup.string().max(appConfig.maxCustomLabelLength).noHtml().label('Point Display Text'),
+  invitationSignature: yup.string().trim().required().label('Project Invitation Signature'),
 });
 
-const { values, defineField, errors, meta, handleSubmit, setFieldValue, resetForm } = useForm({
+const { values, defineField, errors, meta, handleSubmit, setFieldValue, resetField } = useForm({
   validationSchema: schema,
   initialValues: {
     levelDisplayName: 'Level',
@@ -64,6 +66,7 @@ const { values, defineField, errors, meta, handleSubmit, setFieldValue, resetFor
     subjectDisplayName: 'Subject',
     projectDisplayName: 'Project',
     pointDisplayName: 'Point',
+    invitationSignature: defaultInvitationSignature,
   }
 });
 
@@ -224,6 +227,13 @@ let settings = ref({
     dirty: false,
     projectId: route.params.projectId,
   },
+  invitationSignature: {
+    value: defaultInvitationSignature,
+    setting: 'project-invitation-signature',
+    lastLoadedValue: defaultInvitationSignature,
+    dirty: false,
+    projectId: route.params.projectId,
+  },
 });
 const errMsg = ref(null);
 const showSavedMsg = ref(false);
@@ -369,8 +379,13 @@ const levelPointsEnabledChanged = ((value) => {
 const updateSettingsField = ((value) => {
   const [field, val] = value;
   settings.value[field].value = val;
-  settings.value[field].dirty = `${val}` !== `${settings.value.projectDisplayName.lastLoadedValue}`;
+  settings.value[field].dirty = `${val}` !== `${settings.value[field].lastLoadedValue}`;
 });
+
+const restoreDefaultInvitationSignature = () => {
+  setFieldValue('invitationSignature', defaultInvitationSignature)
+  updateSettingsField(['invitationSignature', defaultInvitationSignature])
+}
 
 const hideProjectDescriptionChanged = ((value) => {
   settings.value.hideProjectDescription.dirty = `${value}` !== `${settings.value.hideProjectDescription.lastLoadedValue}`;
@@ -511,7 +526,14 @@ const saveSettings = ((dirtyChanges) => {
 });
 
 const toggleCustomLabelConfig = () => {
-  resetForm()
+  Object.entries({
+    projectDisplayName: 'Project',
+    subjectDisplayName: 'Subject',
+    groupDisplayName: 'Group',
+    skillDisplayName: 'Skill',
+    levelDisplayName: 'Level',
+    pointDisplayName: 'Point',
+  }).forEach(([field, value]) => resetField(field, { value }))
   if(!showCustomLabelsConfigToggle.value) {
     labelsHaveBeenCleared.value = true;
     settings.value.projectDisplayName.value = 'Project'
@@ -739,6 +761,24 @@ const toggleCustomLabelConfig = () => {
                            data-cy="projectDeletionProtectionSwitch" />
               <span class="ml-1">{{ projectDeletionProtectionLabel }}</span>
           </settings-item>
+
+          <SkillsSettingTextInput name="invitationSignature"
+                                  label="Project Invitation Signature"
+                                  :label-width-in-rem="16"
+                                  multiline
+                                  @input="updateSettingsField">
+            <template #actions>
+              <div class="mt-2">
+                <SkillsButton label="Restore default"
+                              icon="fas fa-rotate-left"
+                              outlined
+                              size="small"
+                              :disabled="values.invitationSignature === defaultInvitationSignature"
+                              @click="restoreDefaultInvitationSignature"
+                              data-cy="restoreDefaultInvitationSignature" />
+              </div>
+            </template>
+          </SkillsSettingTextInput>
 
           <hr/>
 
