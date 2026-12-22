@@ -244,11 +244,10 @@ const handlePasteAsText = (event) => {
 
 onMounted(() => {
   if (props.allowAttachments) {
-    toastuiEditor.value.invoke('addCommand', 'wysiwyg', 'attachFile', () => {
-      fileInputRef.value.click();
-    });
+    const openFilePicker = () => fileInputRef.value.click()
+    toastuiEditor.value.invoke('addCommand', 'wysiwyg', 'attachFile', openFilePicker)
+    toastuiEditor.value.invoke('addCommand', 'markdown', 'attachFile', openFilePicker)
   }
-
 })
 function onLoad() {
   markdownAccessibilityFixes.fixAccessibilityIssues(idForToastUIEditor, props.allowInsertImages)

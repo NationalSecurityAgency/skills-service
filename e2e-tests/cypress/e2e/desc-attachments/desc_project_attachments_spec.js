@@ -51,6 +51,52 @@ describe('Description Project Attachments Tests', () => {
         cy.validateAttachmentInDb('project_id', 'proj1')
     });
 
+    [
+        { mode: 'WYSIWYG', trigger: 'Ctrl+Alt+A' },
+        { mode: 'Markdown', trigger: 'Ctrl+Alt+A' },
+        { mode: 'Markdown', trigger: 'the Attach files toolbar button' },
+    ].forEach(({ mode, trigger }) => {
+        it(`can attach a file in ${mode} mode using ${trigger}`, () => {
+            cy.createProject(1)
+            cy.viewport(1400, 1000)
+            cy.visit('/administrator/')
+
+            const editProject = '[data-cy="projectCard_proj1"] [data-cy="editProjBtn"]'
+            const editor = '[data-cy="descriptionMarkdownEditor"]'
+            const fileInput = `${editor} input[type="file"]`
+            const markdownInput = `${editor} .toastui-editor-md-container [contenteditable="true"]`
+            const wysiwygInput = `${editor} .toastui-editor-ww-container [contenteditable="true"]`
+            const attachmentLink = `${wysiwygInput} a[href^="/api/download/"]`
+            cy.get(editProject).click()
+            cy.contains(`${editor} .toastui-editor-mode-switch .tab-item`, mode).click()
+            cy.get(fileInput).then(($input) => {
+                // Observe the picker request; Cypress supplies the file without a native dialog.
+                const onPickerClick = cy.stub().callsFake((event) => event.preventDefault()).as('openAttachmentPicker')
+                $input[0].addEventListener('click', onPickerClick)
+            })
+
+            if (trigger === 'Ctrl+Alt+A') {
+                cy.get(mode === 'Markdown' ? markdownInput : wysiwygInput).should('be.visible').focus()
+                cy.realPress(['Control', 'Alt', 'a'])
+            } else {
+                cy.get(attachmentBtnSelector).click()
+            }
+
+            cy.get('@openAttachmentPicker').should('have.been.calledOnce')
+            cy.get(fileInput).selectFile('cypress/attachments/test-pdf.pdf', { force: true })
+            if (mode === 'Markdown') {
+                cy.get(markdownInput).should('contain.text', '[test-pdf.pdf](/api/download/')
+            } else {
+                cy.contains(attachmentLink, 'test-pdf.pdf').should('be.visible')
+            }
+
+            cy.get('[data-cy="saveDialogBtn"]').click()
+            cy.get(editor).should('not.exist')
+            cy.get(editProject).click()
+            cy.contains(attachmentLink, 'test-pdf.pdf').should('be.visible')
+        });
+    });
+
     it('attachments are enabled when editing a project - from project page', () => {
         cy.createProject(1)
         cy.viewport(1400, 1000)
