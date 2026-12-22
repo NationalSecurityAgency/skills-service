@@ -21,6 +21,7 @@ import jakarta.persistence.PersistenceContext
 import jakarta.persistence.Query
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.core.io.ClassPathResource
 import org.springframework.core.io.Resource
 import org.springframework.util.unit.DataSize
 import skills.intTests.utils.*
@@ -90,6 +91,45 @@ class AttachmentSpecs extends DefaultIntSpec {
 
         file
         file.bytes == contents.getBytes()
+    }
+
+    def "delete a skill attachment only when its project and skill match"() {
+        Map project = SkillsFactory.createProject(1)
+        Map subject = SkillsFactory.createSubject(1, 1)
+        Map skill = SkillsFactory.createSkill(1, 1, 1)
+        skillsService.createProjectAndSubjectAndSkills(project, subject, [skill])
+        skillsService.saveSlidesAttributes(project.projectId, skill.skillId, [
+                file: new ClassPathResource('/testSlides/test-slides-1.pdf'),
+        ])
+        String uuid = skillsService.getSlidesAttributes(project.projectId, skill.skillId).internallyHostedAttachmentUuid
+        assert attachmentRepo.findByUuid(uuid)
+
+        when:
+        Integer deletedWithWrongProject = transactionHelper.doInTransaction {
+            attachmentRepo.deleteByUuidAndProjectIdAndSkillId(uuid, 'otherProject', skill.skillId)
+        }
+
+        then:
+        deletedWithWrongProject == 0
+        attachmentRepo.findByUuid(uuid)
+
+        when:
+        Integer deletedWithWrongSkill = transactionHelper.doInTransaction {
+            attachmentRepo.deleteByUuidAndProjectIdAndSkillId(uuid, project.projectId, 'otherSkill')
+        }
+
+        then:
+        deletedWithWrongSkill == 0
+        attachmentRepo.findByUuid(uuid)
+
+        when:
+        Integer deletedWithMatchingOwner = transactionHelper.doInTransaction {
+            attachmentRepo.deleteByUuidAndProjectIdAndSkillId(uuid, project.projectId, skill.skillId)
+        }
+
+        then:
+        deletedWithMatchingOwner == 1
+        !attachmentRepo.findByUuid(uuid)
     }
 
     def "upload all valid attachment mime types"() {

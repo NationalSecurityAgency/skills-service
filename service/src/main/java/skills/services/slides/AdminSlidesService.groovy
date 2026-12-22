@@ -26,7 +26,6 @@ import org.springframework.util.unit.DataSize
 import org.springframework.web.multipart.MultipartFile
 import skills.auth.UserInfoService
 import skills.controller.exceptions.SkillException
-import skills.controller.exceptions.SkillsValidator
 import skills.services.LockingService
 import skills.services.attributes.SkillAttributeService
 import skills.services.attributes.SlidesAttrs
@@ -36,7 +35,6 @@ import skills.services.userActions.UserActionInfo
 import skills.services.userActions.UserActionsHistoryService
 import skills.storage.model.Attachment
 import skills.storage.repos.AttachmentRepo
-import skills.storage.repos.SkillDefRepo
 
 @Service
 @Slf4j
@@ -61,9 +59,6 @@ class AdminSlidesService {
     UserInfoService userInfoService
 
     @Autowired
-    SkillDefRepo skillDefRepo
-
-    @Autowired
     SlidesHelper slidesHelper
 
     @Autowired LockingService lockingService
@@ -72,6 +67,8 @@ class AdminSlidesService {
     SlidesAttrs saveSlides(String projectId, String skillId, Boolean isAlreadyHosted,
                               MultipartFile file, String slidesUrl, Double width) {
         lockingService.lockProject(projectId)
+        skillAttributeService.requireWritableSkill(projectId, skillId, "Cannot set slide attributes of read-only skill")
+
         SlidesAttrs existingAttributes = skillAttributeService.getSlidesAttrs(projectId, skillId)
         final boolean isEdit = existingAttributes?.url
 
@@ -84,16 +81,13 @@ class AdminSlidesService {
             }
 
             if (existingAttributes?.internallyHostedAttachmentUuid) {
-                attachmentRepo.deleteByUuid(existingAttributes.internallyHostedAttachmentUuid)
+                attachmentRepo.deleteByUuidAndProjectIdAndSkillId(existingAttributes.internallyHostedAttachmentUuid, projectId, skillId)
             }
 
             resAttributes = validateAndSave(slidesUrl, projectId, skillId, file, resAttributes)
         }
 
         resAttributes.width = width
-
-        boolean isReadOnly = skillDefRepo.isImportedFromCatalog(projectId, skillId)
-        SkillsValidator.isTrue(!isReadOnly, "Cannot set slide attributes of read-only skill", projectId, skillId)
 
         skillAttributeService.saveSlidesAttrs(projectId, skillId, resAttributes)
 

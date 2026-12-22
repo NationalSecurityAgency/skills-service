@@ -744,7 +744,7 @@ class AdminController {
     @ResponseBody
     RequestResult deleteSkillVideoAttrs(@PathVariable("projectId") String projectId,
                                       @PathVariable("skillId") String skillId) {
-        adminVideoService.deleteVideoAttrs(projectId, skillId)
+        skillAttributeService.deleteVideoAttrs(projectId, skillId)
         return new RequestResult(success: true)
     }
 
