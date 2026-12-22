@@ -145,6 +145,26 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         skillsService.getQuizRuns(quiz.quizId).data*.status == ['PASSED']
     }
 
+    def "proxied users cannot email project admins or request a new invite"() {
+        SkillsService learner = createService(getRandomUsers(1).first())
+        Map project = SkillsFactory.createProject()
+        skillsService.createProject(project)
+        String path = "api/projects/${project.projectId}"
+        String delegatedToken = projectToken(skillsService, project.projectId, learner.userName)
+        String selfToken = learnerToken(learner, project.projectId)
+        ResponseEntity<String> previewTokenResponse = skillsService.wsHelper.rawGet("admin/projects/${project.projectId}/token/${learner.userName}", [:])
+        assert previewTokenResponse.statusCode == HttpStatus.OK
+        String previewToken = new JsonSlurper().parseText(previewTokenResponse.body).access_token
+        assert previewToken
+
+        expect:
+        [delegatedToken, selfToken, previewToken].every { String token ->
+            bearerRequest(learner, token, HttpMethod.POST, "${path}/contact",
+                    [message: 'Question about the project']).statusCode == HttpStatus.FORBIDDEN &&
+                    bearerRequest(learner, token, HttpMethod.POST, "${path}/newInviteRequest", null).statusCode == HttpStatus.FORBIDDEN
+        }
+    }
+
     def "self-token retains the requester identity with caller parameters [#query]"() {
         List<String> users = getRandomUsers(2)
         SkillsService requester = createService(users[0])

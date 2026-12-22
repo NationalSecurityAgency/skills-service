@@ -43,6 +43,9 @@ class ProjectProxyAuthorizationManager implements AuthorizationManager<RequestAu
 
     private static final RequestMatcher PROJECT_ENDPOINTS = PathPatternRequestMatcher.pathPattern('/api/projects/{projectId}/**')
     private static final RequestMatcher PROJECT_TOKEN = PathPatternRequestMatcher.pathPattern('/api/projects/{projectId}/token')
+    private static final RequestMatcher PROJECT_ADMIN_EMAIL = new OrRequestMatcher(
+            PathPatternRequestMatcher.pathPattern(HttpMethod.POST, '/api/projects/{projectId}/contact'),
+            PathPatternRequestMatcher.pathPattern(HttpMethod.POST, '/api/projects/{projectId}/newInviteRequest'))
     private static final RequestMatcher DOWNLOAD = PathPatternRequestMatcher.pathPattern('/api/download/{uuid}')
     private static final RequestMatcher ERROR_ENDPOINT = PathPatternRequestMatcher.pathPattern('/error')
     private static final RequestMatcher CLIENT_READS = new OrRequestMatcher([
@@ -97,6 +100,11 @@ class ProjectProxyAuthorizationManager implements AuthorizationManager<RequestAu
         boolean read = request.method in ['GET', 'HEAD']
         if ((read && CLIENT_READS.matches(request)) || CLIENT_LOG.matches(request)) {
             return new AuthorizationDecision(true)
+        }
+
+        // Only directly signed-in users can send email to project admins in their own name.
+        if (PROJECT_ADMIN_EMAIL.matches(request)) {
+            return new AuthorizationDecision(false)
         }
 
         RequestMatcher.MatchResult project = PROJECT_ENDPOINTS.matcher(request)
