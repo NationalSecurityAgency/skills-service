@@ -17,6 +17,7 @@ package skills.storage.repos
 
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
+import org.springframework.data.repository.query.Param
 import org.springframework.lang.Nullable
 import skills.controller.result.model.QuizSkillResult
 import skills.storage.model.QuizDefParent
@@ -27,6 +28,16 @@ import skills.storage.model.SubjectAwareSkillDef
 import skills.storage.model.UserQuizAttempt
 
 interface QuizToSkillDefRepo extends JpaRepository<QuizToSkillDef, Long> {
+
+    // Imports and reused skills inherit the source skill's quiz assignment.
+    @Query('''select count(quiz) > 0
+            from QuizToSkillDef assignment, SkillDef skill, QuizDef quiz
+            where assignment.skillRefId = coalesce(skill.copiedFrom, skill.id)
+                and assignment.quizRefId = quiz.id
+                and lower(quiz.quizId) = lower(:quizId)
+                and lower(skill.projectId) = lower(:proxyProjectId)
+                and skill.type = 'Skill' and skill.enabled = 'true' ''')
+    boolean isQuizAvailableToProject(@Param('quizId') String quizId, @Param('proxyProjectId') String projectId)
 
     static interface QuizNameAndId {
         Integer getSkillRefId()
@@ -94,6 +105,13 @@ interface QuizToSkillDefRepo extends JpaRepository<QuizToSkillDef, Long> {
             where qToS.quizRefId = ?1
                 and skill.id = qToS.skillRefId''')
     List<ProjectIdAndSkillId> getSkillsForQuiz(Integer quizRefId)
+
+    @Query('''select skill.id as skillRefId, skill.skillId as skillId, skill.projectId as projectId, skill.enabled as enabled
+            from QuizToSkillDef assignment, SkillDef skill
+            where assignment.quizRefId = ?1
+                and assignment.skillRefId = coalesce(skill.copiedFrom, skill.id)
+                and skill.type = 'Skill' and skill.enabled = 'true' ''')
+    List<ProjectIdAndSkillId> getEnabledSkillsForQuizIncludingCopies(Integer quizRefId)
 
     @Nullable
     @Query(value = '''select q.quiz_id as quizId,

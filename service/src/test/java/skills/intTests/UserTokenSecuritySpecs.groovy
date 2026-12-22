@@ -16,11 +16,13 @@
 package skills.intTests
 
 import groovy.json.JsonSlurper
+import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.SkillsFactory
 import skills.intTests.utils.SkillsService
+import skills.services.settings.Settings
 import skills.storage.model.SkillDef
 import spock.lang.IgnoreIf
 
@@ -132,6 +134,93 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         query << ['', 'proxy_user=OTHER', 'proxy_user=OTHER&proxy_user=OTHER&grant_type=password&grant_type=password']
     }
 
+    def "project client cannot use a selected admin's dashboard or profile access"() {
+        List<String> users = getRandomUsers(3)
+        SkillsService clientAdmin = createService(users[0])
+        SkillsService victim = createService(users[1], 'password', 'Victim', 'Original')
+        SkillsService learner = createService(users[2])
+        victim.updateUserInfo([first: 'Victim', last: 'Original', nickname: 'Original nickname'])
+        Map victimProject = createProgressFixture(victim, learner)
+        skillsService.addProjectAdmin(victimProject.projectId, victim.userName)
+        skillsService.changeSetting(victimProject.projectId, Settings.INVITE_ONLY_PROJECT.settingName,
+                [projectId: victimProject.projectId, setting: Settings.INVITE_ONLY_PROJECT.settingName, value: 'true'])
+        Map clientProject = SkillsFactory.createProject(2)
+        clientAdmin.createProject(clientProject)
+        clientAdmin.setProxyCredentials(clientProject.projectId, clientAdmin.getClientSecret(clientProject.projectId))
+        String token = clientAdmin.wsHelper.getTokenForUser(victim.userName)
+
+        expect:
+        new JsonSlurper().parseText(victim.wsHelper.rawGet('app/progress-metrics', [:]).body).numTotalProjects == 1
+        new JsonSlurper().parseText(bearerGet(clientAdmin, token, 'app/userInfo').body).userId == victim.userName
+
+        when:
+        List<String> paths = [
+                'app/progress-metrics',
+                "app/progress-metrics?projectId=${clientProject.projectId}",
+                "app/progress-metrics/${learner.userName}",
+                'app/progress-metrics/export/excel',
+                'app/quiz-runs?limit=10&page=1&orderBy=started&ascending=true',
+                'app/quiz-runs/export/excel?orderBy=started&ascending=true',
+                'app/overall-metrics',
+                'app/projects',
+                'app/userInfo/settings',
+                'api/myProgressSummary',
+                'api/metrics/usersOverTime',
+        ]
+        Map<String, HttpStatus> statuses = paths.collectEntries { String path ->
+            [(path): bearerGet(clientAdmin, token, path).statusCode]
+        }
+
+        then:
+        statuses == paths.collectEntries { String path -> [(path): HttpStatus.FORBIDDEN] }
+
+        when:
+        List<HttpMethod> methods = [HttpMethod.POST, HttpMethod.PUT]
+        List<HttpStatus> updateStatuses = methods.collect { HttpMethod method ->
+            bearerRequest(clientAdmin, token, method, 'app/userInfo',
+                    [first: 'Changed', last: 'Changed', nickname: 'Changed']).statusCode
+        }
+
+        then:
+        updateStatuses == [HttpStatus.FORBIDDEN, HttpStatus.FORBIDDEN]
+        bearerRequest(clientAdmin, token, HttpMethod.POST, 'app/userInfo/settings',
+                [[setting: 'home_page', settingGroup: 'user.prefs', value: 'progress']]).statusCode == HttpStatus.FORBIDDEN
+        bearerRequest(clientAdmin, token, HttpMethod.POST, 'app/users/suggestDashboardUsers',
+                [suggestQuery: '', includeSelf: true]).statusCode == HttpStatus.FORBIDDEN
+        victim.currentUser.first == 'Victim'
+        victim.currentUser.last == 'Original'
+        victim.currentUser.nickname == 'Original nickname'
+        clientAdmin.currentUser.userId == clientAdmin.userName
+        // Explicit client exceptions are method-specific, not an /app/userInfo/** exemption.
+        bearerRequest(clientAdmin, token, HttpMethod.HEAD, 'app/userInfo').statusCode == HttpStatus.OK
+        bearerRequest(clientAdmin, token, HttpMethod.POST, 'api/validation/description', [value: 'A valid answer']).statusCode == HttpStatus.OK
+    }
+
+    def "project proxy attachment downloads allow their project and deny unrelated resources"() {
+        List<String> users = getRandomUsers(2)
+        SkillsService admin = createService(users[0])
+        SkillsService learner = createService(users[1])
+        Map project = SkillsFactory.createProject(1)
+        Map unrelatedProject = SkillsFactory.createProject(2)
+        admin.createProject(project)
+        admin.createProject(unrelatedProject)
+        Map attachment = admin.uploadAttachment('project-notes.pdf', 'Own project notes', project.projectId)
+        Map unrelatedAttachment = admin.uploadAttachment('unrelated-notes.pdf', 'Other project notes', unrelatedProject.projectId)
+        admin.setProxyCredentials(project.projectId, admin.getClientSecret(project.projectId))
+        String token = admin.wsHelper.getTokenForUser(learner.userName)
+
+        when:
+        ResponseEntity<String> download = bearerGet(admin, token, attachment.href.substring(1))
+
+        then:
+        download.statusCode == HttpStatus.OK
+        download.body == 'Own project notes'
+        bearerRequest(admin, token, HttpMethod.HEAD, attachment.href.substring(1)).statusCode == HttpStatus.OK
+        bearerGet(admin, token, unrelatedAttachment.href.substring(1)).statusCode == HttpStatus.FORBIDDEN
+        bearerGet(admin, token, "api/download/${UUID.randomUUID()}").statusCode == HttpStatus.FORBIDDEN
+        learner.downloadAttachmentAsText(unrelatedAttachment.href) == 'Other project notes'
+    }
+
     private Map createProgressFixture(SkillsService requester, SkillsService otherUser) {
         Map project = SkillsFactory.createProject()
         skillsService.createProject(project)
@@ -149,9 +238,13 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
     }
 
     private ResponseEntity<String> bearerGet(SkillsService client, String token, String path) {
+        return bearerRequest(client, token, HttpMethod.GET, path)
+    }
+
+    private ResponseEntity<String> bearerRequest(SkillsService client, String token, HttpMethod method, String path, Object body = null) {
         client.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${token}"
         try {
-            return client.wsHelper.rawGet(path, [:])
+            return client.wsHelper.rawRequest(method, path, body)
         } finally {
             client.wsHelper.restTemplateWrapper.authenticationToken = null
         }

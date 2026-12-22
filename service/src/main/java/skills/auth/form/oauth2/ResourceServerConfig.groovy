@@ -17,32 +17,32 @@ package skills.auth.form.oauth2
 
 import com.nimbusds.jose.jwk.source.JWKSource
 import com.nimbusds.jose.proc.SecurityContext
-import groovy.util.logging.Slf4j
+import jakarta.servlet.FilterChain
+import jakarta.servlet.ServletException
 import jakarta.servlet.http.HttpServletRequest
+import jakarta.servlet.http.HttpServletResponse
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Conditional
 import org.springframework.context.annotation.Configuration
 import org.springframework.core.annotation.Order
 import org.springframework.core.convert.converter.Converter
-import org.springframework.http.HttpStatus
+import org.springframework.security.access.AccessDeniedException
 import org.springframework.security.authentication.AbstractAuthenticationToken
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
+import org.springframework.security.core.Authentication
+import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator
-import org.springframework.security.oauth2.core.OAuth2AuthenticationException
-import org.springframework.security.oauth2.core.OAuth2Error
-import org.springframework.security.oauth2.core.OAuth2ErrorCodes
 import org.springframework.security.oauth2.jwt.*
 import org.springframework.security.config.annotation.web.configuration.OAuth2AuthorizationServerConfiguration
-import org.springframework.security.oauth2.server.resource.BearerTokenError
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter
 import org.springframework.security.web.SecurityFilterChain
+import org.springframework.security.web.access.intercept.AuthorizationFilter
 import org.springframework.security.web.context.SecurityContextRepository
-import org.springframework.web.context.request.RequestContextHolder
-import org.springframework.web.context.request.ServletRequestAttributes
 import org.springframework.web.cors.CorsConfigurationSource
-import skills.auth.AuthUtils
+import org.springframework.web.filter.OncePerRequestFilter
 import skills.auth.PortalWebSecurityHelper
+import skills.auth.ProxyTokenAuthorizationService
 import skills.auth.SecurityMode
 import skills.auth.UserInfo
 
@@ -66,7 +66,8 @@ class ResourceServerConfig {
     @Bean('resourceServerSecurityFilterChain')
     @Order(101)
     SecurityFilterChain filterChain(HttpSecurity http, SkillsJwtAuthenticationConverter skillsJwtAuthenticationConverter,
-                                    CorsConfigurationSource corsConfigurationSource) throws Exception {
+                                    CorsConfigurationSource corsConfigurationSource,
+                                    ProxyTokenAuthorizationService proxyTokenAuthorizationService) throws Exception {
         portalWebSecurityHelper.configureHttpSecurity(
             http.cors((cors) -> cors.configurationSource(corsConfigurationSource))
                 .securityContext((securityContext) ->
@@ -78,6 +79,8 @@ class ResourceServerConfig {
                     )
                 )
         )
+        // Run after authentication: resource checks must see the proxied identity, not an HTTP session's user.
+        http.addFilterBefore(new ProjectProxyAuthorizationFilter(proxyTokenAuthorizationService), AuthorizationFilter.class)
         return http.build()
     }
 
@@ -93,7 +96,6 @@ class ResourceServerConfig {
         return new SkillsJwtAuthenticationConverter(oAuthUtils)
     }
 
-    @Slf4j
     static class SkillsJwtAuthenticationConverter implements Converter<Jwt, AbstractAuthenticationToken> {
 
         private OAuthUtils oAuthUtils
@@ -108,33 +110,30 @@ class ResourceServerConfig {
         AbstractAuthenticationToken convert(Jwt jwt) {
             AbstractAuthenticationToken auth = jwtAuthenticationConverter.convert(jwt)
             if (auth.isAuthenticated()) {
-                String projectId = AuthUtils.getRequestAttributes().getProjectId()
                 auth = oAuthUtils.convertToSkillsAuth(auth)
-                if (projectId && auth && auth.principal instanceof UserInfo) {
-                    String proxyingSystemId = ((UserInfo) auth.principal).proxyingSystemId
-                    if (projectId != proxyingSystemId) {
-                        OAuth2Error error = new BearerTokenError(
-                                OAuth2ErrorCodes.INVALID_CLIENT,
-                                HttpStatus.FORBIDDEN,
-                                "Invalid token - proxyingSystemId [${proxyingSystemId}] does not match resource projectId [${projectId}]",
-                                null)
-                        log.error("Invalid token - proxyingSystemId [{}] does not match resource projectId [{}]", proxyingSystemId, projectId)
-                        throw new OAuth2AuthenticationException(error)
-                    }
-                }
             }
             return auth
         }
+    }
 
-        HttpServletRequest getServletRequest() {
-            HttpServletRequest httpServletRequest
-            try {
-                ServletRequestAttributes currentRequestAttributes = RequestContextHolder.currentRequestAttributes() as ServletRequestAttributes
-                httpServletRequest = currentRequestAttributes.getRequest()
-            } catch (Exception e) {
-                log.debug("Unable to current request attributes. Error Recieved [$e]")
+    private static class ProjectProxyAuthorizationFilter extends OncePerRequestFilter {
+        private final ProxyTokenAuthorizationService proxyTokenAuthorizationService
+
+        ProjectProxyAuthorizationFilter(ProxyTokenAuthorizationService proxyTokenAuthorizationService) {
+            this.proxyTokenAuthorizationService = proxyTokenAuthorizationService
+        }
+
+        @Override
+        protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
+                throws ServletException, IOException {
+            Authentication authentication = SecurityContextHolder.context.authentication
+            if (authentication?.principal instanceof UserInfo) {
+                UserInfo user = (UserInfo) authentication.principal
+                if (user.proxied && !proxyTokenAuthorizationService.isRequestAllowed(user, request)) {
+                    throw new AccessDeniedException('Project proxy token is not authorized for this resource')
+                }
             }
-            return httpServletRequest
+            filterChain.doFilter(request, response)
         }
     }
 }

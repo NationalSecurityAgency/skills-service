@@ -32,6 +32,7 @@ import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionTemplate
 import skills.PublicProps
+import skills.auth.ProxyTokenAuthorizationService
 import skills.auth.UserInfo
 import skills.auth.UserInfoService
 import skills.controller.PublicPropsBasedValidator
@@ -139,6 +140,9 @@ class QuizRunService {
     UserInfoService userInfoService
 
     @Autowired
+    ProxyTokenAuthorizationService proxyTokenAuthorizationService
+
+    @Autowired
     UserAttrsRepo userAttrsRepo
 
     @Autowired
@@ -177,6 +181,10 @@ class QuizRunService {
 
     private boolean allowsRetakesForSkill(Integer quizRefId, String userId, String skillId, String projectId) {
         if (!skillId || !projectId) {
+            return false
+        }
+        UserInfo requester = userInfoService.currentUser
+        if (requester?.proxied && !proxyTokenAuthorizationService.canAccessSharedSkill(requester, projectId, skillId)) {
             return false
         }
 
@@ -1113,8 +1121,9 @@ class QuizRunService {
 
         UserInfo requester = userInfoService.currentUser
         gradedResult.associatedSkillResults = reportAnyAssociatedSkills(userQuizAttempt, quizDef).findAll { SkillEventResult result ->
-            !inviteOnlyProjectService.isInviteOnlyProject(result.projectId) ||
-                    quizAssociatedSkillsService.canViewInviteOnlyProject(result.projectId, requester)
+            (!requester?.proxied || proxyTokenAuthorizationService.canAccessSharedSkill(requester, result.projectId, result.skillId)) &&
+                    (!inviteOnlyProjectService.isInviteOnlyProject(result.projectId) ||
+                            quizAssociatedSkillsService.canViewInviteOnlyProject(result.projectId, requester))
         }
         gradedResult.started = userQuizAttempt.started
         gradedResult.completed = userQuizAttempt.completed
@@ -1236,7 +1245,11 @@ class QuizRunService {
     TableResult getCurrentUserQuizRuns(String quizNameQuery, PageRequest pageRequest) {
         String userId = userInfoService.currentUserId
         Boolean isUCMember = userCommunityService.isUserCommunityMember(userId) ?: false
-        Page<MyQuizAttempt> quizAttemptsPage = quizAttemptRepo.findUserQuizAttempts(userId, quizNameQuery ?: "", isUCMember, pageRequest)
+        UserInfo requester = userInfoService.currentUser
+        boolean restrictToProject = requester?.proxied ?: false
+        List<String> proxyQuizIds = restrictToProject ? proxyTokenAuthorizationService.getAccessibleAttemptQuizIds(requester) : []
+        Page<MyQuizAttempt> quizAttemptsPage = quizAttemptRepo.findUserQuizAttempts(userId, quizNameQuery ?: "", isUCMember,
+                restrictToProject, proxyQuizIds ?: [''], pageRequest)
         long count = quizAttemptsPage.getTotalElements()
         List<MyQuizAttempt> quizAttempts = quizAttemptsPage.getContent()
         List<QuizAttemptRowResult> quizAttemptRowResults = quizAttempts.collect {

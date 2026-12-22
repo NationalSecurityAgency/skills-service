@@ -15,12 +15,17 @@
  */
 package skills.intTests.quiz
 
+import groovy.json.JsonSlurper
+import org.springframework.http.HttpMethod
+import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
 import skills.intTests.inviteOnly.InviteOnlyBaseSpec
 import skills.intTests.utils.EmailUtils
 import skills.intTests.utils.QuizDefFactory
 import skills.intTests.utils.SkillsFactory
 import skills.intTests.utils.SkillsService
 import skills.quizLoading.QuizSettings
+import skills.services.admin.skillReuse.SkillReuseIdUtil
 import skills.services.settings.Settings
 import skills.storage.model.SkillDef
 import skills.utils.WaitFor
@@ -85,6 +90,282 @@ class QuizApi_CurrentUserQuizzesWithSkillsSpecs extends InviteOnlyBaseSpec {
         skill.selfReportingType = SkillDef.SelfReportingType.Quiz
         skill.quizId = quiz.quizId
         service.updateSkill(skill)
+    }
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def "proxy quiz access is bound to the actual project quiz and attempt"() {
+        List<SkillsService> users = getRandomUserServices(3)
+        SkillsService admin = users[0]
+        SkillsService learner = users[1]
+        SkillsService otherLearner = users[2]
+        Map allowedQuiz = createSimpleQuiz(admin, 1)
+        Map unrelatedQuiz = createSimpleQuiz(admin, 2)
+        Map allowedSkill = createSimpleProject(admin, 1)[0]
+        Map unrelatedSkill = createSimpleProject(admin, 2)[0]
+        associate(admin, allowedSkill, allowedQuiz)
+        associate(admin, unrelatedSkill, unrelatedQuiz)
+        admin.changeSetting(unrelatedSkill.projectId, Settings.INVITE_ONLY_PROJECT.settingName,
+                [projectId: unrelatedSkill.projectId, setting: Settings.INVITE_ONLY_PROJECT.settingName, value: 'true'])
+        admin.addProjectAdmin(unrelatedSkill.projectId, learner.userName)
+        Map unrelatedAttempt = learner.startQuizAttempt(unrelatedQuiz.quizId).body
+        Map otherLearnerAttempt = otherLearner.startQuizAttempt(allowedQuiz.quizId).body
+        admin.setProxyCredentials(allowedSkill.projectId, admin.getClientSecret(allowedSkill.projectId))
+        String token = admin.wsHelper.getTokenForUser(learner.userName)
+        Map allowedAttempt = proxyJson(admin, token, HttpMethod.POST, "api/quizzes/${allowedQuiz.quizId}/attempt", [:])
+        Integer unrelatedAnswerId = unrelatedAttempt.questions[0].answerOptions[0].id
+
+        expect:
+        proxyRequest(admin, token, HttpMethod.GET, "api/quizzes/${unrelatedQuiz.quizId}?projectId=${allowedSkill.projectId}").statusCode == HttpStatus.FORBIDDEN
+        proxyRequest(admin, token, HttpMethod.POST, "api/quizzes/${unrelatedQuiz.quizId}/attempt",
+                [projectId: allowedSkill.projectId, skillId: allowedSkill.skillId]).statusCode == HttpStatus.FORBIDDEN
+        proxyRequest(admin, token, HttpMethod.PUT, "api/quizzes/${unrelatedQuiz.quizId}/attempt", [:]).statusCode == HttpStatus.FORBIDDEN
+        proxyRequest(admin, token, HttpMethod.POST, "api/quizzes/${unrelatedQuiz.quizId}/attempt/${unrelatedAttempt.id}/answers/${unrelatedAnswerId}",
+                [isSelected: true]).statusCode == HttpStatus.FORBIDDEN
+        proxyRequest(admin, token, HttpMethod.POST, "api/quizzes/${unrelatedQuiz.quizId}/attempt/${unrelatedAttempt.id}/complete", [:]).statusCode == HttpStatus.FORBIDDEN
+        proxyRequest(admin, token, HttpMethod.POST, "api/quizzes/${unrelatedQuiz.quizId}/attempt/${unrelatedAttempt.id}/fail", [:]).statusCode == HttpStatus.FORBIDDEN
+        proxyRequest(admin, token, HttpMethod.GET, "api/quizAttempts/${unrelatedAttempt.id}").statusCode == HttpStatus.FORBIDDEN
+        // An allowed quiz ID cannot disguise an unrelated attempt, question, or answer.
+        proxyRequest(admin, token, HttpMethod.POST, "api/quizzes/${allowedQuiz.quizId}/attempt/${unrelatedAttempt.id}/complete", [:]).statusCode == HttpStatus.FORBIDDEN
+        proxyRequest(admin, token, HttpMethod.POST, "api/quizzes/${allowedQuiz.quizId}/attempt/${allowedAttempt.id}/answers/${unrelatedAnswerId}",
+                [isSelected: true]).statusCode == HttpStatus.FORBIDDEN
+        proxyRequest(admin, token, HttpMethod.GET, "api/quiz-definitions/${allowedQuiz.quizId}/questions/${unrelatedAttempt.questions[0].id}/videoCaptions").statusCode == HttpStatus.FORBIDDEN
+        proxyRequest(admin, token, HttpMethod.GET, "api/quizAttempts/${otherLearnerAttempt.id}").statusCode == HttpStatus.FORBIDDEN
+        proxyRequest(admin, token, HttpMethod.POST, "api/quizzes/${allowedQuiz.quizId}/attempt/${otherLearnerAttempt.id}/complete", [:]).statusCode == HttpStatus.FORBIDDEN
+        learner.startQuizAttempt(unrelatedQuiz.quizId).body.selectedAnswerIds == []
+        learner.startQuizAttempt(allowedQuiz.quizId).body.selectedAnswerIds == []
+
+        when:
+        learner.reportQuizAnswer(unrelatedQuiz.quizId, unrelatedAttempt.id, unrelatedAnswerId)
+        Map completion = learner.completeQuizAttempt(unrelatedQuiz.quizId, unrelatedAttempt.id).body
+
+        then:
+        completion.passed
+        learner.getCurrentUserSingleQuizAttempt(unrelatedAttempt.id).status == PASSED.toString()
+    }
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def "proxy quizzes retain execution and shared credit while history is project scoped before pagination"() {
+        List<SkillsService> users = getRandomUserServices(2)
+        SkillsService admin = users[0]
+        SkillsService learner = users[1]
+        List<Map> projectSkills = createSimpleProject(admin, 1)
+        List<Map> otherProjectSkills = createSimpleProject(admin, 2)
+        Map quiz1 = createSimpleQuiz(admin, 1)
+        Map quiz2 = createSimpleQuiz(admin, 2)
+        Map unrelatedQuiz = createSimpleQuiz(admin, 3)
+        associate(admin, projectSkills[0], quiz1)
+        admin.reuseSkillInAnotherSubject(projectSkills[0].projectId, projectSkills[0].skillId, createSubject(1, 2).subjectId)
+        associate(admin, projectSkills[1], quiz2)
+        associate(admin, otherProjectSkills[0], quiz1)
+        associate(admin, otherProjectSkills[1], unrelatedQuiz)
+        runQuizOrSurvey(learner, 3)
+        admin.setProxyCredentials(projectSkills[0].projectId, admin.getClientSecret(projectSkills[0].projectId))
+        String token = admin.wsHelper.getTokenForUser(learner.userName)
+
+        expect:
+        proxyJson(admin, token, HttpMethod.GET, 'api/quizAttempts?quizNameQuery=&limit=1&page=1&orderBy=started&ascending=true').totalCount == 0
+
+        when:
+        Map firstAttempt = proxyJson(admin, token, HttpMethod.POST, "api/quizzes/${quiz1.quizId}/attempt", [:])
+        Integer firstAnswerId = firstAttempt.questions[0].answerOptions[0].id
+        proxyJson(admin, token, HttpMethod.POST, "api/quizzes/${quiz1.quizId}/attempt/${firstAttempt.id}/answers/${firstAnswerId}", [isSelected: true])
+        Map resumed = proxyJson(admin, token, HttpMethod.POST, "api/quizzes/${quiz1.quizId}/attempt", [:])
+        Map firstCompletion = proxyJson(admin, token, HttpMethod.POST, "api/quizzes/${quiz1.quizId}/attempt/${firstAttempt.id}/complete", [:])
+        Map secondAttempt = proxyJson(admin, token, HttpMethod.PUT, "api/quizzes/${quiz2.quizId}/attempt", [:])
+        Integer secondAnswerId = secondAttempt.questions[0].answerOptions[0].id
+        proxyJson(admin, token, HttpMethod.PUT, "api/quizzes/${quiz2.quizId}/attempt/${secondAttempt.id}/answers/${secondAnswerId}", [isSelected: true])
+        Map secondCompletion = proxyJson(admin, token, HttpMethod.PUT, "api/quizzes/${quiz2.quizId}/attempt/${secondAttempt.id}/complete", [:])
+        List<Map> pages = (1..3).collect { Integer page ->
+            proxyJson(admin, token, HttpMethod.GET, "api/quizAttempts?quizNameQuery=&limit=1&page=${page}&orderBy=started&ascending=true")
+        }
+        Map details = proxyJson(admin, token, HttpMethod.GET, "api/quizAttempts/${firstAttempt.id}")
+
+        then:
+        resumed.inProgressAlready
+        resumed.selectedAnswerIds == [firstAnswerId]
+        firstCompletion.passed
+        secondCompletion.passed
+        firstCompletion.associatedSkillResults*.projectId == [projectSkills[0].projectId]
+        pages*.count == [2, 2, 2]
+        pages*.totalCount == [2, 2, 2]
+        pages[0].data*.quizId == [quiz1.quizId]
+        pages[1].data*.quizId == [quiz2.quizId]
+        pages[2].data == []
+        pages[0].data[0].associatedSkills*.projectId == [projectSkills[0].projectId]
+        details.associatedSkills*.projectId == [projectSkills[0].projectId]
+        learner.getCurrentUserQuizAttempts().totalCount == 3
+        learner.getSingleSkillSummaryForCurrentUser(projectSkills[0].projectId, projectSkills[0].skillId).points == 100
+        learner.getSingleSkillSummaryForCurrentUser(projectSkills[0].projectId, SkillReuseIdUtil.addTag(projectSkills[0].skillId, 0)).points == 100
+        // Deliberately shared quiz awards remain shared; only the proxy response is scoped.
+        learner.getSingleSkillSummaryForCurrentUser(otherProjectSkills[0].projectId, otherProjectSkills[0].skillId).points == 100
+    }
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def "proxy quizzes follow finalized catalog imports and retain media downloads"() {
+        List<SkillsService> users = getRandomUserServices(2)
+        SkillsService admin = users[0]
+        SkillsService learner = users[1]
+        Map sourceSkill = createSimpleProject(admin, 1)[0]
+        Map quiz = createSimpleQuiz(admin, 1)
+        associate(admin, sourceSkill, quiz)
+        Map destination = createProject(2)
+        Map subject = createSubject(2, 1)
+        admin.createProject(destination)
+        admin.createSubject(subject)
+        admin.exportSkillToCatalog(sourceSkill.projectId, sourceSkill.skillId)
+        admin.importSkillFromCatalog(destination.projectId, subject.subjectId, sourceSkill.projectId, sourceSkill.skillId)
+        admin.setProxyCredentials(destination.projectId, admin.getClientSecret(destination.projectId))
+        String token = admin.wsHelper.getTokenForUser(learner.userName)
+        Map attachment = admin.uploadAttachment('quiz-notes.pdf', 'Quiz notes', null, null, quiz.quizId)
+        Map unrelatedAttachment = admin.uploadAttachment('source-notes.pdf', 'Other project notes', sourceSkill.projectId)
+
+        expect:
+        proxyRequest(admin, token, HttpMethod.GET, "api/quizzes/${quiz.quizId}").statusCode == HttpStatus.FORBIDDEN
+
+        when:
+        admin.finalizeSkillsImportFromCatalog(destination.projectId)
+        proxyJson(admin, token, HttpMethod.POST, "api/projects/${destination.projectId}/progress/initialize", [:])
+        Map attempt = proxyJson(admin, token, HttpMethod.POST, "api/quizzes/${quiz.quizId}/attempt", [:])
+        Integer answerId = attempt.questions[0].answerOptions[0].id
+        proxyJson(admin, token, HttpMethod.POST, "api/quizzes/${quiz.quizId}/attempt/${attempt.id}/answers/${answerId}", [isSelected: true])
+        Map completion = proxyJson(admin, token, HttpMethod.POST, "api/quizzes/${quiz.quizId}/attempt/${attempt.id}/complete", [:])
+        waitForAsyncTasksCompletion.waitForAllScheduleTasks()
+        Map history = proxyJson(admin, token, HttpMethod.GET, 'api/quizAttempts?quizNameQuery=&limit=10&page=1&orderBy=started&ascending=true')
+
+        then:
+        completion.passed
+        history.count == 1
+        history.data*.quizId == [quiz.quizId]
+        proxyRequest(admin, token, HttpMethod.GET, attachment.href.substring(1)).body == 'Quiz notes'
+        proxyRequest(admin, token, HttpMethod.GET, unrelatedAttachment.href.substring(1)).statusCode == HttpStatus.FORBIDDEN
+        proxyRequest(admin, token, HttpMethod.GET, "api/quiz-definitions/${quiz.quizId}/questions/${attempt.questions[0].id}/videoCaptions").statusCode == HttpStatus.OK
+        learner.getSkillsSummaryForCurrentUser(destination.projectId).points == 100
+    }
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def "proxy quiz submission still permits subsequent manual grading"() {
+        List<SkillsService> users = getRandomUserServices(2)
+        SkillsService admin = users[0]
+        SkillsService learner = users[1]
+        Map skill = createSimpleProject(admin, 1)[0]
+        Map quiz = QuizDefFactory.createQuiz(1)
+        admin.createQuizDef(quiz)
+        admin.createQuizQuestionDefs([QuizDefFactory.createTextInputQuestion(1)])
+        associate(admin, skill, quiz)
+        admin.setProxyCredentials(skill.projectId, admin.getClientSecret(skill.projectId))
+        String token = admin.wsHelper.getTokenForUser(learner.userName)
+
+        when:
+        Map attempt = proxyJson(admin, token, HttpMethod.POST, "api/quizzes/${quiz.quizId}/attempt", [:])
+        Integer answerId = attempt.questions[0].answerOptions[0].id
+        proxyJson(admin, token, HttpMethod.POST, "api/quizzes/${quiz.quizId}/attempt/${attempt.id}/answers/${answerId}",
+                [isSelected: true, answerText: 'A valid answer'])
+        Map submission = proxyJson(admin, token, HttpMethod.POST, "api/quizzes/${quiz.quizId}/attempt/${attempt.id}/complete", [:])
+
+        then:
+        submission.needsGrading
+        learner.getSingleSkillSummaryForCurrentUser(skill.projectId, skill.skillId).points == 0
+
+        when:
+        admin.gradeAnswer(learner.userName, quiz.quizId, attempt.id, answerId, true, 'Accepted', false, false)
+        Map details = proxyJson(admin, token, HttpMethod.GET, "api/quizAttempts/${attempt.id}")
+
+        then:
+        details.status == PASSED.toString()
+        learner.getSingleSkillSummaryForCurrentUser(skill.projectId, skill.skillId).points == 100
+    }
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def "proxy quizzes preserve #sharing access and honor revocation"() {
+        List<SkillsService> users = getRandomUserServices(2)
+        SkillsService admin = users[0]
+        SkillsService learner = users[1]
+        Map contextSkill = createSimpleProject(admin, 1)[0]
+        Map sourceSkill = createSimpleProject(admin, 2)[0]
+        Map quiz = createSimpleQuiz(admin, 1)
+        associate(admin, sourceSkill, quiz)
+        admin.setProxyCredentials(contextSkill.projectId, admin.getClientSecret(contextSkill.projectId))
+        String token = admin.wsHelper.getTokenForUser(learner.userName)
+        Map badge = [badgeId: 'sharedQuizBadge', name: 'Shared Quiz Badge', enabled: false]
+        Map badgeAttachment
+
+        expect:
+        proxyRequest(admin, token, HttpMethod.GET, "api/quizzes/${quiz.quizId}").statusCode == HttpStatus.FORBIDDEN
+
+        when:
+        if (sharing == 'learning path') {
+            admin.shareSkill(sourceSkill.projectId, sourceSkill.skillId, contextSkill.projectId)
+            // A share alone does not expose another project's learner records.
+            assert proxyRequest(admin, token, HttpMethod.GET, "api/quizzes/${quiz.quizId}").statusCode == HttpStatus.FORBIDDEN
+            admin.addLearningPathPrerequisite(contextSkill.projectId, contextSkill.skillId, sourceSkill.projectId, sourceSkill.skillId)
+        } else {
+            if (sharing == 'global badge with explicit share') {
+                admin.shareSkill(sourceSkill.projectId, sourceSkill.skillId, contextSkill.projectId)
+            }
+            admin.createGlobalBadge(badge)
+            admin.assignSkillToGlobalBadge(sourceSkill.projectId, badge.badgeId, sourceSkill.skillId)
+            admin.assignSkillToGlobalBadge(contextSkill.projectId, badge.badgeId, contextSkill.skillId)
+            badgeAttachment = admin.uploadAttachment('badge-notes.pdf', 'Shared badge notes', null, badge.badgeId)
+            // Draft relationships allow content previews, not delegated quiz access or learner records.
+            assert proxyRequest(admin, token, HttpMethod.GET, "api/quizzes/${quiz.quizId}").statusCode == HttpStatus.FORBIDDEN
+            assert proxyRequest(admin, token, HttpMethod.POST, "api/quizzes/${quiz.quizId}/attempt", [:]).statusCode == HttpStatus.FORBIDDEN
+            assert proxyRequest(admin, token, HttpMethod.GET, badgeAttachment.href.substring(1)).statusCode == HttpStatus.FORBIDDEN
+            badge.enabled = true
+            admin.updateGlobalBadge(badge)
+        }
+        Map attempt = proxyJson(admin, token, HttpMethod.POST, "api/quizzes/${quiz.quizId}/attempt", [:])
+        Integer answerId = attempt.questions[0].answerOptions[0].id
+        proxyJson(admin, token, HttpMethod.POST, "api/quizzes/${quiz.quizId}/attempt/${attempt.id}/answers/${answerId}", [isSelected: true])
+        Map completion = proxyJson(admin, token, HttpMethod.POST, "api/quizzes/${quiz.quizId}/attempt/${attempt.id}/complete", [:])
+        Map history = proxyJson(admin, token, HttpMethod.GET, 'api/quizAttempts?quizNameQuery=&limit=10&page=1&orderBy=started&ascending=true')
+
+        then:
+        completion.passed
+        completion.associatedSkillResults*.projectId == [sourceSkill.projectId]
+        history.count == 1
+        history.data*.quizId == [quiz.quizId]
+        if (badgeAttachment) {
+            assert proxyRequest(admin, token, HttpMethod.GET, badgeAttachment.href.substring(1)).body == 'Shared badge notes'
+        }
+
+        when:
+        if (sharing == 'learning path') {
+            admin.deleteShared(sourceSkill.projectId, sourceSkill.skillId, contextSkill.projectId)
+        } else {
+            // Published badges cannot be disabled; remove this project's membership instead.
+            admin.removeSkillFromGlobalBadge(contextSkill.projectId, badge.badgeId, contextSkill.skillId)
+        }
+        Map revokedHistory = proxyJson(admin, token, HttpMethod.GET, 'api/quizAttempts?quizNameQuery=&limit=10&page=1&orderBy=started&ascending=true')
+
+        then:
+        proxyRequest(admin, token, HttpMethod.GET, "api/quizzes/${quiz.quizId}").statusCode == HttpStatus.FORBIDDEN
+        proxyRequest(admin, token, HttpMethod.GET, "api/quizAttempts/${attempt.id}").statusCode == HttpStatus.FORBIDDEN
+        revokedHistory.count == 0
+        revokedHistory.totalCount == 0
+        revokedHistory.data == []
+        learner.getCurrentUserQuizAttempts().totalCount == 1
+        learner.getSingleSkillSummaryForCurrentUser(sourceSkill.projectId, sourceSkill.skillId).points == 100
+        if (badgeAttachment) {
+            assert proxyRequest(admin, token, HttpMethod.GET, badgeAttachment.href.substring(1)).statusCode == HttpStatus.FORBIDDEN
+        }
+
+        where:
+        sharing << ['learning path', 'global badge', 'global badge with explicit share']
+    }
+
+    private ResponseEntity<String> proxyRequest(SkillsService client, String token, HttpMethod method, String path, Object body = null) {
+        client.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${token}"
+        try {
+            return client.wsHelper.rawRequest(method, path, body)
+        } finally {
+            client.wsHelper.restTemplateWrapper.authenticationToken = null
+        }
+    }
+
+    private Map proxyJson(SkillsService client, String token, HttpMethod method, String path, Object body = null) {
+        ResponseEntity<String> response = proxyRequest(client, token, method, path, body)
+        assert response.statusCode == HttpStatus.OK
+        return new JsonSlurper().parseText(response.body) as Map
     }
 
     def "get quiz attempts - multiple associated skills"() {

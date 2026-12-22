@@ -18,6 +18,7 @@ package skills.quizLoading
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
+import skills.auth.ProxyTokenAuthorizationService
 import skills.auth.UserInfo
 import skills.auth.UserInfoService
 import skills.controller.result.model.QuizAttemptRowResult
@@ -31,6 +32,9 @@ class QuizAssociatedSkillsService {
 
     @Autowired
     UserInfoService userInfoService
+
+    @Autowired
+    ProxyTokenAuthorizationService proxyTokenAuthorizationService
 
     @Autowired
     QuizToSkillDefRepo quizToSkillDefRepo
@@ -49,6 +53,11 @@ class QuizAssociatedSkillsService {
     List<QuizAttemptRowResult.AssociatedSkill> getAssociatedSkills(List<String> quizIds) {
         UserInfo requester = userInfoService.currentUser
         List<QuizToSkillDefRepo.AssociatedSkill> associatedSkills = quizToSkillDefRepo.findAssociatedSkillsWhereQuizIdIn(quizIds)
+        if (requester?.proxied) {
+            associatedSkills = associatedSkills.findAll { QuizToSkillDefRepo.AssociatedSkill skill ->
+                proxyTokenAuthorizationService.canAccessSharedSkill(requester, skill.projectId, skill.skillId)
+            }
+        }
 
         List<QuizAttemptRowResult.AssociatedSkill> res = null
         if (associatedSkills) {

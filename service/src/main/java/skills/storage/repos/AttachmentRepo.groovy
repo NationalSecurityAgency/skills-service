@@ -28,6 +28,22 @@ interface AttachmentRepo extends CrudRepository<Attachment, Integer> {
     @Nullable
     Attachment findByUuid(String uuid)
 
+    interface AttachmentScope {
+        @Nullable
+        String getProjectId()
+
+        @Nullable
+        String getQuizId()
+
+        @Nullable
+        String getSkillId()
+    }
+
+    @Nullable
+    @Query('''select attachment.projectId as projectId, attachment.quizId as quizId, attachment.skillId as skillId
+            from Attachment attachment where attachment.uuid = ?1''')
+    AttachmentScope findScopeByUuid(String uuid)
+
     List<Attachment> findByUuidIn(List<String> uuid)
 
     @Modifying

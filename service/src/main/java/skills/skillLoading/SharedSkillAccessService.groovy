@@ -58,10 +58,23 @@ class SharedSkillAccessService {
     ReadAccess resolveReadAccess(String projectId, String sourceProjectId, String skillId) {
         skillsDepsService.validateProjectAccess(projectId)
         skillsDepsService.validateProjectAccess(sourceProjectId)
+        ReadAccess access = resolveAccessibleReadAccess(projectId, sourceProjectId, skillId)
+        SkillsValidator.isTrue(access != null,
+                'The shared skill must be associated with this project through a Learning Path or Global Badge', projectId, skillId)
+        return access
+    }
+
+    @Transactional(readOnly = true)
+    ReadAccess getReadAccess(String projectId, String sourceProjectId, String skillId) {
+        // Filtering a collection must not throw and mark its caller's transaction rollback-only.
+        if (!skillsDepsService.canAccessProject(projectId) || !skillsDepsService.canAccessProject(sourceProjectId)) return null
+        return resolveAccessibleReadAccess(projectId, sourceProjectId, skillId)
+    }
+
+    private ReadAccess resolveAccessibleReadAccess(String projectId, String sourceProjectId, String skillId) {
         SkillDef skill = skillDefRepo.findByProjectIdAndSkillIdIgnoreCaseAndTypeIn(sourceProjectId, skillId,
                 [SkillDef.ContainerType.Skill, SkillDef.ContainerType.SkillsGroup])
-        SkillsValidator.isTrue(skill != null,
-                'The shared skill must be associated with this project through a Learning Path or Global Badge', projectId, skillId)
+        if (!skill) return null
         if (dependencyValidator.isExplicitlyShared(projectId, skill)) return ReadAccess.ExplicitShare
         if (globalBadgesService.checkIfSkillBelongsToBadgeThatThisProjectIsPartOf(projectId, sourceProjectId, skill.skillId)) {
             return ReadAccess.AssociatedGlobalBadge
@@ -72,9 +85,7 @@ class SharedSkillAccessService {
         // Legacy globally visible badge content remains readable, but does not grant access to learner records.
         boolean inherited = globalBadgesService.isSkillUsedInGlobalBadge(skill.id) ||
                 (!direct && isVisibleInheritedPrerequisite(projectId, sourceProjectId, skillId))
-        SkillsValidator.isTrue(inherited,
-                'The shared skill must be associated with this project through a Learning Path or Global Badge', projectId, skillId)
-        return ReadAccess.Inherited
+        return inherited ? ReadAccess.Inherited : null
     }
 
     private boolean isVisibleInheritedPrerequisite(String projectId, String sourceProjectId, String skillId) {

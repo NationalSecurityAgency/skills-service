@@ -228,14 +228,21 @@ interface UserQuizAttemptRepo extends JpaRepository<UserQuizAttempt, Long> {
             attempts.quizDefinitionRefId = quizDef.id and
             attempts.status != 'INPROGRESS' and
             lower(quizDef.name) LIKE lower(CONCAT('%', :quizNameQuery, '%')) and 
-            ((ucSetting.value is null or lower(ucSetting.value) = 'false') or :isUserUCMember = true)
+            ((ucSetting.value is null or lower(ucSetting.value) = 'false') or :isUserUCMember = true) and
+            (:restrictToProject = false or quizDef.quizId in :proxyQuizIds)
      ''')
     @Nullable
     Page<MyQuizAttempt> findUserQuizAttempts(
             @Param('userId') String userId,
             @Param('quizNameQuery') String quizNameQuery,
             @Param('isUserUCMember') Boolean isUserUCMember,
+            @Param('restrictToProject') boolean restrictToProject,
+            @Param('proxyQuizIds') List<String> proxyQuizIds,
             PageRequest pageRequest)
+
+    @Query('''select distinct quiz.quizId from UserQuizAttempt attempt, QuizDef quiz
+            where attempt.userId = ?1 and attempt.quizDefinitionRefId = quiz.id and attempt.status != 'INPROGRESS' ''')
+    List<String> findDistinctQuizIdsByUserId(String userId)
 
     @Nullable
     @Query('''select quizAttempt from UserQuizAttempt quizAttempt where quizAttempt.quizDefinitionRefId = ?1 and quizAttempt.status in ?2''')
