@@ -44,6 +44,7 @@ import skills.controller.result.model.QuizAttemptRowResult
 import skills.controller.result.model.QuizSkillResult
 import skills.controller.result.model.TableResult
 import skills.quizLoading.model.*
+import skills.services.AccessSettingsStorageService
 import skills.services.CustomValidationResult
 import skills.services.CustomValidator
 import skills.services.LockingService
@@ -152,6 +153,9 @@ class QuizRunService {
 
     @Autowired
     InviteOnlyProjectService inviteOnlyProjectService
+
+    @Autowired
+    AccessSettingsStorageService accessSettingsStorageService
 
     @Autowired
     SkillEventsSupportRepo skillEventsSupportRepo
@@ -1220,12 +1224,20 @@ class QuizRunService {
     }
 
     private SkillEventResult reportSkill(String projectId, String skillId, String userId, Date incomingSkillDate) {
-        SkillEventResult skillEventResult = null
-        if (meetsProjectCommunityRequirement(userId, projectId)) {
-            skillEventResult = skillEventsService.reportSkill(projectId, skillId, userId, false, incomingSkillDate,
-                    new SkillEventsService.SkillApprovalParams(disableChecks: true, isFromPassingQuiz: true))
+        if (!canEarnQuizSkillCredit(userId, projectId)) {
+            return null
         }
-        return skillEventResult
+        return skillEventsService.reportSkill(projectId, skillId, userId, false, incomingSkillDate,
+                new SkillEventsService.SkillApprovalParams(disableChecks: true, isFromPassingQuiz: true))
+    }
+
+    private boolean canEarnQuizSkillCredit(String userId, String projectId) {
+        if (!meetsProjectCommunityRequirement(userId, projectId)) {
+            return false
+        }
+        // Grading and prerequisite awards may be performed by someone other than the learner.
+        return !inviteOnlyProjectService.isInviteOnlyProject(projectId) || (!userInfoService.currentUser?.proxied &&
+                (inviteOnlyProjectService.canUserAccess(projectId, userId) || accessSettingsStorageService.isRoot(userId)))
     }
 
     private boolean meetsProjectCommunityRequirement(String userId, String projectId) {

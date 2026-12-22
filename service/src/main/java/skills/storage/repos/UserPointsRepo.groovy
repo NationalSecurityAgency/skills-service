@@ -38,6 +38,22 @@ import java.util.stream.Stream
 @CompileStatic
 interface UserPointsRepo extends CrudRepository<UserPoints, Integer> {
 
+    // Keep the invite-only check consistent across the native quiz credit backfill queries.
+    static final String QUIZ_CREDIT_PROJECT_ACCESS = '''
+               and (not exists (
+                     select 1 from settings s
+                     where lower(s.project_id) = lower(skill.project_id) and s.setting = 'invite_only'
+                       and s.type = 'Project' and s.setting_group is null and s.user_ref_id is null
+                       and lower(s.value) in ('true', 'enabled', 'enable', 'on')
+                    ) or exists (
+                      select 1 from user_roles ur
+                      where ur.user_id = q_attempt.user_id
+                        and (ur.role_name = 'ROLE_SUPER_DUPER_USER'
+                             or (ur.project_id = skill.project_id
+                                 and ur.role_name in ('ROLE_PRIVATE_PROJECT_USER', 'ROLE_PROJECT_ADMIN')))
+                    ))
+    '''
+
     @Nullable
     UserPoints findByProjectIdAndUserIdAndSkillId(String projectId, String userId, @Nullable String skillId)
 
@@ -154,8 +170,8 @@ interface UserPointsRepo extends CrudRepository<UserPoints, Integer> {
                 ''', nativeQuery = true)
     void copySingleUserSkillUserPointsToTheImportedProjects(@Param('userId') String userId, @Param('toProjectId') String toProjectId, @Param('fromSkillRefIds') List<Integer> fromSkillRefIds)
 
-    @Modifying
-    @Query(value = '''insert into user_points (user_id, project_id, skill_ref_id, skill_id, points, created, updated)
+    static final String INSERT_QUIZ_SKILL_POINTS = '''
+            insert into user_points (user_id, project_id, skill_ref_id, skill_id, points, created, updated)
             select q_attempt.user_id     as user_id,
                    skill.project_id      as project_id,
                    skill.id              as skill_ref_id,
@@ -172,6 +188,7 @@ interface UserPointsRepo extends CrudRepository<UserPoints, Integer> {
               and skill.id = :skillRefId
               and q_to_s.quiz_ref_id = q_attempt.quiz_definition_ref_id
               and q_to_s.skill_ref_id = skill.id
+               ''' + QUIZ_CREDIT_PROJECT_ACCESS + '''
               and (not exists(
                     select 1
                     from settings s
@@ -213,11 +230,10 @@ interface UserPointsRepo extends CrudRepository<UserPoints, Integer> {
                     from user_points innerUP
                     where skill.id = innerUP.skill_ref_id
                       and q_attempt.user_id = innerUP.user_id
-                )''', nativeQuery = true)
-    void createSkillUserPointsFromPassedQuizzes(@Param('quizRefId') Integer quizRefId, @Param('skillRefId') Integer skillRefId, @Param('userCommunityUserTagKey') String userCommunityUserTagKey, @Param('userCommunityUserTagValue') String userCommunityUserTagValue)
+                 )'''
 
-    @Modifying
-    @Query(value = '''insert into user_points (user_id, project_id, skill_ref_id, skill_id, points, created, updated)
+    static final String INSERT_COPIED_PROJECT_QUIZ_POINTS = '''
+            insert into user_points (user_id, project_id, skill_ref_id, skill_id, points, created, updated)
             select q_attempt.user_id     as user_id,
                    skill.project_id      as project_id,
                    skill.id              as skill_ref_id,
@@ -232,6 +248,7 @@ interface UserPointsRepo extends CrudRepository<UserPoints, Integer> {
               and skill.project_id = :projectId
               and q_to_s.quiz_ref_id = q_attempt.quiz_definition_ref_id
               and q_to_s.skill_ref_id = skill.id
+               ''' + QUIZ_CREDIT_PROJECT_ACCESS + '''
               and (not exists(
                     select 1
                     from settings s
@@ -273,11 +290,10 @@ interface UserPointsRepo extends CrudRepository<UserPoints, Integer> {
                     from user_points innerUP
                     where skill.id = innerUP.skill_ref_id
                       and q_attempt.user_id = innerUP.user_id
-                )''', nativeQuery = true)
-    void createSkillUserPointsFromPassedQuizzesForProject(@Param('projectId') String projectId, @Param('userCommunityUserTagKey') String userCommunityUserTagKey, @Param('userCommunityUserTagValue') String userCommunityUserTagValue)
+                 )'''
 
-    @Modifying
-    @Query(value = '''insert into user_performed_skill (user_id, project_id, skill_ref_id, skill_id, performed_on)
+    static final String INSERT_QUIZ_SKILL_PERFORMANCES = '''
+            insert into user_performed_skill (user_id, project_id, skill_ref_id, skill_id, performed_on)
             select q_attempt.user_id     as user_id,
                    skill.project_id      as project_id,
                    skill.id              as skill_ref_id,
@@ -292,6 +308,7 @@ interface UserPointsRepo extends CrudRepository<UserPoints, Integer> {
               and skill.id = :skillRefId
               and q_to_s.quiz_ref_id = q_attempt.quiz_definition_ref_id
               and q_to_s.skill_ref_id = skill.id
+               ''' + QUIZ_CREDIT_PROJECT_ACCESS + '''
               and (not exists(
                     select 1
                     from settings s
@@ -333,11 +350,10 @@ interface UserPointsRepo extends CrudRepository<UserPoints, Integer> {
                     from user_performed_skill innerUP
                     where skill.id = innerUP.skill_ref_id
                       and q_attempt.user_id = innerUP.user_id
-                );''', nativeQuery = true)
-    void createUserPerformedEntriesFromPassedQuizzes(@Param('quizRefId') Integer quizRefId, @Param('skillRefId') Integer skillRefId, @Param('userCommunityUserTagKey') String userCommunityUserTagKey, @Param('userCommunityUserTagValue') String userCommunityUserTagValue)
+                 )'''
 
-    @Modifying
-    @Query(value = '''insert into user_performed_skill (user_id, project_id, skill_ref_id, skill_id, performed_on)
+    static final String INSERT_COPIED_PROJECT_QUIZ_PERFORMANCES = '''
+            insert into user_performed_skill (user_id, project_id, skill_ref_id, skill_id, performed_on)
             select q_attempt.user_id     as user_id,
                    skill.project_id      as project_id,
                    skill.id              as skill_ref_id,
@@ -350,6 +366,7 @@ interface UserPointsRepo extends CrudRepository<UserPoints, Integer> {
               and skill.project_id = :projectId
               and q_to_s.quiz_ref_id = q_attempt.quiz_definition_ref_id
               and q_to_s.skill_ref_id = skill.id
+               ''' + QUIZ_CREDIT_PROJECT_ACCESS + '''
               and (not exists(
                     select 1
                     from settings s
@@ -391,11 +408,10 @@ interface UserPointsRepo extends CrudRepository<UserPoints, Integer> {
                     from user_performed_skill innerUP
                     where skill.id = innerUP.skill_ref_id
                       and q_attempt.user_id = innerUP.user_id
-                );''', nativeQuery = true)
-    void createUserPerformedEntriesFromPassedQuizzesForProject(@Param('projectId') String projectId, @Param('userCommunityUserTagKey') String userCommunityUserTagKey, @Param('userCommunityUserTagValue') String userCommunityUserTagValue)
+                 )'''
 
-    @Modifying
-    @Query(value = '''insert into user_achievement (user_id, project_id, skill_ref_id, skill_id, points_when_achieved, notified, achieved_on)
+    static final String INSERT_QUIZ_SKILL_ACHIEVEMENTS = '''
+            insert into user_achievement (user_id, project_id, skill_ref_id, skill_id, points_when_achieved, notified, achieved_on)
             select q_attempt.user_id     as user_id,
                    skill.project_id      as project_id,
                    skill.id              as skill_ref_id,
@@ -412,6 +428,7 @@ interface UserPointsRepo extends CrudRepository<UserPoints, Integer> {
               and skill.id = :skillRefId
               and q_to_s.quiz_ref_id = q_attempt.quiz_definition_ref_id
               and q_to_s.skill_ref_id = skill.id
+               ''' + QUIZ_CREDIT_PROJECT_ACCESS + '''
               and (not exists(
                     select 1
                     from settings s
@@ -453,11 +470,10 @@ interface UserPointsRepo extends CrudRepository<UserPoints, Integer> {
                     from user_achievement innerUP
                     where skill.id = innerUP.skill_ref_id
                       and q_attempt.user_id = innerUP.user_id
-                );''', nativeQuery = true)
-    void createUserAchievementsFromPassedQuizzes(@Param('quizRefId') Integer quizRefId, @Param('skillRefId') Integer skillRefId, @Param('userCommunityUserTagKey') String userCommunityUserTagKey, @Param('userCommunityUserTagValue') String userCommunityUserTagValue)
+                 )'''
 
-    @Modifying
-    @Query(value = '''insert into user_achievement (user_id, project_id, skill_ref_id, skill_id, points_when_achieved, notified, achieved_on)
+    static final String INSERT_COPIED_PROJECT_QUIZ_ACHIEVEMENTS = '''
+            insert into user_achievement (user_id, project_id, skill_ref_id, skill_id, points_when_achieved, notified, achieved_on)
             select q_attempt.user_id     as user_id,
                    skill.project_id      as project_id,
                    skill.id              as skill_ref_id,
@@ -472,6 +488,7 @@ interface UserPointsRepo extends CrudRepository<UserPoints, Integer> {
               and skill.project_id = :projectId
               and q_to_s.quiz_ref_id = q_attempt.quiz_definition_ref_id
               and q_to_s.skill_ref_id = skill.id
+               ''' + QUIZ_CREDIT_PROJECT_ACCESS + '''
               and (not exists(
                     select 1
                     from settings s
@@ -513,8 +530,87 @@ interface UserPointsRepo extends CrudRepository<UserPoints, Integer> {
                     from user_achievement innerUP
                     where skill.id = innerUP.skill_ref_id
                       and q_attempt.user_id = innerUP.user_id
-                );''', nativeQuery = true)
-    void createUserAchievementsFromPassedQuizzesForProject(@Param('projectId') String projectId, @Param('userCommunityUserTagKey') String userCommunityUserTagKey, @Param('userCommunityUserTagValue') String userCommunityUserTagValue)
+                 )'''
+
+    static final String INSERT_QUIZ_SKILL_EVENTS = '''
+            insert into user_events (user_id, project_id, skill_ref_id, event_time, event_type, count, week_number)
+            select q_attempt.user_id     as user_id,
+                   skill.project_id      as project_id,
+                   skill.id              as skill_ref_id,
+                   DATE_TRUNC('day', q_attempt.completed)   as event_time,
+                   'DAILY'               as event_type,
+                   1                     as count,
+                   trunc((extract(epoch from date_trunc('week',q_attempt.completed)))/604800) as weeks
+            from user_quiz_attempt q_attempt,
+                 quiz_to_skill_definition q_to_s,
+                 skill_definition skill
+            where q_attempt.status = 'PASSED'
+              and q_attempt.id = (select inner_attempt.id from user_quiz_attempt inner_attempt where inner_attempt.quiz_definition_ref_id = :quizRefId and q_attempt.user_id = inner_attempt.user_id order by inner_attempt.updated desc limit 1)
+              and q_attempt.quiz_definition_ref_id = :quizRefId
+              and skill.id = :skillRefId
+              and q_to_s.quiz_ref_id = q_attempt.quiz_definition_ref_id
+              and q_to_s.skill_ref_id = skill.id
+              ''' + QUIZ_CREDIT_PROJECT_ACCESS + '''
+              and (not exists(
+                    select 1
+                    from settings s
+                    where s.project_id = skill.project_id
+                      and s.setting = 'user_community' and s.value = 'true'
+                   ) or (exists(
+                    select 1
+                    from user_tags ut
+                    where ut.user_id = q_attempt.user_id
+                      and ut.key = :userCommunityUserTagKey and ut.value = :userCommunityUserTagValue
+                   )))
+              and not exists (
+                  select 1
+                  FROM skill_definition sdParent,
+                       skill_relationship_definition srd,
+                       skill_definition sdChild
+                       LEFT JOIN user_achievement ua
+                         ON sdChild.project_id = ua.project_id AND sdChild.skill_id = ua.skill_id AND ua.user_id = q_attempt.user_id
+                  WHERE srd.parent_ref_id = sdParent.id
+                    AND srd.child_ref_id = sdChild.id
+                    AND srd.type = 'Dependence'
+                    AND (
+                      sdParent.id = :skillRefId
+                      OR sdParent.id IN (
+                        SELECT badge.id
+                        FROM skill_definition badge,
+                             skill_relationship_definition badge_to_skill,
+                             skill_definition skill
+                        WHERE badge_to_skill.parent_ref_id = badge.id
+                          AND badge_to_skill.child_ref_id = skill.id
+                          AND badge_to_skill.type = 'BadgeRequirement'
+                          AND skill.id = :skillRefId
+                      )
+                    )
+                    AND ua.skill_id IS NULL
+                )
+              and not exists(
+                    select 1
+                    from user_events innerUP
+                    where skill.id = innerUP.skill_ref_id
+                      and q_attempt.user_id = innerUP.user_id
+                )'''
+
+    // Use one database snapshot for all credit records, including the learner's project access.
+    @Modifying
+    @Query(value = 'with performances as (' + INSERT_QUIZ_SKILL_PERFORMANCES +
+                   '), points as (' + INSERT_QUIZ_SKILL_POINTS +
+                   '), achievements as (' + INSERT_QUIZ_SKILL_ACHIEVEMENTS + ') ' +
+                   INSERT_QUIZ_SKILL_EVENTS, nativeQuery = true)
+    void backfillQuizSkillCredit(@Param('quizRefId') Integer quizRefId, @Param('skillRefId') Integer skillRefId,
+                                @Param('userCommunityUserTagKey') String userCommunityUserTagKey,
+                                @Param('userCommunityUserTagValue') String userCommunityUserTagValue)
+
+    @Modifying
+    @Query(value = 'with performances as (' + INSERT_COPIED_PROJECT_QUIZ_PERFORMANCES +
+                   '), points as (' + INSERT_COPIED_PROJECT_QUIZ_POINTS + ') ' +
+                   INSERT_COPIED_PROJECT_QUIZ_ACHIEVEMENTS, nativeQuery = true)
+    void backfillCopiedProjectQuizCredit(@Param('projectId') String projectId,
+                                         @Param('userCommunityUserTagKey') String userCommunityUserTagKey,
+                                         @Param('userCommunityUserTagValue') String userCommunityUserTagValue)
 
     @Modifying
     @Query(value = '''INSERT INTO user_points(user_id, points, project_id)
