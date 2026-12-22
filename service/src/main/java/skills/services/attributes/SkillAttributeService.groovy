@@ -104,6 +104,7 @@ class SkillAttributeService {
         ))
     }
 
+    @Transactional
     void saveExpirationAttrs(String projectId, String skillId, ExpirationAttrs skillExpirationAttrs) {
         skillExpirationAttrs.calendarCycleCutoff = null
         userActionsHistoryService.saveUserAction(new UserActionInfo(
