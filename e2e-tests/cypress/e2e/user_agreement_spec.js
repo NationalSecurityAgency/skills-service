@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 describe('User Agreement Specs', ()=> {
+    let releaseProjectConfig;
+
    beforeEach(() => {
        cy.register('user1@fake.fake', 'password1', false);
        cy.logout();
@@ -28,6 +30,11 @@ describe('User Agreement Specs', ()=> {
        });
 
    });
+
+    afterEach(() => {
+        releaseProjectConfig?.();
+        releaseProjectConfig = undefined;
+    });
 
    it('user must acknowledge user agreement after logging in', () => {
        cy.request('POST', '/root/saveSystemSettings', {
@@ -97,6 +104,48 @@ describe('User Agreement Specs', ()=> {
         cy.wait('@loadUserAgreement');
         cy.contains('User Agreement').should('be.visible');
         cy.get('[data-cy=userAgreement]').should('be.visible');
+    });
+
+    it('requires the user agreement before dashboard navigation while a skill deep link loads', () => {
+        cy.createProject(1);
+        cy.createSubject(1, 1);
+        cy.createSkill(1, 1, 1);
+        cy.enableProdMode(1);
+        cy.request('POST', '/root/saveSystemSettings', {
+            publicUrl: 'http://foo.bar',
+            userAgreement: '# Dashboard user agreement'
+        });
+        cy.logout();
+        cy.login('user1@fake.fake', 'password1');
+
+        const configGate = new Cypress.Promise((resolve) => { releaseProjectConfig = resolve; });
+        let configHeld = false;
+        cy.intercept({ method: 'GET', pathname: '/public/clientDisplay/config', query: { projectId: 'proj1' }, times: 1 }, (req) => {
+            req.continue(() => {
+                configHeld = true;
+                return configGate;
+            });
+        }).as('projectConfig');
+
+        const skillPath = '/progress-and-rankings/projects/proj1/subjects/subj1/skills/skill1';
+        cy.visit(skillPath);
+        cy.wrap(null).should(() => expect(configHeld, 'project configuration response held').to.be.true);
+        cy.location().should((location) => {
+            expect(location.pathname).to.eq('/user-agreement');
+            expect(new URLSearchParams(location.search).get('redirect')).to.eq(skillPath);
+        });
+        cy.get('[data-cy="userAgreement"]').should('be.visible').and('contain.text', 'Dashboard user agreement');
+
+        // The logo attempts to navigate home while the original project response is still held.
+        cy.get('[data-cy="skillTreeLogo"]').click();
+        cy.location().should((location) => {
+            expect(location.pathname).to.eq('/user-agreement');
+            expect(location.search).to.eq('');
+        });
+        cy.get('[data-cy="userAgreement"]').should('be.visible');
+
+        cy.then(() => releaseProjectConfig());
+        cy.wait('@projectConfig');
     });
 
     it('rejecting user agreement returns user to login page', () => {

@@ -45,6 +45,7 @@ export const useSkillsDisplayAttributesState = defineStore('skillsDisplayAttribu
   // Shared native/preview pages can change project or displayed user. Embedded
   // displays have a fixed learner; their recovery explicitly invalidates this cache.
   const configContext = computed(() => JSON.stringify([serviceUrl.value, projectId.value, userId.value, auth.userInfo?.userId]))
+  const hasCurrentConfig = computed(() => config.value.configForContext === configContext.value)
   const invalidateConfig = () => {
     configRevision += 1
     config.value = {}
@@ -60,15 +61,12 @@ export const useSkillsDisplayAttributesState = defineStore('skillsDisplayAttribu
   // loading. Cache invalidation must not start a competing identity-change request.
   const loadConfigStateIfNeeded = (optionalToPathObj = null, requestConfig = {}) => {
     if (skillsDisplayInfo.isSkillsDisplayPath(optionalToPathObj)) {
-      if (route.params.projectId) {
-        projectId.value = route.params.projectId
-      }
-      if (optionalToPathObj && optionalToPathObj.params.projectId) {
-        projectId.value = optionalToPathObj.params.projectId
+      const nextProjectId = optionalToPathObj?.params.projectId || route.params.projectId
+      if (nextProjectId) {
+        projectId.value = nextProjectId
       }
 
-      const sameContext = projectId.value && config.value.configForContext === configContext.value
-      if (!sameContext) {
+      if (!projectId.value || !hasCurrentConfig.value) {
         log.debug(`loadConfigStateIfNeeded for [${projectId.value}]`)
         return loadConfigState(requestConfig)
       }
@@ -89,7 +87,7 @@ export const useSkillsDisplayAttributesState = defineStore('skillsDisplayAttribu
     }).then((result) => {
       if (revision === configRevision) {
         config.value = { ...result.data, configForContext: context }
-      } else if (auth.userInfo && skillsDisplayInfo.isSkillsDisplayPath()) {
+      } else if (!hasCurrentConfig.value && auth.userInfo && skillsDisplayInfo.isSkillsDisplayPath()) {
         return loadConfigState(requestConfig)
       }
     }).finally(() => {
@@ -150,6 +148,7 @@ export const useSkillsDisplayAttributesState = defineStore('skillsDisplayAttribu
     loadConfigStateIfNeeded,
     invalidateConfig,
     loadingConfig,
+    hasCurrentConfig,
     displayProjectDescription,
     levelDisplayName,
     levelDisplayNamePlural,
