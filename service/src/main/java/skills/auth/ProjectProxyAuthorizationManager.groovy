@@ -29,6 +29,7 @@ import org.springframework.security.web.servlet.util.matcher.PathPatternRequestM
 import org.springframework.security.web.util.matcher.OrRequestMatcher
 import org.springframework.security.web.util.matcher.RequestMatcher
 import org.springframework.stereotype.Component
+import skills.skillLoading.SharedSkillAccessService
 import skills.storage.repos.AttachmentRepo
 import skills.storage.repos.QuizToSkillDefRepo
 
@@ -78,6 +79,9 @@ class ProjectProxyAuthorizationManager implements AuthorizationManager<RequestAu
     @Autowired
     QuizToSkillDefRepo quizToSkillDefRepo
 
+    @Autowired
+    SharedSkillAccessService sharedSkillAccessService
+
     @Override
     boolean matches(HttpServletRequest request) {
         Authentication authentication = SecurityContextHolder.context.authentication
@@ -125,6 +129,12 @@ class ProjectProxyAuthorizationManager implements AuthorizationManager<RequestAu
             // Catalog imports share the linked skill's configured media. Source access checks still apply.
             if (attachmentRepo.existsByUuidAndProjectId(uuid, user.proxyingSystemId) ||
                     attachmentRepo.existsByUuidForImportedSkillMedia(uuid, user.proxyingSystemId)) {
+                return new AuthorizationDecision(true)
+            }
+            // A learning-path share exposes the configured slides, not other source attachments.
+            Integer slideSkillRefId = attachmentRepo.findSkillRefIdForConfiguredSlides(uuid)
+            if (slideSkillRefId != null && sharedSkillAccessService.canReadExplicitlySharedPrerequisite(
+                    user.proxyingSystemId, user.username, slideSkillRefId)) {
                 return new AuthorizationDecision(true)
             }
             return authorizeQuizRoute(request, user,

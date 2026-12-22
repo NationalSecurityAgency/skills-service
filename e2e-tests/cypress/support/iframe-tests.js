@@ -35,6 +35,23 @@ export const useIframeParentFixture = () => {
   });
 };
 
+export const authenticateIframeWithProjectSecret = (projectId, learnerId) => {
+  // Simulate the host backend: the iframe receives only the token, and there is no SkillTree browser session.
+  cy.request({ url: `/admin/projects/${projectId}/clientSecret`, log: false }).then(({ body: clientSecret }) => {
+    cy.logout();
+    return cy.request({
+      method: 'POST',
+      url: 'http://localhost:8080/oauth/token',
+      headers: { Authorization: `Basic ${btoa(`${projectId}:${clientSecret}`)}` },
+      form: true,
+      body: { grant_type: 'client_credentials', proxy_user: learnerId },
+      log: false,
+    });
+  }).then(({ body }) => {
+    cy.intercept('GET', '/__e2e/skills-display-token', { body, log: false });
+  });
+};
+
 export const assertHome = (compact = false) => cy.wrapIframe().should((body) => {
   const $body = Cypress.$(body);
   expect($body.find('[data-cy="subjectTile-subj1"] [data-cy="subjectTileBtn"]')).to.be.visible;

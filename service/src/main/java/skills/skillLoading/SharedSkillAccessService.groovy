@@ -50,6 +50,12 @@ class SharedSkillAccessService {
     }
 
     @Transactional(readOnly = true)
+    boolean canReadExplicitlySharedPrerequisite(String projectId, String userId, Integer skillRefId) {
+        return skillsDepsService.canAccessProject(projectId) &&
+                dependencyValidator.readableSharedPrerequisiteIds(projectId, userId).contains(skillRefId)
+    }
+
+    @Transactional(readOnly = true)
     boolean validateReadAccess(String projectId, String sourceProjectId, String skillId) {
         return resolveReadAccess(projectId, sourceProjectId, skillId) == ReadAccess.Inherited
     }

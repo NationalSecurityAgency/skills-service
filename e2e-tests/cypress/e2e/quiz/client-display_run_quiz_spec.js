@@ -17,7 +17,7 @@ import dayjs from 'dayjs';
 import relativeTimePlugin from 'dayjs/plugin/relativeTime';
 import advancedFormatPlugin from 'dayjs/plugin/advancedFormat';
 import moment from "moment-timezone";
-import { useIframeParentFixture } from '../../support/iframe-tests';
+import { authenticateIframeWithProjectSecret, useIframeParentFixture } from '../../support/iframe-tests';
 
 dayjs.extend(relativeTimePlugin);
 dayjs.extend(advancedFormatPlugin);
@@ -91,20 +91,7 @@ describe('Client Display Quiz Tests', () => {
             cy.createSubject(1, 1)
             cy.createSkill(1, 1, 1, { selfReportingType: 'Quiz', quizId: 'quiz1', pointIncrement: '150', numPerformToCompletion: 1 })
 
-            // Act as the host backend: exchange the project secret for a learner token.
-            cy.request({ url: '/admin/projects/proj1/clientSecret', log: false }).then(({ body: clientSecret }) => {
-                cy.logout()
-                return cy.request({
-                    method: 'POST',
-                    url: 'http://localhost:8080/oauth/token',
-                    headers: { Authorization: `Basic ${btoa(`proj1:${clientSecret}`)}` },
-                    form: true,
-                    body: { grant_type: 'client_credentials', proxy_user: 'embedded-quiz-learner' },
-                    log: false,
-                })
-            }).then(({ body }) => {
-                cy.intercept('GET', '/__e2e/skills-display-token', { body, log: false })
-            })
+            authenticateIframeWithProjectSecret('proj1', 'embedded-quiz-learner')
             cy.visit('/__e2e/skills-display-parent?delegatedAuth=true')
             cy.wrapIframe().find('[data-cy="subjectTile-subj1"] [data-cy="subjectTileBtn"]').click()
             cy.wrapIframe().find('[data-cy="skillProgress_index-0"] [data-cy="skillProgressTitle"]').click()

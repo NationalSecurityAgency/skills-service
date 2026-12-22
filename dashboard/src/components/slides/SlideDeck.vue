@@ -15,6 +15,7 @@ limitations under the License.
 */
 <script setup lang="ts">
 import {ref, onMounted, watch, computed, shallowRef, onUnmounted, isReadonly, useTemplateRef} from 'vue';
+import axios from 'axios';
 import { useFullscreen } from '@vueuse/core'
 import * as pdfjsLib from 'pdfjs-dist';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
@@ -26,6 +27,7 @@ import {useSkillsAnnouncer} from "@/common-components/utilities/UseSkillsAnnounc
 import PrevNextBtns from "@/components/slides/PrevNextBtns.vue";
 import { useExportUtil } from '@/components/utils/UseExportUtil.js';
 import { useResizeSupport } from '@/components/slides/UseResizeSupport.js';
+import SkillsClientPath from '@/router/SkillsClientPath.js';
 
 const props = defineProps({
   slidesId: {
@@ -141,9 +143,16 @@ const handleKeyDown = (e) => {
   }
 };
 
-const loadPdf = () => {
-  const documentUrl = new URL(props.pdfUrl, window.location.href).href;
-  const loadingTask = pdfjsLib.getDocument({ url: documentUrl, docBaseUrl: documentUrl });
+const loadPdf = async () => {
+  const documentUrl = new URL(props.pdfUrl, window.location.href);
+  const isEmbeddedAttachment = SkillsClientPath.isSkillsClientIframePath() &&
+      documentUrl.origin === window.location.origin && !documentUrl.username && !documentUrl.password &&
+      documentUrl.pathname.startsWith('/api/download/');
+  // PDF.js fetches URLs outside Axios, so embedded attachments must use the display's authenticated client.
+  const source = isEmbeddedAttachment
+      ? { data: (await axios.get<ArrayBuffer>(documentUrl.href, { responseType: 'arraybuffer' })).data }
+      : { url: documentUrl.href };
+  const loadingTask = pdfjsLib.getDocument({ ...source, docBaseUrl: documentUrl.href });
   return loadingTask.promise.then((pdf) => {
     pdfDoc.value = pdf;
     linkService.setDocument(pdf);

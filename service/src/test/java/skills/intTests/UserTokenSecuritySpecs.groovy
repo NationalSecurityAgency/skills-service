@@ -387,6 +387,60 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         bearerGet(learner, token, slidesUrl.substring(1)).statusCode == HttpStatus.FORBIDDEN
     }
 
+    def "a project token can download only the configured slides of an explicitly shared learning path prerequisite"() {
+        List<SkillsService> users = getRandomUserServices(3)
+        SkillsService sourceAdmin = users[0]
+        SkillsService viewingAdmin = users[1]
+        SkillsService learner = users[2]
+        Map sourceProject = SkillsFactory.createProject(1)
+        Map viewingProject = SkillsFactory.createProject(2)
+        Map sourceSkill = SkillsFactory.createSkill(1, 1, 1, 1, 10)
+        Map viewingSkill = SkillsFactory.createSkill(2, 1, 1, 1, 10)
+        sourceAdmin.createProjectAndSubjectAndSkills(sourceProject, SkillsFactory.createSubject(1, 1), [sourceSkill])
+        viewingAdmin.createProjectAndSubjectAndSkills(viewingProject, SkillsFactory.createSubject(2, 1), [viewingSkill])
+        Resource slides = new ClassPathResource('/testSlides/test-slides-1.pdf')
+        String slidesUrl = sourceAdmin.saveSlidesAttributes(sourceProject.projectId, sourceSkill.skillId, [file: slides]).url
+        Map otherAttachment = sourceAdmin.uploadAttachment('other.pdf', 'Unshared attachment', sourceProject.projectId, sourceSkill.skillId)
+        sourceAdmin.shareSkill(sourceProject.projectId, sourceSkill.skillId, viewingProject.projectId)
+        String token = projectToken(viewingAdmin, viewingProject.projectId, learner.userName)
+        String downloadPath = "${slidesUrl.substring(1)}?alwaysReturnContentDispositionForPdf=true"
+
+        expect: 'sharing alone does not grant access to the file'
+        bearerGet(learner, token, downloadPath).statusCode == HttpStatus.FORBIDDEN
+
+        when: 'the shared skill is added to the viewing project’s learning path'
+        viewingAdmin.addLearningPathPrerequisite(viewingProject.projectId, viewingSkill.skillId, sourceProject.projectId, sourceSkill.skillId)
+        Map summary
+        ResponseEntity<byte[]> download
+        learner.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${token}"
+        try {
+            summary = learner.getCrossProjectSkillSummary(null, viewingProject.projectId, sourceProject.projectId, sourceSkill.skillId)
+            download = learner.wsHelper.restTemplateWrapper.getForEntity("${learner.wsHelper.skillsService}/${downloadPath}", byte[].class)
+        } finally {
+            learner.wsHelper.restTemplateWrapper.authenticationToken = null
+        }
+
+        then:
+        summary.slidesSummary.url == slidesUrl
+        download.statusCode == HttpStatus.OK
+        download.headers.contentDisposition.filename == 'test-slides-1.pdf'
+        download.body == slides.getFile().bytes
+        bearerGet(learner, token, "api/download/${otherAttachment.uuid}").statusCode == HttpStatus.FORBIDDEN
+
+        when: 'the source project becomes invite-only'
+        sourceAdmin.configuredProjectAsInviteOnly(sourceProject.projectId)
+
+        then:
+        bearerGet(learner, token, downloadPath).statusCode == HttpStatus.FORBIDDEN
+
+        when: 'the source project is public again but the learning path link is removed'
+        sourceAdmin.configuredProjectAsInviteOnly(sourceProject.projectId, false)
+        viewingAdmin.deleteLearningPathPrerequisite(viewingProject.projectId, viewingSkill.skillId, sourceProject.projectId, sourceSkill.skillId)
+
+        then:
+        bearerGet(learner, token, downloadPath).statusCode == HttpStatus.FORBIDDEN
+    }
+
     def "project proxy tokens can only load icon CSS for published global badges their project participates in"() {
         List<String> users = getRandomUsers(2)
         SkillsService owner = createService(users[0])

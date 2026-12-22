@@ -48,6 +48,17 @@ interface AttachmentRepo extends CrudRepository<Attachment, Integer> {
     boolean existsByUuidForImportedSkillMedia(@Param('uuid') String uuid, @Param('projectId') String projectId)
 
     @Nullable
+    @Query(value = '''select distinct source.id
+            from attachments attachment
+            join skill_definition source on lower(source.project_id) = lower(attachment.project_id)
+                and lower(source.skill_id) = lower(attachment.skill_id) and source.type = 'Skill'
+            join skill_attributes_definition slides on slides.skill_ref_id = source.id and slides.type = 'Slides'
+            where attachment.uuid = :uuid
+                and slides.attributes ->> 'internallyHostedAttachmentUuid' = attachment.uuid
+                and slides.attributes ->> 'url' = concat('/api/download/', attachment.uuid)''', nativeQuery = true)
+    Integer findSkillRefIdForConfiguredSlides(@Param('uuid') String uuid)
+
+    @Nullable
     @Query('select attachment.quizId from Attachment attachment where attachment.uuid = ?1 and attachment.projectId is null')
     String findQuizIdForAttachment(String uuid)
 
