@@ -152,6 +152,7 @@ class UserInfoController {
     @RequestMapping(value = "/userInfo", method = [RequestMethod.POST, RequestMethod.PUT], produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     RequestResult updateUserInfo(@RequestBody UserInfoRes userInfoReq) {
+        userInfoService.requireNonProxiedUser()
         UserInfo currentUser = loadCurrentUser(true)
         if (currentUser) {
             Map<String,String> actionAttributes = [:]

@@ -28,6 +28,8 @@ interface AttachmentRepo extends CrudRepository<Attachment, Integer> {
     @Nullable
     Attachment findByUuid(String uuid)
 
+    boolean existsByUuidAndProjectId(String uuid, String projectId)
+
     List<Attachment> findByUuidIn(List<String> uuid)
 
     @Modifying

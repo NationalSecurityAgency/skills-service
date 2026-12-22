@@ -19,9 +19,14 @@ import com.github.tomakehurst.wiremock.WireMockServer
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration
 import groovy.util.logging.Slf4j
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.http.HttpMethod
+import org.springframework.http.HttpStatus
 import skills.SpringBootApp
 import skills.controller.request.model.PageVisitRequest
 import skills.intTests.utils.DefaultIntSpec
+import skills.intTests.utils.SkillsFactory
+import skills.intTests.utils.SkillsService
+import skills.utils.WaitFor
 import spock.lang.IgnoreIf
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*
@@ -49,6 +54,38 @@ class MetricsLoggerIT extends DefaultIntSpec {
 
     def cleanup() {
         mockServer.stop()
+    }
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def "project proxy telemetry records the authorized project and authenticated learner"() {
+        List<String> users = getRandomUsers(2)
+        SkillsService learner = createService(users[0])
+        SkillsService otherUser = createService(users[1])
+        Map project = SkillsFactory.createProject()
+        skillsService.createProject(project)
+        mockServer.stubFor(put('/metrics').willReturn(okJson('{}')))
+        skillsService.setProxyCredentials(project.projectId, skillsService.getClientSecret(project.projectId))
+        String token = skillsService.wsHelper.getTokenForUser(learner.userName)
+        Map visit = [path: '/subjects/subj1', fullPath: '/subjects/subj1', hostname: 'localhost',
+                     skillDisplay: false, userId: otherUser.userName, requestedUserId: otherUser.userName]
+
+        when:
+        learner.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${token}"
+        try {
+            assert learner.wsHelper.rawRequest(HttpMethod.PUT,
+                    "api/projects/${project.projectId}/pageVisit?projectId=anotherProject&userId=${otherUser.userName}", visit).statusCode == HttpStatus.OK
+        } finally {
+            learner.wsHelper.restTemplateWrapper.authenticationToken = null
+        }
+
+        then:
+        WaitFor.wait {
+            mockServer.findAll(putRequestedFor(urlEqualTo('/metrics'))
+                    .withRequestBody(matchingJsonPath('$.attributes.type', equalTo('PageVisit')))
+                    .withRequestBody(matchingJsonPath('$.attributes.projectId', equalTo(project.projectId)))
+                    .withRequestBody(matchingJsonPath('$.attributes.requestedUserId', equalTo(learner.userName)))
+                    .withRequestBody(matchingJsonPath('$.attributes.isFromSkillsDisplay', equalTo('true')))).size() == 1
+        }
     }
 
 

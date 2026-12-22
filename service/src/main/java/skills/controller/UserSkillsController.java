@@ -638,6 +638,20 @@ class UserSkillsController {
         return RequestResult.success();
     }
 
+    @RequestMapping(value = "/projects/{projectId}/pageVisit", method = {RequestMethod.PUT, RequestMethod.POST}, produces = "application/json")
+    @ResponseBody
+    @Profile
+    public RequestResult projectPageVisit(@PathVariable("projectId") String projectId,
+                                         @RequestBody PageVisitRequest pageVisitRequest) {
+        SkillsValidator.isTrue(pageVisitRequest.getProjectId() == null || projectId.equals(pageVisitRequest.getProjectId()),
+                "Project ID in the request must match the URL", projectId, null);
+        pageVisitRequest.setProjectId(projectId);
+        pageVisitRequest.setSkillDisplay(true);
+        // MetricsLogger obtains the learner identity from the authenticated principal.
+        metricsLogger.logPageVisit(pageVisitRequest);
+        return RequestResult.success();
+    }
+
     @RequestMapping(value = "/projects/{projectId}/skills/visited/{skillId}", method = {RequestMethod.PUT, RequestMethod.POST}, produces = "application/json")
     @ResponseBody
     @Profile

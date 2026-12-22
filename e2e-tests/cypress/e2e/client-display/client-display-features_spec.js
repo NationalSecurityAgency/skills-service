@@ -388,7 +388,7 @@ describe('Client Display Features Tests', () => {
       })
     })
       .as('getConfig')
-    cy.intercept('PUT', '/api/pageVisit', (req) => {
+    cy.intercept('PUT', '/api/projects/proj1/pageVisit', (req) => {
       expect(req.body.path)
         .to
         .include('/')
@@ -411,7 +411,7 @@ describe('Client Display Features Tests', () => {
   it('by default page visits reporting to the backend must not happen', () => {
     cy.intercept('GET', '/public/config')
       .as('getConfig')
-    cy.intercept('PUT', '/api/pageVisit', cy.spy()
+    cy.intercept('PUT', '/api/projects/proj1/pageVisit', cy.spy()
       .as('pageVisit'))
     cy.cdVisit('/rank')
     cy.wait('@getConfig')
