@@ -17,6 +17,7 @@ package skills.intTests.crossProject
 
 import groovy.json.JsonSlurper
 import org.springframework.http.HttpMethod
+import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.SkillsClientException
@@ -147,10 +148,11 @@ class ReportCrossProjectSkillSpec extends DefaultIntSpec {
     }
 
     @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
-    def "a proxied destination admin can request approval but cannot skip it for a cross-project skill"() {
-        List<String> users = getRandomUsers(2)
+    def "cross-project approval requests require a signed-in learner token and destination access"() {
+        List<String> users = getRandomUsers(3)
         SkillsService contextAdmin = createService(users[0])
         SkillsService destinationAdmin = createService(users[1])
+        SkillsService learner = createService(users[2])
 
         Map contextProject = SkillsFactory.createProject(1)
         Map contextSkill = SkillsFactory.createSkills(1, 1, 1, 100)[0]
@@ -161,28 +163,58 @@ class ReportCrossProjectSkillSpec extends DefaultIntSpec {
         destinationAdmin.createProjectAndSubjectAndSkills(destinationProject, SkillsFactory.createSubject(2, 2), [destinationSkill])
         destinationAdmin.shareSkill(destinationProject.projectId, destinationSkill.skillId, contextProject.projectId)
         contextAdmin.addLearningPathPrerequisite(contextProject.projectId, contextSkill.skillId, destinationProject.projectId, destinationSkill.skillId)
+        destinationAdmin.configuredProjectAsInviteOnly(destinationProject.projectId)
 
         contextAdmin.setProxyCredentials(contextProject.projectId, contextAdmin.getClientSecret(contextProject.projectId))
-        String token = contextAdmin.wsHelper.getTokenForUser(destinationAdmin.userName)
+        String projectToken = contextAdmin.wsHelper.getTokenForUser(learner.userName)
         String path = "api/projects/${contextProject.projectId}/crossProject/${destinationProject.projectId}/skills/${destinationSkill.skillId}"
+        ResponseEntity<String> tokenResponse = learner.wsHelper.rawGet("api/projects/${contextProject.projectId}/token", [:])
+        assert tokenResponse.statusCode == HttpStatus.OK
+        String learnerToken = new JsonSlurper().parseText(tokenResponse.body).access_token
 
         when:
-        ResponseEntity<String> overrideResponse
-        ResponseEntity<String> approvalResponse
-        contextAdmin.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${token}"
+        ResponseEntity<String> deniedProjectRequest
+        ResponseEntity<String> deniedLearnerRequest
+        learner.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${projectToken}"
         try {
-            overrideResponse = contextAdmin.wsHelper.rawRequest(HttpMethod.PUT, path, [doNotRequireApproval: true])
-            approvalResponse = contextAdmin.wsHelper.rawRequest(HttpMethod.PUT, path, [:])
+            deniedProjectRequest = learner.wsHelper.rawRequest(HttpMethod.PUT, path, [:])
+            learner.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${learnerToken}"
+            deniedLearnerRequest = learner.wsHelper.rawRequest(HttpMethod.PUT, path, [:])
         } finally {
-            contextAdmin.wsHelper.restTemplateWrapper.authenticationToken = null
+            learner.wsHelper.restTemplateWrapper.authenticationToken = null
         }
 
         then:
-        overrideResponse.statusCode.value() == 400
+        deniedProjectRequest.statusCode == HttpStatus.FORBIDDEN
+        deniedLearnerRequest.statusCode == HttpStatus.FORBIDDEN
+        !destinationAdmin.getApprovals(destinationProject.projectId, 5, 1, 'requestedOn', false).data
+
+        when:
+        destinationAdmin.addProjectAdmin(destinationProject.projectId, learner.userName)
+        ResponseEntity<String> projectRequestAfterAccess
+        ResponseEntity<String> overrideResponse
+        ResponseEntity<String> approvalResponse
+        learner.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${projectToken}"
+        try {
+            projectRequestAfterAccess = learner.wsHelper.rawRequest(HttpMethod.PUT, path, [:])
+            assert !destinationAdmin.getApprovals(destinationProject.projectId, 5, 1, 'requestedOn', false).data
+            learner.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${learnerToken}"
+            overrideResponse = learner.wsHelper.rawRequest(HttpMethod.PUT, path, [doNotRequireApproval: true])
+            approvalResponse = learner.wsHelper.rawRequest(HttpMethod.PUT, path, [:])
+        } finally {
+            learner.wsHelper.restTemplateWrapper.authenticationToken = null
+        }
+
+        then:
+        projectRequestAfterAccess.statusCode == HttpStatus.FORBIDDEN
+        overrideResponse.statusCode == HttpStatus.BAD_REQUEST
         new JsonSlurper().parseText(overrideResponse.body).errorCode == 'AccessDenied'
-        approvalResponse.statusCode.value() == 200
+        approvalResponse.statusCode == HttpStatus.OK
         new JsonSlurper().parseText(approvalResponse.body).explanation == 'Skill was submitted for approval'
-        destinationAdmin.getSingleSkillSummaryForCurrentUser(destinationProject.projectId, destinationSkill.skillId).points == 0
+        List<Map> approvals = destinationAdmin.getApprovals(destinationProject.projectId, 5, 1, 'requestedOn', false).data
+        approvals*.userId == [learner.userName]
+        approvals*.skillId == [destinationSkill.skillId]
+        learner.getSingleSkillSummaryForCurrentUser(destinationProject.projectId, destinationSkill.skillId).points == 0
     }
 
     def "cross-project #method reporting requires invite-only access to the #protectedProject project"() {

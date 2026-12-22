@@ -16,6 +16,7 @@
 package skills.intTests
 
 import groovy.json.JsonSlurper
+import org.springframework.core.io.ClassPathResource
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -202,6 +203,93 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         ]
     }
 
+    def "only the learner who started an embedded #kind attempt can complete it and read its result"() {
+        List<String> users = getRandomUsers(2)
+        SkillsService learner = createService(users[0])
+        SkillsService otherLearner = createService(users[1])
+        Map project = SkillsFactory.createProject()
+        skillsService.createProject(project)
+        skillsService.createSubject(SkillsFactory.createSubject())
+        Map quiz = kind == 'Quiz' ? QuizDefFactory.createQuiz() : QuizDefFactory.createQuizSurvey()
+        Map question = kind == 'Quiz' ? QuizDefFactory.createChoiceQuestion() : QuizDefFactory.createSingleChoiceSurveyQuestion()
+        skillsService.createQuizDef(quiz)
+        skillsService.createQuizQuestionDefs([question])
+        Map skill = SkillsFactory.createSkill(1, 1, 1, 0, 1, 480, 100)
+        skill.selfReportingType = SkillDef.SelfReportingType.Quiz
+        skill.quizId = quiz.quizId
+        skillsService.createSkill(skill)
+        Integer otherAttemptId = otherLearner.startQuizAttempt(quiz.quizId).body.id
+        String path = "api/quizzes/${quiz.quizId}"
+        Map context = [projectId: project.projectId, skillId: skill.skillId]
+
+        when:
+        ResponseEntity<String> selfToken = learner.wsHelper.rawGet("api/projects/${project.projectId}/token", [:])
+        ResponseEntity<String> otherSelfToken = otherLearner.wsHelper.rawGet("api/projects/${project.projectId}/token", [:])
+        ResponseEntity<String> previewToken = skillsService.wsHelper.rawGet("admin/projects/${project.projectId}/token/${learner.userName}", [:])
+
+        then:
+        selfToken.statusCode == HttpStatus.OK
+        otherSelfToken.statusCode == HttpStatus.OK
+        previewToken.statusCode == HttpStatus.OK
+
+        when:
+        String token = new JsonSlurper().parseText(selfToken.body).access_token
+        String preview = new JsonSlurper().parseText(previewToken.body).access_token
+        ResponseEntity<String> info = bearerGet(learner, token, "${path}?skillId=${skill.skillId}&projectId=${project.projectId}")
+        ResponseEntity<String> validation = bearerRequest(learner, token, HttpMethod.POST, 'api/validation/description',
+                [quizId: quiz.quizId, value: 'My written answer'])
+
+        then:
+        info.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(info.body).name == quiz.name
+        validation.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(validation.body).valid
+        bearerRequest(learner, token, HttpMethod.POST, 'api/validation/description',
+                [quizId: quiz.quizId, projectId: project.projectId, value: 'My written answer']).statusCode == HttpStatus.FORBIDDEN
+        bearerRequest(learner, token, HttpMethod.POST, "${path}/attempt", context + [userId: otherLearner.userName]).statusCode == HttpStatus.FORBIDDEN
+        bearerRequest(learner, preview, HttpMethod.POST, "${path}/attempt", context).statusCode == HttpStatus.FORBIDDEN
+        bearerGet(learner, token, 'app/progress-metrics').statusCode == HttpStatus.FORBIDDEN
+        bearerRequest(learner, token, HttpMethod.POST, 'app/userInfo', [nickname: 'Changed name']).statusCode == HttpStatus.FORBIDDEN
+
+        when:
+        ResponseEntity<String> start = bearerRequest(learner, token, HttpMethod.POST, "${path}/attempt", context)
+
+        then:
+        start.statusCode == HttpStatus.OK
+
+        when:
+        Map attempt = new JsonSlurper().parseText(start.body)
+        Integer answerId = attempt.questions[0].answerOptions.find { it.answerOption == 'Answer #1' }.id
+        ResponseEntity<String> answer = bearerRequest(learner, token, HttpMethod.POST, "${path}/attempt/${attempt.id}/answers/${answerId}", [isSelected: true])
+
+        then:
+        answer.statusCode == HttpStatus.OK
+
+        when:
+        String otherToken = new JsonSlurper().parseText(otherSelfToken.body).access_token
+        String completionPath = "${path}/attempt/${attempt.id}/complete"
+        ResponseEntity<String> deniedCompletion = bearerRequest(otherLearner, otherToken, HttpMethod.POST, completionPath)
+
+        then:
+        deniedCompletion.statusCode == HttpStatus.BAD_REQUEST
+        new JsonSlurper().parseText(deniedCompletion.body).errorCode == 'BadParam'
+
+        when:
+        ResponseEntity<String> completion = bearerRequest(learner, token, HttpMethod.POST, completionPath)
+        ResponseEntity<String> result = bearerGet(learner, token, "api/quizAttempts/${attempt.id}")
+
+        then:
+        completion.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(completion.body).passed
+        result.statusCode == HttpStatus.OK
+        bearerGet(learner, token, "api/quizAttempts/${otherAttemptId}").statusCode == HttpStatus.BAD_REQUEST
+        learner.getSingleSkillSummaryForCurrentUser(project.projectId, skill.skillId).points == 100
+        otherLearner.getSingleSkillSummaryForCurrentUser(project.projectId, skill.skillId).points == 0
+
+        where:
+        kind << ['Quiz', 'Survey']
+    }
+
     def "proxy attachment downloads respect stored ownership with private project #privateProject"() {
         List<String> users = getRandomUsers(2)
         SkillsService attacker = createService(users[0])
@@ -224,6 +312,48 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
 
         where:
         privateProject << [false, true]
+    }
+
+    def "project proxy tokens can only load icon CSS for published global badges their project participates in"() {
+        List<String> users = getRandomUsers(2)
+        SkillsService owner = createService(users[0])
+        SkillsService learner = createService(users[1])
+        Map participatingProject = SkillsFactory.createProject(1)
+        Map unrelatedProject = SkillsFactory.createProject(2)
+        Map skill = SkillsFactory.createSkill(1, 1, 1)
+        owner.createProjectAndSubjectAndSkills(participatingProject, SkillsFactory.createSubject(1), [skill])
+        skillsService.createProject(unrelatedProject)
+
+        Map badge = [badgeId: 'globalIcons', name: 'Global Badge Icons']
+        owner.createGlobalBadge(badge)
+        owner.assignSkillToGlobalBadge(participatingProject.projectId, badge.badgeId, skill.skillId)
+        File iconFile = new ClassPathResource('/dot2.png').getFile()
+        Map uploadedIcon = owner.uploadGlobalIcon(badge, iconFile, true)
+        badge.iconClass = uploadedIcon.cssClassName
+        owner.updateGlobalBadge(badge)
+
+        // Keep the project credentials off the owner's badge administration client.
+        String participatingToken = projectToken(createService(owner.userName), participatingProject.projectId, learner.userName)
+        String unrelatedToken = projectToken(skillsService, unrelatedProject.projectId, learner.userName)
+        String stylesheet = "badges/${badge.badgeId}/customIconCss"
+        String participatingPath = "api/projects/${participatingProject.projectId}/${stylesheet}"
+        String unrelatedPath = "api/projects/${unrelatedProject.projectId}/${stylesheet}"
+
+        expect:
+        bearerGet(learner, participatingToken, participatingPath).statusCode == HttpStatus.BAD_REQUEST
+
+        when:
+        badge.enabled = true
+        owner.updateGlobalBadge(badge)
+        ResponseEntity<String> css = bearerGet(learner, participatingToken, participatingPath)
+
+        then:
+        css.statusCode == HttpStatus.OK
+        css.headers.contentType.toString().startsWith('text/css')
+        css.body.startsWith(".${badge.badgeId}-dot2png {\tbackground-image: url(\"data:image/png;base64,")
+        bearerGet(learner, participatingToken, "api/${stylesheet}").statusCode == HttpStatus.FORBIDDEN
+        bearerGet(learner, unrelatedToken, participatingPath).statusCode == HttpStatus.FORBIDDEN
+        bearerGet(learner, unrelatedToken, unrelatedPath).statusCode == HttpStatus.BAD_REQUEST
     }
 
     def "self-proxy tokens cannot access privileged or other-project endpoints for a [#role] requester"() {
@@ -339,6 +469,72 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         method << [HttpMethod.POST, HttpMethod.PUT]
     }
 
+    def "quiz answer validation and prefix handling require a learner token with access to the protected quiz"() {
+        List<String> users = getRandomUsers(2)
+        SkillsService member = createService(users[0])
+        SkillsService nonMember = createService(users[1])
+        SkillsService root = createRootSkillService()
+        root.saveUserTag(skillsService.userName, 'dragons', ['DivineDragon'])
+        root.saveUserTag(member.userName, 'dragons', ['DivineDragon'])
+        Map project = SkillsFactory.createProject()
+        skillsService.createProject(project)
+        Map quiz = QuizDefFactory.createQuiz() + [enableProtectedUserCommunity: true]
+        skillsService.createQuizDef(quiz)
+        String memberToken = learnerToken(member, project.projectId)
+        String nonMemberToken = learnerToken(nonMember, project.projectId)
+        String delegatedToken = projectToken(skillsService, project.projectId, member.userName)
+        String descriptionPath = 'api/validation/description'
+        String prefixPath = 'api/validation/addPrefixToInvalidParagraphs'
+        Map body = [quizId: quiz.quizId, value: 'A divinedragon answer']
+        Map prefixBody = body + [prefix: '(A) ']
+
+        when:
+        ResponseEntity<String> validation = bearerRequest(member, memberToken, HttpMethod.POST, descriptionPath, body)
+        ResponseEntity<String> prefixed = bearerRequest(member, memberToken, HttpMethod.POST, prefixPath, prefixBody)
+
+        then:
+        validation.statusCode == HttpStatus.OK
+        Map validationResult = new JsonSlurper().parseText(validation.body)
+        !validationResult.valid
+        validationResult.msg == 'May not contain divinedragon word'
+        prefixed.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(prefixed.body).newDescription.contains('(A) A divinedragon answer')
+
+        bearerRequest(nonMember, nonMemberToken, HttpMethod.POST, descriptionPath, body).statusCode == HttpStatus.FORBIDDEN
+        bearerRequest(nonMember, nonMemberToken, HttpMethod.POST, prefixPath, prefixBody).statusCode == HttpStatus.FORBIDDEN
+        bearerRequest(member, delegatedToken, HttpMethod.POST, prefixPath, prefixBody).statusCode == HttpStatus.FORBIDDEN
+        bearerRequest(member, memberToken, HttpMethod.POST, prefixPath,
+                prefixBody + [useProtectedCommunityValidator: 'true']).statusCode == HttpStatus.FORBIDDEN
+    }
+
+    def "quiz attachment downloads require a learner token with access to the protected quiz"() {
+        List<String> users = getRandomUsers(2)
+        SkillsService member = createService(users[0])
+        SkillsService nonMember = createService(users[1])
+        SkillsService root = createRootSkillService()
+        root.saveUserTag(skillsService.userName, 'dragons', ['DivineDragon'])
+        root.saveUserTag(member.userName, 'dragons', ['DivineDragon'])
+        Map project = SkillsFactory.createProject()
+        skillsService.createProject(project)
+        Map quiz = QuizDefFactory.createQuiz() + [enableProtectedUserCommunity: true]
+        skillsService.createQuizDef(quiz)
+        String content = 'Protected quiz attachment'
+        Map attachment = skillsService.uploadAttachment('quiz.pdf', content, null, null, quiz.quizId)
+        String path = "api/download/${attachment.uuid}"
+        String memberToken = learnerToken(member, project.projectId)
+        String nonMemberToken = learnerToken(nonMember, project.projectId)
+        String delegatedToken = projectToken(skillsService, project.projectId, member.userName)
+
+        when:
+        ResponseEntity<String> download = bearerGet(member, memberToken, path)
+
+        then:
+        download.statusCode == HttpStatus.OK
+        download.body == content
+        bearerGet(nonMember, nonMemberToken, path).statusCode == HttpStatus.FORBIDDEN
+        bearerGet(member, delegatedToken, path).statusCode == HttpStatus.FORBIDDEN
+    }
+
     private Map createProgressFixture(SkillsService requester, SkillsService otherUser) {
         Map project = SkillsFactory.createProject()
         skillsService.createProject(project)
@@ -362,6 +558,14 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
     private String projectToken(SkillsService owner, String projectId, String userId) {
         owner.setProxyCredentials(projectId, owner.getClientSecret(projectId))
         return owner.wsHelper.getTokenForUser(userId)
+    }
+
+    private String learnerToken(SkillsService learner, String projectId) {
+        ResponseEntity<String> response = learner.wsHelper.rawGet("api/projects/${projectId}/token", [:])
+        assert response.statusCode == HttpStatus.OK
+        String token = new JsonSlurper().parseText(response.body).access_token
+        assert token
+        return token
     }
 
     private ResponseEntity<String> bearerRequest(SkillsService client, String token, HttpMethod method, String path, Object body = null) {

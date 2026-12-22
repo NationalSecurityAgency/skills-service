@@ -52,6 +52,20 @@ class ProjectProxyAuthorizationManager implements AuthorizationManager<RequestAu
     private static final RequestMatcher CLIENT_LOG = new OrRequestMatcher(
             PathPatternRequestMatcher.pathPattern(HttpMethod.POST, '/public/log'),
             PathPatternRequestMatcher.pathPattern(HttpMethod.PUT, '/public/log'))
+    private static final RequestMatcher QUIZ_READS = new OrRequestMatcher([
+            '/api/quizzes/{quizId}', '/api/quizAttempts/{attemptId}',
+            '/api/quiz-definitions/{quizId}/questions/{questionId}/videoCaptions',
+            '/api/quiz-definitions/{quizId}/questions/{questionId}/videoTranscript',
+    ].collect { String pattern -> (RequestMatcher) PathPatternRequestMatcher.pathPattern(pattern) })
+    private static final RequestMatcher QUIZ_ATTEMPT_WRITES = new OrRequestMatcher([
+            '/api/quizzes/{quizId}/attempt', '/api/quizzes/{quizId}/attempt/{attemptId}/answers/{answerId}',
+            '/api/quizzes/{quizId}/attempt/{attemptId}/complete', '/api/quizzes/{quizId}/attempt/{attemptId}/fail',
+    ].collectMany { String pattern ->
+        [HttpMethod.POST, HttpMethod.PUT].collect { HttpMethod method -> (RequestMatcher) PathPatternRequestMatcher.pathPattern(method, pattern) }
+    })
+    private static final RequestMatcher QUIZ_VALIDATION = new OrRequestMatcher(
+            PathPatternRequestMatcher.pathPattern(HttpMethod.POST, '/api/validation/description'),
+            PathPatternRequestMatcher.pathPattern(HttpMethod.POST, '/api/validation/addPrefixToInvalidParagraphs'))
 
     @Autowired
     AttachmentRepo attachmentRepo
@@ -89,16 +103,19 @@ class ProjectProxyAuthorizationManager implements AuthorizationManager<RequestAu
         if (project.isMatch() && !PROJECT_TOKEN.matches(request)) {
             String destination = AuthUtils.getCrossProjectReportDestination(request)
             return new AuthorizationDecision(project.variables.projectId == user.proxyingSystemId &&
-                    (!destination || destination == user.proxyingSystemId))
+                    (!destination || destination == user.proxyingSystemId || user.learnerSessionToken))
         }
 
         RequestMatcher.MatchResult download = DOWNLOAD.matcher(request)
         if (read && download.isMatch()) {
-            return new AuthorizationDecision(attachmentRepo.existsByUuidAndProjectId(download.variables.uuid, user.proxyingSystemId))
+            String uuid = download.variables.uuid
+            return new AuthorizationDecision(attachmentRepo.existsByUuidAndProjectId(uuid, user.proxyingSystemId) ||
+                    (user.learnerSessionToken && attachmentRepo.existsByUuidAndProjectIdIsNullAndQuizIdIsNotNull(uuid)))
         }
 
         // Quiz attempts and passes are global learner records, including awards in
         // every linked project. A quiz association alone does not scope those writes.
-        return new AuthorizationDecision(false)
+        return new AuthorizationDecision(user.learnerSessionToken &&
+                ((read && QUIZ_READS.matches(request)) || QUIZ_ATTEMPT_WRITES.matches(request) || QUIZ_VALIDATION.matches(request)))
     }
 }

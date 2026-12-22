@@ -588,6 +588,13 @@ class UserSkillsController {
         return customIconFacade.generateGlobalBadgeCss(globalBadgeId);
     }
 
+    @GetMapping(value = "/projects/{projectId}/badges/{badgeId}/customIconCss", produces = "text/css")
+    public String getProjectGlobalBadgeIconCss(@PathVariable("projectId") String projectId,
+                                              @PathVariable("badgeId") String badgeId) {
+        globalBadgeService.validateProjectParticipatesInGlobalBadge(projectId, badgeId);
+        return customIconFacade.generateGlobalBadgeCss(badgeId);
+    }
+
     private String toDateString(Long timestamp) {
         if (timestamp != null) {
             return DTF.print(timestamp);

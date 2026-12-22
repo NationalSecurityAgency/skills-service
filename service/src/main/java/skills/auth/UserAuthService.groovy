@@ -154,6 +154,7 @@ class UserAuthService {
         UserInfo updatedUserInfo = createUserInfo(userAndUserAttrs.user, userAndUserAttrs.userAttrs, requestAttributes)
         if (userInfo.proxied) {
             updatedUserInfo.proxied = true
+            updatedUserInfo.learnerSessionToken = userInfo.learnerSessionToken
             updatedUserInfo.proxyingSystemId = userInfo.proxyingSystemId
             updatedUserInfo.authorities = []
         }

@@ -18,7 +18,9 @@ import axios from 'axios'
 export default {
   getCustomIconCss(projectId, globalBadgeId, requestConfig = {}) {
     let url
-    if (projectId) {
+    if (projectId && globalBadgeId) {
+      url = `/api/projects/${encodeURIComponent(projectId)}/badges/${encodeURIComponent(globalBadgeId)}/customIconCss`
+    } else if (projectId) {
       url = `/api/projects/${encodeURIComponent(projectId)}/customIconCss`
     } else if (globalBadgeId) {
       url = `/api/badges/${encodeURIComponent(globalBadgeId)}/customIconCss`

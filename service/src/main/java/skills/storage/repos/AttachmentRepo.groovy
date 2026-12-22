@@ -30,6 +30,8 @@ interface AttachmentRepo extends CrudRepository<Attachment, Integer> {
 
     boolean existsByUuidAndProjectId(String uuid, String projectId)
 
+    boolean existsByUuidAndProjectIdIsNullAndQuizIdIsNotNull(String uuid)
+
     List<Attachment> findByUuidIn(List<String> uuid)
 
     @Modifying

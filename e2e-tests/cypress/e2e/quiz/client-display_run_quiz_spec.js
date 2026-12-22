@@ -61,6 +61,25 @@ describe('Client Display Quiz Tests', () => {
         });
     });
 
+    it('a signed-in learner can complete a quiz inside the embedded display', () => {
+        cy.createQuizDef(1)
+        cy.createQuizQuestionDef(1, 1)
+        cy.createProject(1)
+        cy.createSubject(1, 1)
+        cy.createSkill(1, 1, 1, { selfReportingType: 'Quiz', quizId: 'quiz1', pointIncrement: '150', numPerformToCompletion: 1 })
+
+        const skillPath = encodeURIComponent('/subjects/subj1/skills/skill1')
+        cy.visit(`/test-skills-client/proj1?skillsClientDisplayPath=${skillPath}`)
+        cy.wrapIframe().find('[data-cy="takeQuizBtn"]').contains('Take Quiz').click()
+        cy.wrapIframe().find('[data-cy="startQuizAttempt"]').should('be.enabled').click()
+        cy.wrapIframe().find('[data-cy="question_1"] [data-cy="answer_1"]').click()
+        cy.wrapIframe().find('[data-cy="completeQuizBtn"]').should('be.enabled').click()
+
+        cy.wrapIframe().find('[data-cy="quizCompletion"]').should('contain.text', 'You just earned 150 points for Very Great Skill 1 skill')
+        cy.wrapIframe().find('[data-cy="quizCompletion"] [data-cy="closeQuizBtn"]').click()
+        cy.wrapIframe().find('[data-cy="overallPointsEarnedCard"] [data-cy="mediaInfoCardTitle"]').should('have.text', '150 Total')
+    })
+
     it('visit quiz without any questions', () => {
         cy.createQuizDef(1);
 

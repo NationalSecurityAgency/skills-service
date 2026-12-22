@@ -74,6 +74,7 @@ class OAuthUtils {
                 currentUser.authorities = []
             }
 
+            currentUser.learnerSessionToken = Boolean.TRUE.equals(claims.get(AuthorizationServerConfig.LEARNER_SESSION))
             skillsAuth = new UsernamePasswordAuthenticationToken(currentUser, null, currentUser.authorities)
         } else {
             OAuth2Error error = new OAuth2Error(

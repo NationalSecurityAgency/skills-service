@@ -1244,8 +1244,9 @@ class SkillsService {
         wsHelper.globalBadgeGet("/badges/${props.badgeId}/icons/customIcons")
     }
 
-    def getCustomIconCssForGlobalBadge(String globalBadgeId) {
-        String url = "/badges/${globalBadgeId}/customIconCss"
+    def getCustomIconCssForGlobalBadge(String globalBadgeId, String projectId = null) {
+        String badgePath = "/badges/${globalBadgeId}/customIconCss"
+        String url = projectId ? "/projects/${projectId}${badgePath}" : badgePath
         wsHelper.get(url.toString(), "api", null, false)
     }
 

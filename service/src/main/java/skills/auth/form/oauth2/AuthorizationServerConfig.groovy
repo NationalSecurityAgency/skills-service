@@ -34,6 +34,7 @@ import org.springframework.security.config.annotation.web.configurers.oauth2.ser
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.security.oauth2.core.*
 import org.springframework.security.oauth2.jwt.JwtClaimsSet
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientAuthenticationToken
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientCredentialsAuthenticationToken
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository
@@ -60,6 +61,14 @@ import java.time.Duration
 class AuthorizationServerConfig {
 
     public static final String SKILLS_PROXY_USER = 'proxy_user'
+    public static final String LEARNER_SESSION = 'learner_session'
+
+    // Created only by the current-user token endpoint after authenticating the learner.
+    static final class LearnerSessionClientAuthentication extends OAuth2ClientAuthenticationToken {
+        LearnerSessionClientAuthentication(RegisteredClient client) {
+            super(client, ClientAuthenticationMethod.CLIENT_SECRET_BASIC, client.clientSecret)
+        }
+    }
 
     @Autowired
     KeyStoreKeyFactory keyStoreKeyFactory
@@ -92,6 +101,9 @@ class AuthorizationServerConfig {
                 String proxyUser = authToken.getAdditionalParameters().get(SKILLS_PROXY_USER)
                 if (proxyUser) {
                     claims.claim(SKILLS_PROXY_USER, proxyUser);
+                    if (context.getPrincipal() instanceof LearnerSessionClientAuthentication) {
+                        claims.claim(LEARNER_SESSION, true)
+                    }
                 } else {
                     log.warn("No $SKILLS_PROXY_USER found on OAuth2 request.")
                     OAuth2Error error = new OAuth2Error(

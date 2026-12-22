@@ -199,7 +199,8 @@ class QuizRunService {
         if (inviteOnlyProjectService.isInviteOnlyProject(skill.projectId)) {
             UserInfo currentUser = userInfoService.currentUser
             boolean isRootLearner = currentUser?.username?.equalsIgnoreCase(userId) && userInfoService.isCurrentUserASuperDuperUser()
-            if (currentUser?.proxied || (!isRootLearner && !inviteOnlyProjectService.canUserAccess(skill.projectId, userId))) {
+            if ((currentUser?.proxied && !currentUser.learnerSessionToken) ||
+                    (!isRootLearner && !inviteOnlyProjectService.canUserAccess(skill.projectId, userId))) {
                 return false
             }
         }
@@ -1235,9 +1236,15 @@ class QuizRunService {
         if (!meetsProjectCommunityRequirement(userId, projectId)) {
             return false
         }
+        if (!inviteOnlyProjectService.isInviteOnlyProject(projectId)) {
+            return true
+        }
+        UserInfo currentUser = userInfoService.currentUser
+        if (currentUser?.proxied && (!currentUser.learnerSessionToken || !currentUser.username?.equalsIgnoreCase(userId))) {
+            return false
+        }
         // Grading and prerequisite awards may be performed by someone other than the learner.
-        return !inviteOnlyProjectService.isInviteOnlyProject(projectId) || (!userInfoService.currentUser?.proxied &&
-                (inviteOnlyProjectService.canUserAccess(projectId, userId) || accessSettingsStorageService.isRoot(userId)))
+        return inviteOnlyProjectService.canUserAccess(projectId, userId) || accessSettingsStorageService.isRoot(userId)
     }
 
     private boolean meetsProjectCommunityRequirement(String userId, String projectId) {

@@ -17,7 +17,11 @@ package skills.controller
 
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.security.access.AccessDeniedException
 import org.springframework.web.bind.annotation.*
+import skills.auth.UserInfo
+import skills.auth.UserInfoService
+import skills.auth.userCommunity.UserCommunityAuthorizationManager
 import skills.controller.exceptions.SkillsValidator
 import skills.controller.result.model.ModifiedDescription
 import skills.controller.result.model.ValidationResult
@@ -36,10 +40,21 @@ class CustomValidationController {
     @Autowired
     CustomValidator customValidator
 
+    @Autowired
+    UserInfoService userInfoService
+
+    @Autowired
+    UserCommunityAuthorizationManager userCommunityAuthorizationManager
+
     @DBUpgradeSafe
     @RequestMapping(value = "/validation/description", method = RequestMethod.POST, produces = "application/json")
     @ResponseBody
     ValidationResult validateDescription(@RequestBody Map<String,String> body){
+        authorizeUnscopedValidation(body)
+        return validateDescriptionBody(body)
+    }
+
+    private ValidationResult validateDescriptionBody(Map<String, String> body) {
         String dMsg = "validateDescription: projId=[{}], quizId=[{}], Description:\n-----------------\n{}\n-----------------"
         log.debug(dMsg, body.projectId, body.quizId, body.value)
 
@@ -59,19 +74,33 @@ class CustomValidationController {
     @RequestMapping(value = "/validation/addPrefixToInvalidParagraphs", method = RequestMethod.POST, produces = "application/json")
     @ResponseBody
     ModifiedDescription addPrefixToInvalidParagraphs(@RequestBody Map<String,String> body){
-        ModifiedDescription result = customValidator.addPrefixToInvalidParagraphs(body.value, body.prefix, body.projectId, shouldUseProtectedCommunityValidator(body), body.quizId, body.globalBadgeId)
-        return result
+        authorizeUnscopedValidation(body)
+        return addPrefixToDescriptionBody(body)
+    }
+
+    private ModifiedDescription addPrefixToDescriptionBody(Map<String, String> body) {
+        return customValidator.addPrefixToInvalidParagraphs(body.value, body.prefix, body.projectId, shouldUseProtectedCommunityValidator(body), body.quizId, body.globalBadgeId)
+    }
+
+    private void authorizeUnscopedValidation(Map<String, String> body) {
+        UserInfo caller = userInfoService.currentUser
+        if (caller?.proxied) {
+            if (!caller.learnerSessionToken || !body.quizId?.trim() || body.projectId || body.globalBadgeId || shouldUseProtectedCommunityValidator(body)) {
+                throw new AccessDeniedException('Learner tokens may only use this endpoint for quiz validation')
+            }
+            userCommunityAuthorizationManager.authorizeUserForResources(caller.username, null, body.quizId)
+        }
     }
 
     @RequestMapping(value = "/projects/{projectId}/validation/description", method = RequestMethod.POST, produces = "application/json")
     ValidationResult validateProjectDescription(@PathVariable String projectId, @RequestBody Map<String, String> body) {
-        return validateDescription(projectValidationBody(projectId, body))
+        return validateDescriptionBody(projectValidationBody(projectId, body))
     }
 
     @RequestMapping(value = "/projects/{projectId}/validation/addPrefixToInvalidParagraphs", method = RequestMethod.POST, produces = "application/json")
     ModifiedDescription addPrefixToInvalidProjectParagraphs(@PathVariable String projectId, @RequestBody Map<String, String> body) {
         SkillsValidator.isNotBlank(body.prefix, 'prefix', projectId)
-        return addPrefixToInvalidParagraphs(projectValidationBody(projectId, body))
+        return addPrefixToDescriptionBody(projectValidationBody(projectId, body))
     }
 
     private static Map<String, String> projectValidationBody(String projectId, Map<String, String> body) {

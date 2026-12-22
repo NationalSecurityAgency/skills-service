@@ -25,7 +25,7 @@ export const useDescriptionValidatorService = () => {
 
     const validationPath = (operation, body) => {
         // The iframe uses a memory router; its document path identifies the embedded client.
-        if (SkillsClientPath.isSkillsClientPath()) {
+        if (SkillsClientPath.isSkillsClientPath() && !body.quizId) {
             body.projectId = body.projectId || displayAttributes.projectId
             return `/api/projects/${encodeURIComponent(displayAttributes.projectId)}/validation/${operation}`
         }

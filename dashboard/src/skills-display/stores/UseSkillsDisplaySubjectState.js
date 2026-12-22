@@ -18,13 +18,16 @@ import { defineStore } from 'pinia'
 import { useSkillsDisplayService } from '@/skills-display/services/UseSkillsDisplayService.js'
 import { useRoute } from 'vue-router'
 import GlobalBadgeService from '@/components/badges/global/GlobalBadgeService.js'
+import IconManagerService from '@/components/utils/iconPicker/IconManagerService.js'
 import { useSkillsDisplayParentFrameState } from '@/skills-display/stores/UseSkillsDisplayParentFrameState.js'
+import { useSkillsDisplayAttributesState } from '@/skills-display/stores/UseSkillsDisplayAttributesState.js'
 
 export const useSkillsDisplaySubjectState = defineStore('skillDisplaySubjectState', () => {
 
     const skillsDisplayService = useSkillsDisplayService()
     const route = useRoute()
     const parentState = useSkillsDisplayParentFrameState()
+    const displayAttributes = useSkillsDisplayAttributesState()
 
     const loadingSubjectSummary = ref(true)
     const loadingBadgeSummary = ref(true)
@@ -67,13 +70,17 @@ export const useSkillsDisplaySubjectState = defineStore('skillDisplaySubjectStat
     const request = ++subjectSummaryRequest
     if (!background) loadingBadgeSummary.value = true
     const isGlobalAndIndependentOfProject = isGlobal && route.name === 'globalBadgeDetails'
+    const iconProjectId = isGlobalAndIndependentOfProject ? null : displayAttributes.projectId
+    const serviceUrl = isGlobalAndIndependentOfProject ? undefined : displayAttributes.serviceUrl
 
     const dataLoader =  () => isGlobalAndIndependentOfProject ? GlobalBadgeService.getBadge(badgeId) : skillsDisplayService.getBadgeSkills(badgeId, isGlobal, includeSkills)
     return dataLoader()
-      .then((badgeSummary) => {
+      .then(async (badgeSummary) => {
         if (!isCurrent() || request !== subjectSummaryRequest) return null
-        subjectSummary.value = badgeSummary
-        return badgeSummary
+        const displayBadge = isGlobal ? await IconManagerService.loadGlobalBadgeIcon(iconProjectId, badgeSummary, serviceUrl) : badgeSummary
+        if (!isCurrent() || request !== subjectSummaryRequest) return null
+        subjectSummary.value = displayBadge
+        return displayBadge
       }).finally(() => {
         if (isCurrent() && request === subjectSummaryRequest) loadingBadgeSummary.value = false
       })
