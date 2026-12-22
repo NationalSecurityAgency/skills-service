@@ -76,7 +76,7 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         !victim.getProjects().any { it.projectId == 'proxyCreatedProject' }
     }
 
-    def "proxy tokens cannot change global profile or preferences using #method"() {
+    def "proxy tokens can read only the user ID and cannot change profile or preferences using #method"() {
         List<String> users = getRandomUsers(2)
         SkillsService attacker = createService(users[0])
         SkillsService victim = createService(users[1])
@@ -94,8 +94,9 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         victim.getCurrentUser().last == 'Learner'
         victim.getCurrentUser().nickname == 'Original Nickname'
         !victim.getUserSettings().find { it.setting == 'home_page' }
-        bearerGet(attacker, token, 'app/userInfo').statusCode == HttpStatus.OK
-        new JsonSlurper().parseText(bearerGet(attacker, token, 'app/userInfo').body).userId == victim.userName
+        ResponseEntity<String> proxyUserInfo = bearerGet(attacker, token, 'app/userInfo')
+        proxyUserInfo.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(proxyUserInfo.body) == [userId: victim.userName]
 
         where:
         method << [HttpMethod.POST, HttpMethod.PUT]

@@ -118,9 +118,14 @@ class UserInfoController {
     boolean limitAdminAccess
 
     @RequestMapping(value = "/userInfo", method = RequestMethod.GET, produces = MediaType.APPLICATION_JSON_VALUE)
-    ResponseEntity<UserInfoRes> getUserInfo() {
-        def res = 'null';
+    ResponseEntity<?> getUserInfo() {
         UserInfo currentUser = loadCurrentUser()
+        if (currentUser?.proxied) {
+            // Skills Display uses the server-verified user ID to bind the iframe session.
+            return ResponseEntity.ok([userId: currentUser.username])
+        }
+
+        def res = 'null'
         HttpHeaders headers = new HttpHeaders()
         if (currentUser) {
             res = new UserInfoRes(currentUser)
