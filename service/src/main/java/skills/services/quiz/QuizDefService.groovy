@@ -25,6 +25,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageRequest
+import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import skills.PublicProps
@@ -1164,10 +1165,13 @@ class QuizDefService {
     UserGradedQuizQuestionsResult getCurrentUserAttemptGradedResult(Integer quizAttemptId) {
         UserInfo currentUser = userInfoService.currentUser
         UserQuizAttempt userQuizAttempt = findUserQuizAttempt(quizAttemptId)
+        QuizDef quizDef = quizDefRepo.findById(userQuizAttempt.quizDefinitionRefId).get()
+        if (currentUser.proxied && !quizToSkillDefRepo.isQuizLinkedToEnabledSkillInProject(quizDef.quizId, currentUser.proxyingSystemId)) {
+            throw new AccessDeniedException('The quiz is not linked to the project that issued the learner token')
+        }
         if (!currentUser.username.equalsIgnoreCase(userQuizAttempt.userId)) {
             throw new SkillQuizException("Provided quiz attempt id [${quizAttemptId}] is not for [${currentUser.username}] user", ErrorCode.BadParam)
         }
-        QuizDef quizDef = quizDefRepo.findById(userQuizAttempt.quizDefinitionRefId).get()
         if (userCommunityService.isUserCommunityOnlyQuiz(quizDef.id) && !userCommunityService.isUserCommunityMember(currentUser.username)) {
             throw new SkillQuizException("User [${currentUser.username}] does not have access to quiz [${quizAttemptId}]", quizDef.quizId, ErrorCode.AccessDenied)
         }

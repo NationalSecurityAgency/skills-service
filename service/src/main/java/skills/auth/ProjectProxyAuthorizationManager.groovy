@@ -30,6 +30,7 @@ import org.springframework.security.web.util.matcher.OrRequestMatcher
 import org.springframework.security.web.util.matcher.RequestMatcher
 import org.springframework.stereotype.Component
 import skills.storage.repos.AttachmentRepo
+import skills.storage.repos.QuizToSkillDefRepo
 
 import java.util.function.Supplier
 
@@ -56,10 +57,11 @@ class ProjectProxyAuthorizationManager implements AuthorizationManager<RequestAu
             PathPatternRequestMatcher.pathPattern(HttpMethod.POST, '/public/log'),
             PathPatternRequestMatcher.pathPattern(HttpMethod.PUT, '/public/log'))
     private static final RequestMatcher QUIZ_READS = new OrRequestMatcher([
-            '/api/quizzes/{quizId}', '/api/quizAttempts/{attemptId}',
+            '/api/quizzes/{quizId}',
             '/api/quiz-definitions/{quizId}/questions/{questionId}/videoCaptions',
             '/api/quiz-definitions/{quizId}/questions/{questionId}/videoTranscript',
     ].collect { String pattern -> (RequestMatcher) PathPatternRequestMatcher.pathPattern(pattern) })
+    private static final RequestMatcher QUIZ_ATTEMPT_READ = PathPatternRequestMatcher.pathPattern('/api/quizAttempts/{attemptId}')
     private static final RequestMatcher QUIZ_ATTEMPT_WRITES = new OrRequestMatcher([
             '/api/quizzes/{quizId}/attempt', '/api/quizzes/{quizId}/attempt/{attemptId}/answers/{answerId}',
             '/api/quizzes/{quizId}/attempt/{attemptId}/complete', '/api/quizzes/{quizId}/attempt/{attemptId}/fail',
@@ -72,6 +74,9 @@ class ProjectProxyAuthorizationManager implements AuthorizationManager<RequestAu
 
     @Autowired
     AttachmentRepo attachmentRepo
+
+    @Autowired
+    QuizToSkillDefRepo quizToSkillDefRepo
 
     @Override
     boolean matches(HttpServletRequest request) {
@@ -120,12 +125,24 @@ class ProjectProxyAuthorizationManager implements AuthorizationManager<RequestAu
             // Catalog imports share the linked skill's configured media. Source access checks still apply.
             return new AuthorizationDecision(attachmentRepo.existsByUuidAndProjectId(uuid, user.proxyingSystemId) ||
                     attachmentRepo.existsByUuidForImportedSkillMedia(uuid, user.proxyingSystemId) ||
-                    (user.learnerSessionToken && attachmentRepo.existsByUuidAndProjectIdIsNullAndQuizIdIsNotNull(uuid)))
+                    (user.learnerSessionToken && isQuizLinkedToProject(attachmentRepo.findQuizIdForAttachment(uuid), user)))
         }
 
-        // Quiz attempts and passes are global learner records, including awards in
-        // every linked project. A quiz association alone does not scope those writes.
-        return new AuthorizationDecision(user.learnerSessionToken &&
-                ((read && QUIZ_READS.matches(request)) || QUIZ_ATTEMPT_WRITES.matches(request) || QUIZ_VALIDATION.matches(request)))
+        if (!user.learnerSessionToken) {
+            return new AuthorizationDecision(false)
+        }
+
+        RequestMatcher.MatchResult quiz = (read ? QUIZ_READS : QUIZ_ATTEMPT_WRITES).matcher(request)
+        if (quiz.isMatch()) {
+            // The link scopes access to the quiz. A pass still awards credit in eligible linked projects.
+            return new AuthorizationDecision(isQuizLinkedToProject(quiz.variables.quizId, user))
+        }
+
+        // The handlers resolve the quiz from the stored attempt or the validated request body.
+        return new AuthorizationDecision((read && QUIZ_ATTEMPT_READ.matches(request)) || QUIZ_VALIDATION.matches(request))
+    }
+
+    private boolean isQuizLinkedToProject(String quizId, UserInfo user) {
+        return quizId && quizToSkillDefRepo.isQuizLinkedToEnabledSkillInProject(quizId, user.proxyingSystemId)
     }
 }

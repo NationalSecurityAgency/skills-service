@@ -29,6 +29,7 @@ import skills.dbupgrade.DBUpgradeSafe
 import skills.profile.EnableCallStackProf
 import skills.services.CustomValidationResult
 import skills.services.CustomValidator
+import skills.storage.repos.QuizToSkillDefRepo
 import skills.utils.InputSanitizer
 
 @RestController
@@ -45,6 +46,9 @@ class CustomValidationController {
 
     @Autowired
     UserCommunityAuthorizationManager userCommunityAuthorizationManager
+
+    @Autowired
+    QuizToSkillDefRepo quizToSkillDefRepo
 
     @DBUpgradeSafe
     @RequestMapping(value = "/validation/description", method = RequestMethod.POST, produces = "application/json")
@@ -87,6 +91,9 @@ class CustomValidationController {
         if (caller?.proxied) {
             if (!caller.learnerSessionToken || !body.quizId?.trim() || body.projectId || body.globalBadgeId || shouldUseProtectedCommunityValidator(body)) {
                 throw new AccessDeniedException('Learner tokens may only use this endpoint for quiz validation')
+            }
+            if (!quizToSkillDefRepo.isQuizLinkedToEnabledSkillInProject(body.quizId, caller.proxyingSystemId)) {
+                throw new AccessDeniedException('The quiz is not linked to the project that issued the learner token')
             }
             userCommunityAuthorizationManager.authorizeUserForResources(caller.username, null, body.quizId)
         }

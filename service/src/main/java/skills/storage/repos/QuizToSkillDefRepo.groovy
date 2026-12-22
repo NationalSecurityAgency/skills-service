@@ -117,6 +117,14 @@ interface QuizToSkillDefRepo extends JpaRepository<QuizToSkillDef, Long> {
             where assignment.quizRefId = quiz.id and assignment.skillRefId in ?1''')
     List<String> findQuizIdsBySkillRefIds(List<Integer> skillRefIds)
 
+    // Displayed imports and reuses inherit the quiz from the same skill reference used by SkillsLoader.
+    @Query('''select count(skill.id) > 0
+            from SkillDef skill, QuizToSkillDef assignment, QuizDef quiz
+            where skill.projectId = ?2 and skill.type = 'Skill' and skill.enabled = 'true'
+                and assignment.skillRefId = coalesce(skill.copiedFrom, skill.id)
+                and quiz.id = assignment.quizRefId and lower(quiz.quizId) = lower(?1)''')
+    boolean isQuizLinkedToEnabledSkillInProject(String quizId, String projectId)
+
     void deleteBySkillRefId(Integer skillRefId)
 
     Integer countByQuizRefId(Integer quizRefId)

@@ -47,7 +47,9 @@ interface AttachmentRepo extends CrudRepository<Attachment, Integer> {
             )''', nativeQuery = true)
     boolean existsByUuidForImportedSkillMedia(@Param('uuid') String uuid, @Param('projectId') String projectId)
 
-    boolean existsByUuidAndProjectIdIsNullAndQuizIdIsNotNull(String uuid)
+    @Nullable
+    @Query('select attachment.quizId from Attachment attachment where attachment.uuid = ?1 and attachment.projectId is null')
+    String findQuizIdForAttachment(String uuid)
 
     List<Attachment> findByUuidIn(List<String> uuid)
 

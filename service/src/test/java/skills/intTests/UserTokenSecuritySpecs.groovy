@@ -577,19 +577,63 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         method << [HttpMethod.POST, HttpMethod.PUT]
     }
 
+    def "a learner token can access a quiz only after its project has a finalized link to the quiz"() {
+        SkillsService learner = createService(getRandomUsers(1).first())
+        Map source = SkillsFactory.createProject(1)
+        Map importing = SkillsFactory.createProject(2)
+        Map importingSubject = SkillsFactory.createSubject(2, 1)
+        Map quiz = QuizDefFactory.createQuiz()
+        skillsService.createQuizDef(quiz)
+        skillsService.createQuizQuestionDefs(QuizDefFactory.createChoiceQuestions())
+        Map sourceSkill = quizSkill(quiz.quizId)
+        skillsService.createProjectAndSubjectAndSkills(source, SkillsFactory.createSubject(1, 1), [sourceSkill])
+        skillsService.createProjectAndSubjectAndSkills(importing, importingSubject, [])
+        skillsService.exportSkillToCatalog(source.projectId, sourceSkill.skillId)
+        skillsService.importSkillFromCatalog(importing.projectId, importingSubject.subjectId, source.projectId, sourceSkill.skillId)
+        Map attachment = skillsService.uploadAttachment('quiz.pdf', 'Quiz attachment', null, null, quiz.quizId)
+        Map attempt = learner.startQuizAttempt(quiz.quizId).body
+        learner.reportQuizAnswer(quiz.quizId, attempt.id, attempt.questions[0].answerOptions[0].id)
+        String token = learnerToken(learner, importing.projectId)
+        String quizPath = "api/quizzes/${quiz.quizId}"
+        String attemptPath = "api/quizAttempts/${attempt.id}"
+        String completionPath = "${quizPath}/attempt/${attempt.id}/complete"
+        String downloadPath = "api/download/${attachment.uuid}"
+        Map context = [projectId: importing.projectId, skillId: sourceSkill.skillId]
+        Map validation = [quizId: quiz.quizId, value: 'My answer']
+
+        expect: 'a quiz linked only to the source project is outside the token scope'
+        bearerGet(learner, token, quizPath).statusCode == HttpStatus.FORBIDDEN
+        bearerRequest(learner, token, HttpMethod.POST, "${quizPath}/attempt", context).statusCode == HttpStatus.FORBIDDEN
+        bearerRequest(learner, token, HttpMethod.POST, completionPath).statusCode == HttpStatus.FORBIDDEN
+        bearerGet(learner, token, attemptPath).statusCode == HttpStatus.FORBIDDEN
+        bearerGet(learner, token, downloadPath).statusCode == HttpStatus.FORBIDDEN
+        bearerRequest(learner, token, HttpMethod.POST, 'api/validation/description', validation).statusCode == HttpStatus.FORBIDDEN
+        bearerRequest(learner, token, HttpMethod.POST, 'api/validation/addPrefixToInvalidParagraphs',
+                validation + [prefix: '(A) ']).statusCode == HttpStatus.FORBIDDEN
+
+        when: 'the import is finalized'
+        skillsService.finalizeSkillsImportFromCatalog(importing.projectId)
+        ResponseEntity<String> completion = bearerRequest(learner, token, HttpMethod.POST, completionPath)
+
+        then:
+        bearerGet(learner, token, quizPath).statusCode == HttpStatus.OK
+        completion.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(completion.body).passed
+        bearerGet(learner, token, attemptPath).statusCode == HttpStatus.OK
+        bearerGet(learner, token, downloadPath).body == 'Quiz attachment'
+        bearerRequest(learner, token, HttpMethod.POST, 'api/validation/description', validation).statusCode == HttpStatus.OK
+    }
+
     def "quiz answer validation and prefix handling require a learner token with access to the protected quiz"() {
-        List<String> users = getRandomUsers(2)
-        SkillsService member = createService(users[0])
-        SkillsService nonMember = createService(users[1])
+        SkillsService member = createService(getRandomUsers(1).first())
         SkillsService root = createRootSkillService()
         root.saveUserTag(skillsService.userName, 'dragons', ['DivineDragon'])
         root.saveUserTag(member.userName, 'dragons', ['DivineDragon'])
-        Map project = SkillsFactory.createProject()
-        skillsService.createProject(project)
+        Map project = SkillsFactory.createProject() + [enableProtectedUserCommunity: true]
         Map quiz = QuizDefFactory.createQuiz() + [enableProtectedUserCommunity: true]
         skillsService.createQuizDef(quiz)
+        skillsService.createProjectAndSubjectAndSkills(project, SkillsFactory.createSubject(), [quizSkill(quiz.quizId)])
         String memberToken = learnerToken(member, project.projectId)
-        String nonMemberToken = learnerToken(nonMember, project.projectId)
         String delegatedToken = projectToken(skillsService, project.projectId, member.userName)
         String descriptionPath = 'api/validation/description'
         String prefixPath = 'api/validation/addPrefixToInvalidParagraphs'
@@ -608,29 +652,31 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         prefixed.statusCode == HttpStatus.OK
         new JsonSlurper().parseText(prefixed.body).newDescription.contains('(A) A divinedragon answer')
 
-        bearerRequest(nonMember, nonMemberToken, HttpMethod.POST, descriptionPath, body).statusCode == HttpStatus.FORBIDDEN
-        bearerRequest(nonMember, nonMemberToken, HttpMethod.POST, prefixPath, prefixBody).statusCode == HttpStatus.FORBIDDEN
         bearerRequest(member, delegatedToken, HttpMethod.POST, prefixPath, prefixBody).statusCode == HttpStatus.FORBIDDEN
         bearerRequest(member, memberToken, HttpMethod.POST, prefixPath,
                 prefixBody + [useProtectedCommunityValidator: 'true']).statusCode == HttpStatus.FORBIDDEN
+
+        when: 'the learner loses community access after token issuance'
+        runInTransaction { userTagRepo.deleteByUserId(member.userName) }
+
+        then:
+        bearerRequest(member, memberToken, HttpMethod.POST, descriptionPath, body).statusCode == HttpStatus.FORBIDDEN
+        bearerRequest(member, memberToken, HttpMethod.POST, prefixPath, prefixBody).statusCode == HttpStatus.FORBIDDEN
     }
 
     def "quiz attachment downloads require a learner token with access to the protected quiz"() {
-        List<String> users = getRandomUsers(2)
-        SkillsService member = createService(users[0])
-        SkillsService nonMember = createService(users[1])
+        SkillsService member = createService(getRandomUsers(1).first())
         SkillsService root = createRootSkillService()
         root.saveUserTag(skillsService.userName, 'dragons', ['DivineDragon'])
         root.saveUserTag(member.userName, 'dragons', ['DivineDragon'])
-        Map project = SkillsFactory.createProject()
-        skillsService.createProject(project)
+        Map project = SkillsFactory.createProject() + [enableProtectedUserCommunity: true]
         Map quiz = QuizDefFactory.createQuiz() + [enableProtectedUserCommunity: true]
         skillsService.createQuizDef(quiz)
+        skillsService.createProjectAndSubjectAndSkills(project, SkillsFactory.createSubject(), [quizSkill(quiz.quizId)])
         String content = 'Protected quiz attachment'
         Map attachment = skillsService.uploadAttachment('quiz.pdf', content, null, null, quiz.quizId)
         String path = "api/download/${attachment.uuid}"
         String memberToken = learnerToken(member, project.projectId)
-        String nonMemberToken = learnerToken(nonMember, project.projectId)
         String delegatedToken = projectToken(skillsService, project.projectId, member.userName)
 
         when:
@@ -639,8 +685,17 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         then:
         download.statusCode == HttpStatus.OK
         download.body == content
-        bearerGet(nonMember, nonMemberToken, path).statusCode == HttpStatus.FORBIDDEN
         bearerGet(member, delegatedToken, path).statusCode == HttpStatus.FORBIDDEN
+
+        when: 'the learner loses community access after token issuance'
+        runInTransaction { userTagRepo.deleteByUserId(member.userName) }
+
+        then:
+        bearerGet(member, memberToken, path).statusCode == HttpStatus.FORBIDDEN
+    }
+
+    private static Map quizSkill(String quizId) {
+        return SkillsFactory.createSkill(1, 1, 1, 0, 1, 0, 100) + [selfReportingType: SkillDef.SelfReportingType.Quiz, quizId: quizId]
     }
 
     private Map createProgressFixture(SkillsService requester, SkillsService otherUser) {
