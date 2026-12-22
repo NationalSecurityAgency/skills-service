@@ -18,6 +18,7 @@ package skills.intTests.slides
 import org.springframework.core.io.ClassPathResource
 import org.springframework.core.io.Resource
 import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpStatus
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsFactory
@@ -248,23 +249,32 @@ class SkillSlideDeckConfigSpecs extends DefaultIntSpec {
     }
 
     def "do not allow to delete slides attributes on an imported skill"() {
+        List<String> users = getRandomUsers(2)
+        SkillsService sourceAdmin = createService(users[0])
+        SkillsService importingAdmin = createService(users[1])
+
         Map sourceProject = createProject(1)
         Map sourceSubject = createSubject(1, 1)
         Map sourceSkill = createSkill(1, 1, 1, 1, 10)
-        skillsService.createProjectAndSubjectAndSkills(sourceProject, sourceSubject, [sourceSkill])
-        skillsService.bulkExportSkillsToCatalog(sourceProject.projectId, [sourceSkill.skillId])
+        sourceAdmin.createProjectAndSubjectAndSkills(sourceProject, sourceSubject, [sourceSkill])
+        sourceAdmin.bulkExportSkillsToCatalog(sourceProject.projectId, [sourceSkill.skillId])
 
         Map importingProject = createProject(2)
         Map importingSubject = createSubject(2, 1)
-        skillsService.createProjectAndSubjectAndSkills(importingProject, importingSubject, [])
-        skillsService.importSkillFromCatalog(importingProject.projectId, importingSubject.subjectId, sourceProject.projectId, sourceSkill.skillId)
+        importingAdmin.createProjectAndSubjectAndSkills(importingProject, importingSubject, [])
+        importingAdmin.importSkillFromCatalog(importingProject.projectId, importingSubject.subjectId, sourceProject.projectId, sourceSkill.skillId)
 
         when:
-        skillsService.deleteSlidesAttributes(importingProject.projectId, sourceSkill.skillId)
+        importingAdmin.deleteSlidesAttributes(importingProject.projectId, sourceSkill.skillId)
 
         then:
         SkillsClientException skillsClientException = thrown()
-        skillsClientException.message.contains("read-only skill")
+        skillsClientException.httpStatus == HttpStatus.BAD_REQUEST
+        Map error = skillsClientException.res.body
+        error.errorCode == 'BadParam'
+        error.projectId == importingProject.projectId
+        error.skillId == sourceSkill.skillId
+        error.explanation.contains('read-only skill')
     }
 
     def "do not allow to set slides attributes on reused skill"() {

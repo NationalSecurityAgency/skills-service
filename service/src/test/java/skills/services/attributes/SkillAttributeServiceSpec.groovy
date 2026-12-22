@@ -27,22 +27,25 @@ import spock.lang.Specification
 
 class SkillAttributeServiceSpec extends Specification {
 
-    def "cannot delete #type attributes of a read-only skill"() {
-        String projectId = 'project1'
-        String skillId = 'skill1'
-        SkillDefRepo skillDefRepo = Stub()
+    String projectId = 'project1'
+    String skillId = 'skill1'
+    SkillDefRepo skillDefRepo = Stub()
+    SkillAttributesDefRepo skillAttributesDefRepo = Mock()
+    AttachmentRepo attachmentRepo = Mock()
+    LockingService lockingService = Stub()
+    SkillAttributeService service = new SkillAttributeService(
+            skillDefRepo: skillDefRepo,
+            skillAttributesDefRepo: skillAttributesDefRepo,
+            attachmentRepo: attachmentRepo,
+            lockingService: lockingService,
+    )
+
+    def setup() {
         skillDefRepo.findByProjectIdAndSkillIdAndType(projectId, skillId, SkillDef.ContainerType.Skill) >>
                 new SkillDef(id: 1, readOnly: true)
-        SkillAttributesDefRepo skillAttributesDefRepo = Mock()
-        AttachmentRepo attachmentRepo = Mock()
-        LockingService lockingService = Stub()
-        SkillAttributeService service = new SkillAttributeService(
-                skillDefRepo: skillDefRepo,
-                skillAttributesDefRepo: skillAttributesDefRepo,
-                attachmentRepo: attachmentRepo,
-                lockingService: lockingService,
-        )
+    }
 
+    def "cannot delete #type attributes of a read-only skill"() {
         when:
         service.deleteAttrs(projectId, skillId, type)
 
@@ -55,5 +58,19 @@ class SkillAttributeServiceSpec extends Specification {
 
         where:
         type << SkillAttributesType.values()
+    }
+
+    def "#deleteMethod rejects a read-only skill before accessing media"() {
+        when:
+        service."${deleteMethod}"(projectId, skillId)
+
+        then:
+        SkillException exception = thrown()
+        exception.errorCode == ErrorCode.BadParam
+        0 * skillAttributesDefRepo._
+        0 * attachmentRepo._
+
+        where:
+        deleteMethod << ['deleteVideoAttrs', 'deleteSlidesAttrs']
     }
 }
