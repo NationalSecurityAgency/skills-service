@@ -93,6 +93,7 @@ const submit = handleSubmit(formValues => {
                        :allow-attachments="allowAttachments"
                        :upload-url="`/api/projects/${skill.projectId}/skills/${skill.skillId}/upload`"
                        :allow-community-elevation="true"
+                       :user-community="skill.selfReporting?.justificationCommunityDescriptor"
                        :prefix-invalid-paragraphs="prefixInvalidParagraphs"
                        data-cy="selfReportMsgInput"
                        :aria-describedby="`reportSkillMsg-${skill.skillId}`"

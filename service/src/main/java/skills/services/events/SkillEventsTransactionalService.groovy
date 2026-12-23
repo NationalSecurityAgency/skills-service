@@ -72,6 +72,9 @@ class SkillEventsTransactionalService {
     SkillEventsSupportRepo skillEventsSupportRepo
 
     @Autowired
+    ReportingSkillResolver reportingSkillResolver
+
+    @Autowired
     UserAchievedLevelRepo achievedLevelRepo
 
     @Autowired
@@ -526,13 +529,7 @@ class SkillEventsTransactionalService {
 
     @Profile
     SkillDefMin resolveReportingSkill(SkillDefMin skill) {
-        if (skill?.selfReportingType) {
-            // A reuse within the importing project points to the catalog copy first.
-            while (skill?.copiedFrom != null) {
-                skill = skillEventsSupportRepo.findBySkillRefId(skill.copiedFrom)
-            }
-        }
-        return skill
+        return reportingSkillResolver.resolve(skill)
     }
 
     @Transactional(readOnly = true)

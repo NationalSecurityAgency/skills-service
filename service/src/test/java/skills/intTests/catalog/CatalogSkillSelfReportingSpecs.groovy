@@ -470,7 +470,8 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
 
         Map importingProject = createProject(2) + [enableProtectedUserCommunity: true]
         Map importingSubject = createSubject(2, 1)
-        importingAdmin.createProjectAndSubjectAndSkills(importingProject, importingSubject, [createSkill(2, 1, 2, 0, 1, 0, 100)])
+        Map localSkill = createSkill(2, 1, 2, 0, 1, 0, 100) + [selfReportingType: SkillDef.SelfReportingType.Approval]
+        importingAdmin.createProjectAndSubjectAndSkills(importingProject, importingSubject, [localSkill])
         importingAdmin.importSkillFromCatalogAndFinalize(importingProject.projectId, importingSubject.subjectId, sourceProject.projectId, sourceSkill.skillId)
         sourceAdmin.configuredProjectAsInviteOnly(sourceProject.projectId)
         assert !sourceAdmin.canAccessProject(sourceProject.projectId, learner.userName)
@@ -479,6 +480,15 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
         String validationPath = "${reportPath}/validation"
         String validJustification = 'Training completed with divinedragon'
         String mixedJustification = "jabberwocky\n\n${validJustification}"
+
+        when:
+        Map importedSkillSummary = learner.getSingleSkillSummaryForCurrentUser(importingProject.projectId, sourceSkill.skillId)
+        List<Map> subjectSkills = learner.getSkillSummary(null, importingProject.projectId, importingSubject.subjectId).skills
+
+        then:
+        importedSkillSummary.selfReporting.justificationCommunityDescriptor == 'All Dragons'
+        subjectSkills.find { it.skillId == sourceSkill.skillId }.selfReporting.justificationCommunityDescriptor == 'All Dragons'
+        subjectSkills.find { it.skillId == localSkill.skillId }.selfReporting.justificationCommunityDescriptor == 'Divine Dragon'
 
         when:
         ResponseEntity<String> invalid = learner.wsHelper.rawRequest(HttpMethod.POST, "${validationPath}/description", [value: 'jabberwocky'])
