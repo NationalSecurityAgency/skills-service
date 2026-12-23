@@ -136,7 +136,7 @@ class SkillLearningPathLoader {
                         requirements.nativeRequirements + requirements.badgeRequirements : requirements.badgeRequirements
                 visibleInContext.each { AccessNode requirement ->
                     if (readableShared.contains(requirement.id) || readableProgressProjects.computeIfAbsent(requirement.projectId) { String id ->
-                        skillsDepsService.canAccessProject(id) && skillsDepsService.canReadProjectProgress(id, userId)
+                        skillsDepsService.canReadLearningPathProject(id) && skillsDepsService.canReadProjectProgress(id, userId)
                     }) {
                         visible.putIfAbsent(requirement.id, requirement)
                     }

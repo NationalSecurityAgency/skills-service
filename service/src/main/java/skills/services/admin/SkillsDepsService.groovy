@@ -208,7 +208,7 @@ class SkillsDepsService {
                                                boolean includeBadgeSkills = true) {
         List<Object[]> rows = skillRelDefRepo.getGraph(projectId, SkillRelDef.RelationshipType.Dependence, version, prerequisiteProjectId, prerequisiteSkillId)
         Set<String> referencedProjectIds = rows.collectMany { [it[5] as String, it[15] as String] }.toSet()
-        Set<String> accessibleProjectIds = getAccessibleProjectIds(projectId, referencedProjectIds)
+        Set<String> accessibleProjectIds = getAccessibleLearningPathProjectIds(projectId, referencedProjectIds)
         List<Object[]> visibleRows = rows.findAll { row ->
             accessibleProjectIds.contains(row[5]) && accessibleProjectIds.contains(row[15])
         }
@@ -223,7 +223,7 @@ class SkillsDepsService {
         Set<String> referencedProjectIds = dependencies.collectMany { SkillRelationship relationship ->
             [relationship.skill.projectId, relationship.dependsOn.projectId]
         }.toSet()
-        Set<String> accessibleProjectIds = getAccessibleProjectIds(projectId, referencedProjectIds)
+        Set<String> accessibleProjectIds = getAccessibleLearningPathProjectIds(projectId, referencedProjectIds)
         List<SkillRelationship> visibleRelationships = dependencies.findAll { SkillRelationship relationship ->
             accessibleProjectIds.contains(relationship.skill.projectId) && accessibleProjectIds.contains(relationship.dependsOn.projectId)
         }
@@ -273,34 +273,40 @@ class SkillsDepsService {
     }
 
     @Transactional(readOnly = true)
+    boolean canReadLearningPathProject(String projectId) {
+        return filterAccessibleProjectIds([projectId] as Set<String>, true).contains(projectId)
+    }
+
+    @Transactional(readOnly = true)
     boolean canReadProjectProgress(String projectId, String userId) {
         return userInfoService.canReadProjectProgress(projectId, userId)
     }
 
     @Transactional(readOnly = true)
-    void validateProjectAccess(String projectId) {
-        if (!canAccessProject(projectId)) {
+    void validateLearningPathProjectAccess(String projectId) {
+        if (!canReadLearningPathProject(projectId)) {
             throw new AccessDeniedException('Access is denied')
         }
     }
 
-    private Set<String> getAccessibleProjectIds(String projectId, Set<String> referencedProjectIds) {
+    private Set<String> getAccessibleLearningPathProjectIds(String projectId, Set<String> referencedProjectIds) {
         Set<String> otherProjectIds = referencedProjectIds.findAll { String id -> id != projectId }.toSet()
-        Set<String> accessibleProjectIds = filterAccessibleProjectIds(otherProjectIds)
+        Set<String> accessibleProjectIds = filterAccessibleProjectIds(otherProjectIds, true)
         accessibleProjectIds.add(projectId)
         return accessibleProjectIds
     }
 
-    private Set<String> filterAccessibleProjectIds(Set<String> projectIds) {
+    private Set<String> filterAccessibleProjectIds(Set<String> projectIds, boolean allowLearnerSessionMembership = false) {
         UserInfo currentUser = userInfoService.getCurrentUser()
         String currentUserId = currentUser.username?.toLowerCase()
-        boolean isRoot = hasRootRole(SecurityContextHolder.context.authentication?.authorities)
+        boolean isRoot = !currentUser.proxied && hasRootRole(SecurityContextHolder.context.authentication?.authorities)
+        boolean canUseMembership = !currentUser.proxied || (allowLearnerSessionMembership && currentUser.learnerSessionToken)
         boolean isCommunityMember = userCommunityService.isUserCommunityMember(currentUserId)
         return projectIds.findAll { String referencedProjectId ->
             (!userCommunityService.isUserCommunityOnlyProject(referencedProjectId) || isCommunityMember) &&
                     (!inviteOnlyProjectService.isInviteOnlyProject(referencedProjectId) ||
-                            (!currentUser.proxied && (isRoot ||
-                                    inviteOnlyProjectService.canUserAccess(referencedProjectId, currentUserId, true))))
+                            isRoot || (canUseMembership &&
+                                    inviteOnlyProjectService.canUserAccess(referencedProjectId, currentUserId, true)))
         }.toSet()
     }
 
