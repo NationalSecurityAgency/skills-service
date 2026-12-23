@@ -27,6 +27,7 @@ import org.springframework.security.core.context.DeferredSecurityContext
 import org.springframework.security.core.context.SecurityContext
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException
 import org.springframework.security.oauth2.core.user.OAuth2User
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken
 import org.springframework.security.web.context.HttpRequestResponseHolder
@@ -34,6 +35,7 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 import org.springframework.security.web.context.NullSecurityContextRepository
 import org.springframework.security.web.context.SupplierDeferredSecurityContext
 import skills.auth.UserInfo
+import skills.auth.form.oauth2.OAuth2UserConverterService
 import skills.auth.form.oauth2.OAuthUtils
 
 import java.util.function.Supplier
@@ -65,7 +67,7 @@ class SkillsHttpSessionSecurityContextRepository extends HttpSessionSecurityCont
             // Let the parent class actually get the SecurityContext from the HTTPSession first.
             Authentication auth = super.loadContext(requestResponseHolder)?.getAuthentication()
             if (auth) {
-                auth = convertAuthentication(auth)
+                auth = convertAuthentication(auth, requestResponseHolder.request)
                 context = SecurityContextHolder.createEmptyContext();
                 context.setAuthentication(auth)
             }
@@ -80,7 +82,7 @@ class SkillsHttpSessionSecurityContextRepository extends HttpSessionSecurityCont
                 SecurityContext context = super.loadDeferredContext(request).get()
                 Authentication auth = context?.getAuthentication()
                 if (auth) {
-                    auth = convertAuthentication(auth)
+                    auth = convertAuthentication(auth, request)
                     context = SecurityContextHolder.createEmptyContext();
                     context.setAuthentication(auth)
                 }
@@ -88,6 +90,19 @@ class SkillsHttpSessionSecurityContextRepository extends HttpSessionSecurityCont
             }
         }
         return new SupplierDeferredSecurityContext(supplier, SecurityContextHolder.getContextHolderStrategy());
+    }
+
+    private Authentication convertAuthentication(Authentication auth, HttpServletRequest request) {
+        try {
+            return convertAuthentication(auth)
+        } catch (OAuth2AuthenticationException e) {
+            if (auth instanceof JwtAuthenticationToken) {
+                throw e
+            }
+            log.debug('Rejected stored OAuth authentication: {}', e.error.errorCode)
+            request.getSession(false)?.invalidate()
+            return null
+        }
     }
 
     private Authentication convertAuthentication(Authentication auth) {
@@ -99,8 +114,13 @@ class SkillsHttpSessionSecurityContextRepository extends HttpSessionSecurityCont
         } else if (auth && auth instanceof OAuth2AuthenticationToken && auth.principal instanceof OAuth2User) {
             auth = oAuthUtils.convertToSkillsAuth(auth)
         } else if (auth && auth.principal instanceof UserInfo) {
-            // reload the granted_authorities for this skills user if loaded from the HTTP Session)
             UserInfo userInfo = auth.principal.clone()
+            // A profile update can persist the converted authentication. Ensure the session
+            // still belongs to the account bound to the original OIDC identity.
+            if (usesOidcIdentity(auth.credentials)) {
+                oAuthUtils.verifyOidcBinding((OAuth2AuthenticationToken) auth.credentials, userInfo.username)
+            }
+            // reload the granted_authorities for this skills user if loaded from the HTTP Session)
             auth = new UsernamePasswordAuthenticationToken(userInfo, auth.credentials, userInfo.authorities)
         }
         return auth
@@ -112,8 +132,17 @@ class SkillsHttpSessionSecurityContextRepository extends HttpSessionSecurityCont
             // do not store proxied authentication on the HttpSession
             nullSecurityContextRepository.saveContext(context, request, response)
         } else {
+            if (usesOidcIdentity(context.authentication)) {
+                // Let the OAuth login filter handle identity errors before saving the session.
+                oAuthUtils.convertToSkillsAuth((OAuth2AuthenticationToken) context.authentication)
+            }
             super.saveContext(context, request, response)
         }
+    }
+
+    private static boolean usesOidcIdentity(Object authentication) {
+        return authentication instanceof OAuth2AuthenticationToken &&
+                OAuth2UserConverterService.usesOidcIdentity(authentication.authorizedClientRegistrationId)
     }
 
     private boolean isProxyiedAuth(SecurityContext context, HttpServletRequest request) {

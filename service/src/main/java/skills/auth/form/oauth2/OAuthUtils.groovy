@@ -32,6 +32,7 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.web.util.matcher.RequestMatcher
 import org.springframework.stereotype.Component
 import skills.auth.SecurityMode
+import skills.auth.UserAuthService
 import skills.auth.UserInfo
 
 @Component
@@ -43,7 +44,7 @@ class OAuthUtils {
     OAuth2UserConverterService userConverter
 
     @Autowired
-    skills.auth.UserAuthService userAuthService
+    UserAuthService userAuthService
 
     @Autowired
     OAuthRequestedMatcher oAuthRequestedMatcher
@@ -85,6 +86,13 @@ class OAuthUtils {
         return skillsAuth
     }
 
+    void verifyOidcBinding(OAuth2AuthenticationToken auth, String userId) {
+        String identity = OAuth2UserConverterService.oidcIdentity(auth.authorizedClientRegistrationId, auth.principal)
+        if (!userAuthService.hasOidcBinding(userId, identity)) {
+            throw new OAuth2AuthenticationException('oidc_identity_mismatch')
+        }
+    }
+
     @Transactional
     Authentication convertToSkillsAuth(OAuth2AuthenticationToken auth) {
         Authentication skillsAuth = auth
@@ -95,7 +103,7 @@ class OAuthUtils {
             UserInfo currentUser = userConverter.convert(clientId, oAuth2User)
 
             // also create/update the UserInfo in the database.
-            currentUser = userAuthService.createOrUpdateUser(currentUser, false)
+            currentUser = userAuthService.createOrUpdateOAuthUser(currentUser, OAuth2UserConverterService.usesOidcIdentity(clientId))
 
             // Create new Authentication using UserInfo
             skillsAuth = new UsernamePasswordAuthenticationToken(currentUser, auth, currentUser.authorities)

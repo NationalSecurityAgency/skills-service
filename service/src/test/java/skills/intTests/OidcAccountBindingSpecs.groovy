@@ -1,0 +1,133 @@
+/**
+ * Copyright 2026 SkillTree
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package skills.intTests
+
+import groovy.json.JsonSlurper
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.mock.web.MockHttpSession
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+import org.springframework.security.core.authority.SimpleGrantedAuthority
+import org.springframework.security.core.context.SecurityContextImpl
+import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken
+import org.springframework.security.oauth2.core.oidc.OidcIdToken
+import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser
+import org.springframework.security.web.FilterChainProxy
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.setup.MockMvcBuilders
+import org.springframework.web.context.WebApplicationContext
+import skills.auth.UserInfo
+import skills.intTests.utils.DefaultIntSpec
+import skills.intTests.utils.SkillsService
+import skills.storage.model.auth.User
+import skills.storage.repos.UserRepo
+import spock.lang.IgnoreIf
+
+import java.time.Instant
+
+import static org.springframework.security.web.context.HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+
+@IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+class OidcAccountBindingSpecs extends DefaultIntSpec {
+
+    @Autowired
+    WebApplicationContext webContext
+
+    @Autowired
+    FilterChainProxy springSecurityFilterChain
+
+    @Autowired
+    UserRepo userRepo
+
+    MockMvc mvc
+
+    def setup() {
+        mvc = MockMvcBuilders.webAppContextSetup(webContext).addFilters(springSecurityFilterChain).build()
+    }
+
+    def 'an OIDC account keeps its ID when the provider updates profile claims'() {
+        when:
+        Map original = getUserInfo(oidcSession('hydra', 'learner-one', 'learner@example.org'))
+        Map updated = getUserInfo(oidcSession('hydra', 'learner-one', 'new-address@example.org'))
+        Map other = getUserInfo(oidcSession('hydra', 'learner-two', 'learner@example.net'))
+
+        then:
+        original.userIdForDisplay == 'learner'
+        updated.userIdForDisplay == 'new-address'
+        other.userIdForDisplay == 'learner'
+        original.userId == updated.userId
+        original.userId != other.userId
+        userRepo.findByUserId(original.userId as String).oidcIdentity == original.userId
+    }
+
+    def 'an explicit OIDC binding preserves a legacy user ID and its projects'() {
+        String legacyUserId = getRandomUsers(1, false).first().toLowerCase(Locale.ROOT)
+        SkillsService legacyUser = createService(legacyUserId)
+        legacyUser.createProject([projectId: 'legacyProject', name: 'Legacy Project'])
+        User legacy = userRepo.findByUserId(legacyUserId)
+        legacy.password = null
+        // The documented migration computes this key from the verified issuer and subject.
+        legacy.oidcIdentity = 'oidc-264cde9fb03b73d154bdf622d67e6a38da2779325d363de30ddffdb9f4d78344-azure'
+        userRepo.save(legacy)
+
+        when:
+        MockHttpSession session = oidcSession('azure', 'learner-one', 'learner@example.org')
+        Map userInfo = getUserInfo(session)
+        List projects = getJson('/app/projects', session) as List
+
+        then:
+        userInfo.userId == legacyUserId
+        projects*.projectId == ['legacyProject']
+    }
+
+    def 'an upgraded session cannot keep an account without its OIDC binding'() {
+        String legacyUserId = getRandomUsers(1, false).first().toLowerCase(Locale.ROOT)
+        createService(legacyUserId)
+        MockHttpSession session = oidcSession('azure', 'learner-one', 'learner@example.org')
+        SecurityContextImpl context = session.getAttribute(SPRING_SECURITY_CONTEXT_KEY) as SecurityContextImpl
+        context.authentication = new UsernamePasswordAuthenticationToken(
+                new UserInfo(username: legacyUserId), context.authentication, [])
+
+        expect:
+        getJson('/app/userInfo', session) == null
+        session.invalid
+    }
+
+    private Map getUserInfo(MockHttpSession session) {
+        return getJson('/app/userInfo', session) as Map
+    }
+
+    private Object getJson(String path, MockHttpSession session) {
+        String body = mvc.perform(get(path).session(session))
+                .andExpect(status().isOk()).andReturn().response.contentAsString
+        return new JsonSlurper().parseText(body)
+    }
+
+    private MockHttpSession oidcSession(String registrationId, String subject, String email) {
+        Instant now = Instant.now()
+        OidcIdToken idToken = new OidcIdToken('test-id-token', now, now.plusSeconds(60), [
+                iss: 'https://accounts.example.org', sub: subject, email: email,
+                given_name: 'Example', family_name: 'Learner',
+        ])
+        List<SimpleGrantedAuthority> authorities = [new SimpleGrantedAuthority('OIDC_USER')]
+        DefaultOidcUser user = new DefaultOidcUser(authorities, idToken)
+        OAuth2AuthenticationToken authentication = new OAuth2AuthenticationToken(user, authorities, registrationId)
+        MockHttpSession session = new MockHttpSession(webContext.servletContext)
+        session.setAttribute(SPRING_SECURITY_CONTEXT_KEY, new SecurityContextImpl(authentication))
+        return session
+    }
+}
