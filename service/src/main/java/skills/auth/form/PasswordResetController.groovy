@@ -16,6 +16,7 @@
 package skills.auth.form
 
 import groovy.util.logging.Slf4j
+import org.apache.commons.lang3.StringUtils
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.annotation.Conditional
 import org.springframework.security.crypto.password.PasswordEncoder
@@ -32,8 +33,8 @@ import skills.controller.PublicPropsBasedValidator
 import skills.controller.exceptions.SkillException
 import skills.controller.result.model.RequestResult
 import skills.services.PasswordManagementService
-import skills.storage.model.auth.UserToken
 import skills.storage.model.auth.User
+import skills.storage.model.auth.UserToken
 
 @Conditional(SecurityMode.FormAuth)
 @Slf4j
@@ -57,21 +58,16 @@ class PasswordResetController {
     RequestResult requestPasswordReset(@RequestPart("userId") String userId) {
         log.info("requesting password reset for [${userId}]")
         User user = userAuthService.getUserRepository().findByUserId(userId)
-        if (!user) {
-            log.info("ignoring password reset request for an unknown user")
-            return RequestResult.success()
+        if (canResetPassword(user)) {
+            resetService.createResetPasswordTokenAndNotifyUser(user)
         }
-        if (user.oidcIdentity) {
-            return RequestResult.success()
-        }
-        resetService.createResetPasswordTokenAndNotifyUser(user)
         return RequestResult.success()
     }
 
     @PostMapping("performPasswordReset")
     RequestResult resetPassword(@RequestBody PasswordReset reset) {
         UserToken token = resetService.loadToken(reset.resetToken)
-        if (!token || token.user.userId != reset.userId || token.user.oidcIdentity) {
+        if (!token || !canResetPassword(token.user) || token.user.userId != reset.userId) {
             throw new SkillException("Supplied reset token is not for the specified user")
         }
 
@@ -93,5 +89,9 @@ class PasswordResetController {
         resetService.deleteToken(token.token)
 
         return RequestResult.success()
+    }
+
+    private static boolean canResetPassword(User user) {
+        return user != null && !user.oidcIdentity && StringUtils.isNotBlank(user.password)
     }
 }
