@@ -32,6 +32,7 @@ import skills.auth.UserInfoService
 import skills.controller.exceptions.ErrorCode
 import skills.controller.exceptions.SkillException
 import skills.controller.exceptions.SkillExceptionBuilder
+import skills.controller.exceptions.SkillsValidator
 import skills.quizLoading.QuizRunService
 import skills.services.LockingService
 import skills.services.CatalogParticipantBackfillService
@@ -532,6 +533,22 @@ class SkillEventsTransactionalService {
             }
         }
         return skill
+    }
+
+    @Transactional(readOnly = true)
+    String getApprovalReportingProjectId(String userId, String projectId, String skillId) {
+        SkillDefMin requestedSkill = getSkillDef(userId, projectId, skillId)
+        SkillsValidator.isTrue(requestedSkill.enabled == null || Boolean.valueOf(requestedSkill.enabled),
+                'Cannot validate justification for a disabled skill', projectId, skillId)
+        SkillsValidator.isTrue(requestedSkill.selfReportingType == SkillDef.SelfReportingType.Approval,
+                'The skill must be configured for approval', projectId, skillId)
+        SkillDefMin reportingSkill = resolveReportingSkill(requestedSkill)
+        if (!reportingSkill) {
+            throw skillNotFound(userId, projectId, skillId, 'Failed to validate justification because the source skill does not exist.')
+        }
+        SkillsValidator.isTrue(reportingSkill.selfReportingType == SkillDef.SelfReportingType.Approval,
+                'The source skill must be configured for approval', projectId, skillId)
+        return reportingSkill.projectId
     }
 
     private boolean hasReachedMaxPoints(long numSkills, SkillDefMin skillDefinition) {

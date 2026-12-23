@@ -548,7 +548,12 @@ describe('Global Badge on P&R pages', () => {
 
         cy.wrapIframe().find('[data-cy="requestApprovalBtn"]').should('be.enabled')
         cy.wrapIframe().find('[data-cy="requestApprovalBtn"]').click()
-        cy.wrapIframe().find('[data-cy="selfReportSubmitBtn"]').click()
+        const input = '[data-cy="markdownEditorInput"] .toastui-editor-ww-container [contenteditable="true"]'
+        cy.wrapIframe().find(input).type('jabberwocky')
+        cy.wrapIframe().find('[data-cy="descriptionError"]').should('contain.text', 'paragraphs may not contain jabberwocky')
+        cy.wrapIframe().find('[data-cy="selfReportSubmitBtn"]').should('be.disabled')
+        cy.wrapIframe().find(input).type('{selectall}{backspace}Training completed')
+        cy.wrapIframe().find('[data-cy="selfReportSubmitBtn"]').should('be.enabled').click()
 
         cy.wrapIframe().find('[data-cy="selfReportAlert"]').contains('This skill requires approval from a project administrator')
         cy.wrapIframe().find('[data-cy="skillProgress-ptsOverProgressBard"] [data-cy="approvalPending"]')

@@ -16,8 +16,11 @@
 package skills.intTests.catalog
 
 import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsService
 import skills.storage.model.SkillApproval
@@ -449,6 +452,56 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
         false  | true            | 'InsufficientSubjectPoints'
         true   | false           | 'InsufficientProjectPoints'
         true   | true            | 'InsufficientSubjectPoints'
+    }
+
+    def "validate an imported skill's justification and prefix with the source rules"() {
+        List<SkillsService> users = getRandomUserServices(3)
+        SkillsService sourceAdmin = users[0]
+        SkillsService importingAdmin = users[1]
+        SkillsService learner = users[2]
+        SkillsService root = createRootSkillService()
+        root.saveUserTag(importingAdmin.userName, 'dragons', ['DivineDragon'])
+        root.saveUserTag(learner.userName, 'dragons', ['DivineDragon'])
+
+        Map sourceProject = createProject(1)
+        Map sourceSkill = createSkill(1, 1, 1, 0, 1, 0, 200) + [selfReportingType: SkillDef.SelfReportingType.Approval]
+        sourceAdmin.createProjectAndSubjectAndSkills(sourceProject, createSubject(1, 1), [sourceSkill])
+        sourceAdmin.exportSkillToCatalog(sourceProject.projectId, sourceSkill.skillId)
+
+        Map importingProject = createProject(2) + [enableProtectedUserCommunity: true]
+        Map importingSubject = createSubject(2, 1)
+        importingAdmin.createProjectAndSubjectAndSkills(importingProject, importingSubject, [createSkill(2, 1, 2, 0, 1, 0, 100)])
+        importingAdmin.importSkillFromCatalogAndFinalize(importingProject.projectId, importingSubject.subjectId, sourceProject.projectId, sourceSkill.skillId)
+        sourceAdmin.configuredProjectAsInviteOnly(sourceProject.projectId)
+        assert !sourceAdmin.canAccessProject(sourceProject.projectId, learner.userName)
+
+        String reportPath = "api/projects/${importingProject.projectId}/skills/${sourceSkill.skillId}"
+        String validationPath = "${reportPath}/validation"
+        String validJustification = 'Training completed with divinedragon'
+        String mixedJustification = "jabberwocky\n\n${validJustification}"
+
+        when:
+        ResponseEntity<String> invalid = learner.wsHelper.rawRequest(HttpMethod.POST, "${validationPath}/description", [value: 'jabberwocky'])
+        ResponseEntity<String> valid = learner.wsHelper.rawRequest(HttpMethod.POST, "${validationPath}/description", [value: validJustification])
+        ResponseEntity<String> prefixed = learner.wsHelper.rawRequest(HttpMethod.POST, "${validationPath}/addPrefixToInvalidParagraphs",
+                [value: mixedJustification, prefix: '(A) '])
+
+        then:
+        invalid.statusCode == HttpStatus.OK
+        !new JsonSlurper().parseText(invalid.body).valid
+        valid.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(valid.body).valid
+        prefixed.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(prefixed.body).newDescription.trim() == "(A) jabberwocky\n\n${validJustification}"
+        sourceAdmin.getApprovals(sourceProject.projectId, 5, 1, 'requestedOn', false).totalCount == 0
+
+        when:
+        ResponseEntity<String> submitted = learner.wsHelper.rawRequest(HttpMethod.POST, reportPath, [approvalRequestedMsg: validJustification])
+
+        then:
+        submitted.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(submitted.body).explanation == 'Skill was submitted for approval'
+        sourceAdmin.getApprovals(sourceProject.projectId, 5, 1, 'requestedOn', false).data*.requestMsg == [validJustification]
     }
 
     def "report self-report approval request on skill imported from catalog"() {

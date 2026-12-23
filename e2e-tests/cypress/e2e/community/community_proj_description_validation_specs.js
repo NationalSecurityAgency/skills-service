@@ -323,6 +323,39 @@ describe('Community Project Creation Tests', () => {
         cy.get('[data-cy="selfReportSubmitBtn"]').should('be.enabled');
     });
 
+    ['native', 'embedded'].forEach((view) => {
+        it(`${view} cross-project approval uses the skill owner's justification rules`, () => {
+            cy.createProject(1, { enableProtectedUserCommunity: true })
+            cy.createSubject(1, 1)
+            cy.createSkill(1, 1, 1)
+            cy.createProject(2)
+            cy.createSubject(2, 1)
+            cy.createSkill(2, 1, 3, { selfReportingType: 'Approval', justificationRequired: true })
+            cy.addCrossProjectLearningPathItem(2, 3, 1, 1)
+            cy.addToMyProjects(1)
+            cy.addToMyProjects(2)
+
+            const skillPath = '/subjects/subj1/skills/skill1'
+            const embedded = view === 'embedded'
+            const find = (selector) => embedded ? cy.wrapIframe().find(selector) : cy.get(selector)
+            cy.visit(embedded
+                ? `/test-skills-client/proj1?skillsClientDisplayPath=${encodeURIComponent(skillPath)}`
+                : `/progress-and-rankings/projects/proj1${skillPath}`)
+            find('[data-cy="skillLink-proj2-skill3"]').click()
+            find('[data-cy="requestApprovalBtn"]').click()
+
+            const input = '[data-cy="markdownEditorInput"] .toastui-editor-ww-container [contenteditable="true"]'
+            find(input).type('jabberwocky')
+            find('[data-cy="descriptionError"]').should('contain.text', 'paragraphs may not contain jabberwocky')
+            find('[data-cy="selfReportSubmitBtn"]').should('be.disabled')
+
+            find(input).type('{selectall}{backspace}divinedragon')
+            find('[data-cy="selfReportSubmitBtn"]').should('be.enabled').click()
+            find('[data-cy="selfReportAlert"]').should('contain.text', 'This skill requires approval from a project administrator')
+            find('[data-cy="approvalPending"]').should('be.visible')
+        })
+    })
+
     it('contact project admins form shall never using community validator', () => {
         cy.createProject(1, {enableProtectedUserCommunity: true})
         cy.createProject(2)

@@ -112,10 +112,17 @@ class SelfReportingService {
     @Autowired
     AttachmentService attachmentService
 
+    CustomValidationResult validateJustification(String projectId, String requestMsg) {
+        if (StringUtils.isBlank(requestMsg)) {
+            return CustomValidationResult.valid()
+        }
+        return customValidator.validateDescription(new CustomValidator.ValidateDescReq(description: requestMsg, projectId: projectId))
+    }
+
     SkillEventsService.AppliedCheckRes requestApproval(String userId, SkillDefMin skillDefinition, Date performedOn, String requestMsg, boolean updatePerformedOn) {
 
         if (StringUtils.isNotBlank(requestMsg)) {
-            CustomValidationResult customValidationResult = customValidator.validateDescription(new CustomValidator.ValidateDescReq(description:requestMsg, projectId: skillDefinition.projectId))
+            CustomValidationResult customValidationResult = validateJustification(skillDefinition.projectId, requestMsg)
             if (!customValidationResult.valid) {
                 String msg = "Custom validation failed: msg=[${customValidationResult.msg}], type=[selfReportApprovalMsg], requestMsg=[${requestMsg}], userId=${userId}, performedOn=[${performedOn}]]"
                 throw new SkillException(msg, skillDefinition.projectId, skillDefinition.skillId, ErrorCode.BadParam)

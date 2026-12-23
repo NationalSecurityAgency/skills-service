@@ -43,10 +43,12 @@ import skills.controller.exceptions.SkillsValidator;
 import skills.controller.request.model.PageVisitRequest;
 import skills.controller.request.model.SkillEventRequest;
 import skills.controller.request.model.SkillsClientVersionRequest;
+import skills.controller.result.model.ModifiedDescription;
 import skills.controller.result.model.RequestResult;
 import skills.controller.result.model.SkillTagRes;
 import skills.controller.result.model.SkillsGraphRes;
 import skills.controller.result.model.UploadAttachmentResult;
+import skills.controller.result.model.ValidationResult;
 import skills.dbupgrade.DBUpgradeSafe;
 import skills.icons.CustomIconFacade;
 import skills.services.*;
@@ -56,6 +58,7 @@ import skills.services.admin.SkillsDepsService;
 import skills.services.events.AddSkillHelper;
 import skills.services.events.SkillEventResult;
 import skills.services.events.SkillEventsService;
+import skills.services.events.SkillEventsTransactionalService;
 import skills.skillLoading.RankingLoader;
 import skills.skillLoading.SkillLearningPathLoader;
 import skills.skillLoading.SharedSkillAccessService;
@@ -145,6 +148,12 @@ class UserSkillsController {
 
     @Autowired
     AddSkillHelper addSkillHelper;
+
+    @Autowired
+    SkillEventsTransactionalService skillEventsTransactionalService;
+
+    @Autowired
+    CustomValidator customValidator;
 
     @Autowired
     SkillsDepsService skillsDepsService;
@@ -519,7 +528,49 @@ class UserSkillsController {
     public SkillEventResult addCrossProjectSkill(@PathVariable("projectId") String projectId,
                                      @PathVariable("crossProjectId") String crossProjectId,
                                      @PathVariable("skillId") String skillId,
-                                     @RequestBody(required = false) SkillEventRequest skillEventRequest) {
+                                      @RequestBody(required = false) SkillEventRequest skillEventRequest) {
+        validateCrossProjectSkillLink(projectId, crossProjectId, skillId);
+        return addSkillHelper.addSkill(projectId, crossProjectId, skillId, skillEventRequest);
+    }
+
+    @PostMapping(value = {"/projects/{projectId}/skills/{skillId}/validation/description",
+            "/projects/{projectId}/crossProject/{crossProjectId}/skills/{skillId}/validation/description"},
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ValidationResult validateApprovalJustification(@PathVariable("projectId") String projectId,
+                                                          @PathVariable(value = "crossProjectId", required = false) String crossProjectId,
+                                                          @PathVariable("skillId") String skillId,
+                                                          @RequestBody Map<String, String> body) {
+        String reportingProjectId = getApprovalReportingProjectId(projectId, crossProjectId, skillId);
+        CustomValidationResult result = selfReportingService.validateJustification(reportingProjectId, body.get("value"));
+        ValidationResult response = new ValidationResult();
+        response.setValid(result.isValid());
+        response.setMsg(result.getMsg());
+        response.setValidationFailedDetails(result.getValidationFailedDetails());
+        return response;
+    }
+
+    @PostMapping(value = {"/projects/{projectId}/skills/{skillId}/validation/addPrefixToInvalidParagraphs",
+            "/projects/{projectId}/crossProject/{crossProjectId}/skills/{skillId}/validation/addPrefixToInvalidParagraphs"},
+            produces = MediaType.APPLICATION_JSON_VALUE)
+    public ModifiedDescription addPrefixToApprovalJustification(@PathVariable("projectId") String projectId,
+                                                               @PathVariable(value = "crossProjectId", required = false) String crossProjectId,
+                                                               @PathVariable("skillId") String skillId,
+                                                               @RequestBody Map<String, String> body) {
+        String reportingProjectId = getApprovalReportingProjectId(projectId, crossProjectId, skillId);
+        String prefix = body.get("prefix");
+        SkillsValidator.isNotBlank(prefix, "prefix", projectId, skillId);
+        return customValidator.addPrefixToInvalidParagraphs(body.get("value"), prefix, reportingProjectId);
+    }
+
+    private String getApprovalReportingProjectId(String projectId, String crossProjectId, String skillId) {
+        if (crossProjectId != null) {
+            validateCrossProjectSkillLink(projectId, crossProjectId, skillId);
+        }
+        String skillProjectId = crossProjectId != null ? crossProjectId : projectId;
+        return skillEventsTransactionalService.getApprovalReportingProjectId(userInfoService.getCurrentUserId(), skillProjectId, skillId);
+    }
+
+    private void validateCrossProjectSkillLink(String projectId, String crossProjectId, String skillId) {
         boolean partOfLP = skillsDepsService.checkIfSkillInAnotherProjectPartOfLearningPath(projectId, crossProjectId, skillId);
         if (!partOfLP) {
             UserInfo caller = userInfoService.getCurrentUser();
@@ -528,7 +579,6 @@ class UserSkillsController {
                     : globalBadgesService.checkIfSkillBelongsToBadgeThatThisProjectIsPartOf(projectId, crossProjectId, skillId);
             SkillsValidator.isTrue(partOfGB, "The provided crossProjectId and skillId must be associated with this project either through a Learning Path chain or via a Global Badge");
         }
-        return addSkillHelper.addSkill(projectId, crossProjectId, skillId, skillEventRequest);
     }
 
     @RequestMapping(value = "/projects/{projectId}/rank", method = RequestMethod.GET, produces = "application/json")
