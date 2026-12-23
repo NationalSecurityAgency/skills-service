@@ -34,7 +34,7 @@ class ReportCrossProjectSkillSpec extends DefaultIntSpec {
     def "report cross-project Learning Path skill"() {
         def proj1 = SkillsFactory.createProject(1)
         def proj1_subj = SkillsFactory.createSubject(1, 1)
-        List<Map> proj1_skills = SkillsFactory.createSkills(2, 1, 1, 100)
+        List<Map> proj1_skills = SkillsFactory.createSelfReportSkills(2, 1, 1, SkillDef.SelfReportingType.HonorSystem, 100, 1)
         skillsService.createProjectAndSubjectAndSkills(proj1, proj1_subj, proj1_skills)
 
         def proj2 = SkillsFactory.createProject(2)
@@ -61,6 +61,83 @@ class ReportCrossProjectSkillSpec extends DefaultIntSpec {
         res.completed.find { it.type == "Overall" }
     }
 
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def "a project-secret token can report self-reportable learning path and Global Badge skills for its learner"() {
+        List<String> users = getRandomUsers(4)
+        SkillsService contextAdmin = createService(users[0])
+        SkillsService destinationAdmin = createService(users[1])
+        SkillsService learner = createService(users[2])
+        SkillsService otherLearner = createService(users[3])
+
+        Map contextProject = SkillsFactory.createProject(1)
+        Map contextSkill = SkillsFactory.createSkills(1, 1, 1, 100)[0]
+        contextAdmin.createProjectAndSubjectAndSkills(contextProject, SkillsFactory.createSubject(1, 1), [contextSkill])
+
+        Map destinationProject = SkillsFactory.createProject(2)
+        List<Map> destinationSkills = SkillsFactory.createSkills(4, 2, 2, 100)
+        Map sharedSkill = destinationSkills[0]
+        Map badgeSkill = destinationSkills[1]
+        Map eventOnlySkill = destinationSkills[2]
+        Map unrelatedSkill = destinationSkills[3]
+        sharedSkill.selfReportingType = SkillDef.SelfReportingType.HonorSystem
+        badgeSkill.selfReportingType = SkillDef.SelfReportingType.HonorSystem
+        unrelatedSkill.selfReportingType = SkillDef.SelfReportingType.HonorSystem
+        destinationAdmin.createProjectAndSubjectAndSkills(destinationProject, SkillsFactory.createSubject(2, 2), destinationSkills)
+        destinationAdmin.shareSkill(destinationProject.projectId, sharedSkill.skillId, contextProject.projectId)
+        contextAdmin.addLearningPathPrerequisite(contextProject.projectId, contextSkill.skillId, destinationProject.projectId, sharedSkill.skillId)
+        destinationAdmin.shareSkill(destinationProject.projectId, eventOnlySkill.skillId, contextProject.projectId)
+        contextAdmin.addLearningPathPrerequisite(contextProject.projectId, contextSkill.skillId, destinationProject.projectId, eventOnlySkill.skillId)
+
+        // The Global Badge is the only relationship between the context project and the badge skill.
+        SkillsService root = createRootSkillService()
+        Map badge = createBadge()
+        root.createGlobalBadge(badge)
+        root.assignSkillToGlobalBadge(contextProject.projectId, badge.badgeId, contextSkill.skillId)
+        root.assignSkillToGlobalBadge(destinationProject.projectId, badge.badgeId, badgeSkill.skillId)
+        root.updateGlobalBadge(badge + [enabled: true])
+
+        contextAdmin.setProxyCredentials(contextProject.projectId, contextAdmin.getClientSecret(contextProject.projectId))
+        String token = contextAdmin.wsHelper.getTokenForUser(learner.userName)
+        String reportPath = "api/projects/${contextProject.projectId}/crossProject/${destinationProject.projectId}/skills"
+
+        when:
+        String eventOnlyPath = "${reportPath}/${eventOnlySkill.skillId}"
+        ResponseEntity<String> nativeEventOnlyReport = learner.wsHelper.rawRequest(HttpMethod.POST, eventOnlyPath, [:])
+        ResponseEntity<String> deniedOtherLearner
+        ResponseEntity<String> deniedUnrelatedSkill
+        ResponseEntity<String> embeddedEventOnlyReport
+        ResponseEntity<String> prerequisiteClaim
+        ResponseEntity<String> badgeClaim
+        learner.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${token}"
+        try {
+            deniedOtherLearner = learner.wsHelper.rawRequest(HttpMethod.POST, "${reportPath}/${sharedSkill.skillId}", [userId: otherLearner.userName])
+            deniedUnrelatedSkill = learner.wsHelper.rawRequest(HttpMethod.POST, "${reportPath}/${unrelatedSkill.skillId}", [:])
+            embeddedEventOnlyReport = learner.wsHelper.rawRequest(HttpMethod.POST, eventOnlyPath, [:])
+            prerequisiteClaim = learner.wsHelper.rawRequest(HttpMethod.POST, "${reportPath}/${sharedSkill.skillId}", [:])
+            badgeClaim = learner.wsHelper.rawRequest(HttpMethod.POST, "${reportPath}/${badgeSkill.skillId}", [:])
+        } finally {
+            learner.wsHelper.restTemplateWrapper.authenticationToken = null
+        }
+
+        then:
+        deniedOtherLearner.statusCode == HttpStatus.FORBIDDEN
+        deniedUnrelatedSkill.statusCode == HttpStatus.BAD_REQUEST
+        new JsonSlurper().parseText(deniedUnrelatedSkill.body).errorCode == 'BadParam'
+        nativeEventOnlyReport.statusCode == HttpStatus.BAD_REQUEST
+        embeddedEventOnlyReport.statusCode == HttpStatus.BAD_REQUEST
+        new JsonSlurper().parseText(nativeEventOnlyReport.body).errorCode == 'ReadOnlySkill'
+        new JsonSlurper().parseText(embeddedEventOnlyReport.body).errorCode == 'ReadOnlySkill'
+        prerequisiteClaim.statusCode == HttpStatus.OK
+        badgeClaim.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(prerequisiteClaim.body).pointsEarned == 100
+        new JsonSlurper().parseText(badgeClaim.body).pointsEarned == 100
+        learner.getSingleSkillSummaryForCurrentUser(destinationProject.projectId, sharedSkill.skillId).points == 100
+        learner.getSingleSkillSummaryForCurrentUser(destinationProject.projectId, badgeSkill.skillId).points == 100
+        learner.getSingleSkillSummaryForCurrentUser(destinationProject.projectId, unrelatedSkill.skillId).points == 0
+        learner.getSingleSkillSummaryForCurrentUser(destinationProject.projectId, eventOnlySkill.skillId).points == 0
+        otherLearner.getSingleSkillSummaryForCurrentUser(destinationProject.projectId, sharedSkill.skillId).points == 0
+    }
+
     def "cross-project #method reporting for another learner requires destination project admin authority"() {
         List<String> users = getRandomUsers(4)
         SkillsService contextAdmin = createService(users[0])
@@ -74,6 +151,7 @@ class ReportCrossProjectSkillSpec extends DefaultIntSpec {
 
         Map destinationProject = SkillsFactory.createProject(2)
         Map destinationSkill = SkillsFactory.createSkills(1, 2, 2, 100)[0]
+        destinationSkill.selfReportingType = SkillDef.SelfReportingType.HonorSystem
         destinationAdmin.createProjectAndSubjectAndSkills(destinationProject, SkillsFactory.createSubject(2, 2), [destinationSkill])
 
         destinationAdmin.shareSkill(destinationProject.projectId, destinationSkill.skillId, contextProject.projectId)
@@ -148,7 +226,7 @@ class ReportCrossProjectSkillSpec extends DefaultIntSpec {
     }
 
     @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
-    def "cross-project approval requests require a signed-in learner token and destination access"() {
+    def "cross-project approval requests for an invite-only destination require a learner session and access"() {
         List<String> users = getRandomUsers(3)
         SkillsService contextAdmin = createService(users[0])
         SkillsService destinationAdmin = createService(users[1])
@@ -224,6 +302,7 @@ class ReportCrossProjectSkillSpec extends DefaultIntSpec {
         skillsService.createProjectAndSubjectAndSkills(contextProject, SkillsFactory.createSubject(1, 1), [contextSkill])
         Map destinationProject = SkillsFactory.createProject(2)
         Map destinationSkill = SkillsFactory.createSkills(1, 2, 2, 100)[0]
+        destinationSkill.selfReportingType = SkillDef.SelfReportingType.HonorSystem
         skillsService.createProjectAndSubjectAndSkills(destinationProject, SkillsFactory.createSubject(2, 2), [destinationSkill])
         skillsService.shareSkill(destinationProject.projectId, destinationSkill.skillId, contextProject.projectId)
         skillsService.addLearningPathPrerequisite(contextProject.projectId, contextSkill.skillId, destinationProject.projectId, destinationSkill.skillId)
@@ -285,7 +364,7 @@ class ReportCrossProjectSkillSpec extends DefaultIntSpec {
     def "not allowed to report cross-project skill unless it's part of the Learning Path for that project"() {
         def proj1 = SkillsFactory.createProject(1)
         def proj1_subj = SkillsFactory.createSubject(1, 1)
-        List<Map> proj1_skills = SkillsFactory.createSkills(2, 1, 1, 100)
+        List<Map> proj1_skills = SkillsFactory.createSelfReportSkills(2, 1, 1, SkillDef.SelfReportingType.HonorSystem, 100, 1)
         skillsService.createProjectAndSubjectAndSkills(proj1, proj1_subj, proj1_skills)
 
         def proj2 = SkillsFactory.createProject(2)
@@ -320,6 +399,7 @@ class ReportCrossProjectSkillSpec extends DefaultIntSpec {
         def proj1 = SkillsFactory.createProject(1)
         def proj1_subj = SkillsFactory.createSubject(1, 1)
         List<Map> proj1_skills = SkillsFactory.createSkills(2, 1, 1, 100)
+        proj1_skills[1].selfReportingType = SkillDef.SelfReportingType.HonorSystem
         skillsService.createProjectAndSubjectAndSkills(proj1, proj1_subj, proj1_skills)
 
         def proj2 = SkillsFactory.createProject(2)
@@ -331,6 +411,7 @@ class ReportCrossProjectSkillSpec extends DefaultIntSpec {
         skillsService.createGlobalBadge(badge)
         skillsService.assignSkillToGlobalBadge([projectId: proj2.projectId, badgeId: badge.badgeId, skillId: proj2_skills.get(0).skillId])
         skillsService.assignSkillToGlobalBadge([projectId: proj1.projectId, badgeId: badge.badgeId, skillId: proj1_skills.get(1).skillId])
+        skillsService.assignSkillToGlobalBadge([projectId: proj1.projectId, badgeId: badge.badgeId, skillId: proj1_skills.get(0).skillId])
 
         when:
         SkillsService otherUser = createService(getRandomUsers(1)[0])
@@ -346,12 +427,21 @@ class ReportCrossProjectSkillSpec extends DefaultIntSpec {
         res.completed.find { it.type == "Skill" }
         res.completed.find { it.type == "Subject" }
         res.completed.find { it.type == "Overall" }
+
+        when:
+        ResponseEntity<String> eventOnlyReport = otherUser.wsHelper.rawRequest(HttpMethod.POST,
+                "api/projects/${proj2.projectId}/crossProject/${proj1.projectId}/skills/${proj1_skills[0].skillId}", [:])
+
+        then:
+        eventOnlyReport.statusCode == HttpStatus.BAD_REQUEST
+        new JsonSlurper().parseText(eventOnlyReport.body).errorCode == 'ReadOnlySkill'
+        otherUser.getSingleSkillSummaryForCurrentUser(proj1.projectId, proj1_skills[0].skillId).points == 0
     }
 
     def "not allowed to report cross-project skill unless it's part of the Global Badge and the project belongs to the same badge"() {
         def proj1 = SkillsFactory.createProject(1)
         def proj1_subj = SkillsFactory.createSubject(1, 1)
-        List<Map> proj1_skills = SkillsFactory.createSkills(2, 1, 1, 100)
+        List<Map> proj1_skills = SkillsFactory.createSelfReportSkills(2, 1, 1, SkillDef.SelfReportingType.HonorSystem, 100, 1)
         skillsService.createProjectAndSubjectAndSkills(proj1, proj1_subj, proj1_skills)
 
         def proj2 = SkillsFactory.createProject(2)

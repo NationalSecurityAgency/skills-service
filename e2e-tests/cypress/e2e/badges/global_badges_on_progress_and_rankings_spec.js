@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { authenticateIframeWithProjectSecret, useIframeParentFixture } from '../../support/iframe-tests';
+
 describe('Global Badge on P&R pages', () => {
 
 
@@ -375,6 +377,35 @@ describe('Global Badge on P&R pages', () => {
         cy.get('[data-cy="viewQuizAttemptInfo"]').click()
         cy.get('[data-cy="questionDisplayCard-1"] [data-cy="answerDisplay-0"] [data-cy="selectCorrectAnswer"]')
     })
+
+    describe('project-secret embeds', () => {
+        useIframeParentFixture();
+
+        it('claims Honor System points for a cross-project Global Badge requirement without a SkillTree session', () => {
+            cy.createProject(1);
+            cy.createSubject(1, 1);
+            cy.createSkill(1, 1, 1);
+            cy.createProject(2);
+            cy.createSubject(2, 1);
+            cy.createSkill(2, 1, 2, { numPerformToCompletion: 1, selfReportingType: 'HonorSystem' });
+
+            cy.loginAsRootUser();
+            cy.createGlobalBadge(1);
+            cy.assignSkillToGlobalBadge(1, 1, 1);
+            cy.assignSkillToGlobalBadge(1, 2, 2);
+            cy.enableGlobalBadge(1);
+
+            authenticateIframeWithProjectSecret('proj1', 'embedded-global-badge-learner');
+            cy.visit('/__e2e/skills-display-parent?delegatedAuth=true');
+            cy.wrapIframe().find('[data-cy="myBadgesBtn"]').click();
+            cy.wrapIframe().find('[data-cy="badgeDetailsLink_globalBadge1"]').click();
+            cy.wrapIframe().find('[data-cy="skillProgressTitle-skill2=globalBadge1"] [data-cy="skillProgressTitle"]').click();
+
+            cy.wrapIframe().find('[data-cy="claimPointsBtn"]').should('be.enabled').click();
+            cy.wrapIframe().find('[data-cy="selfReportAlert"]').should('contain.text', 'You just earned 100 points and completed the skill');
+            cy.wrapIframe().find('[data-cy="skillCompletedCheck-skill2=globalBadge1"]').should('be.visible');
+        });
+    });
 
     it('skills-client: Ability to claim points for Global Badge Honor skill from another project', function () {
         cy.createProject(1)

@@ -115,8 +115,9 @@ class ProjectProxyAuthorizationManager implements AuthorizationManager<RequestAu
         RequestMatcher.MatchResult project = PROJECT_ENDPOINTS.matcher(request)
         if (project.isMatch() && !PROJECT_TOKEN.matches(request)) {
             String destination = AuthUtils.getCrossProjectReportDestination(request)
+            // Cross-project reports still require a valid relationship and a self-reportable skill.
             return new AuthorizationDecision(project.variables.projectId == user.proxyingSystemId &&
-                    (!destination || destination == user.proxyingSystemId || user.learnerSessionToken))
+                    (!destination || destination == user.proxyingSystemId || user.learnerSessionToken || user.projectSecretToken))
         }
 
         RequestMatcher.MatchResult download = DOWNLOAD.matcher(request)
