@@ -65,6 +65,7 @@ describe('Cross-project self-reporting', () => {
 
         cy.get('[data-cy="requestApprovalBtn"]').should('be.enabled')
         cy.get('[data-cy="requestApprovalBtn"]').click()
+        cy.get('[data-cy="selfReportMsgInput"] button.attachment-button').should('exist')
         cy.get('[data-cy="selfReportSubmitBtn"]').click()
         cy.get('[data-cy="selfReportAlert"]').contains('This skill requires approval from a project administrator')
         cy.get('[data-cy="skillProgress-ptsOverProgressBard"] [data-cy="approvalPending"]')
@@ -200,9 +201,9 @@ describe('Cross-project self-reporting', () => {
         cy.wrapIframe().find('[data-cy="achievementDate"]')
     })
 
-    it('skills-client: Ability to request approval points for cross-project skill from another project', function () {
+    it('skills-client: Request approval for a cross-project skill with a text justification and no attachments', function () {
         cy.createSubject(2, 1)
-        cy.createSkill(2, 1, 3, { numPerformToCompletion: 1, selfReportingType: 'Approval'});
+        cy.createSkill(2, 1, 3, { numPerformToCompletion: 1, selfReportingType: 'Approval', justificationRequired: true });
 
         cy.addCrossProjectLearningPathItem(2, 3, 1, 1)
 
@@ -216,6 +217,11 @@ describe('Cross-project self-reporting', () => {
 
         cy.wrapIframe().find('[data-cy="requestApprovalBtn"]').should('be.enabled')
         cy.wrapIframe().find('[data-cy="requestApprovalBtn"]').click()
+        cy.wrapIframe().find('[data-cy="selfReportSkillMsg"]')
+            .should('contain.text', 'Attachments aren’t available for shared skills in this embedded view.')
+        cy.wrapIframe().find('[data-cy="selfReportMsgInput"] button.attachment-button').should('not.exist')
+        cy.wrapIframe().find('[data-cy="selfReportSubmitBtn"]').should('be.disabled')
+        cy.wrapIframe().find('[data-cy="selfReportMsgInput"]').type('I completed the shared skill.')
         cy.wrapIframe().find('[data-cy="selfReportSubmitBtn"]').click()
         cy.wrapIframe().find('[data-cy="selfReportAlert"]').contains('This skill requires approval from a project administrator')
         cy.wrapIframe().find('[data-cy="skillProgress-ptsOverProgressBard"] [data-cy="approvalPending"]')
