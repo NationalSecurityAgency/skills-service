@@ -537,7 +537,7 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         bearerGet(learner, token, downloadPath).statusCode == HttpStatus.FORBIDDEN
     }
 
-    def "a #tokenType token can take a quiz through an explicitly shared learning path prerequisite"() {
+    def "a #tokenType token can take a #kind through an explicitly shared learning path prerequisite"() {
         List<SkillsService> users = getRandomUserServices(4)
         SkillsService sourceAdmin = users[0]
         SkillsService viewingAdmin = users[1]
@@ -545,9 +545,10 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         SkillsService otherLearner = users[3]
         Map source = SkillsFactory.createProject(1)
         Map viewing = SkillsFactory.createProject(2)
-        Map quiz = QuizDefFactory.createQuiz()
+        Map quiz = kind == 'Quiz' ? QuizDefFactory.createQuiz() : QuizDefFactory.createQuizSurvey()
+        Map question = kind == 'Quiz' ? QuizDefFactory.createChoiceQuestion() : QuizDefFactory.createSingleChoiceSurveyQuestion()
         sourceAdmin.createQuizDef(quiz)
-        sourceAdmin.createQuizQuestionDefs(QuizDefFactory.createChoiceQuestions())
+        sourceAdmin.createQuizQuestionDefs([question])
         Map sourceSkill = quizSkill(quiz.quizId)
         Map secondSourceSkill = SkillsFactory.createSkill(1, 1, 2, 0, 1, 0, 100) +
                 [selfReportingType: SkillDef.SelfReportingType.Quiz, quizId: quiz.quizId]
@@ -571,9 +572,11 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
 
         when:
         viewingAdmin.addLearningPathPrerequisite(viewing.projectId, viewingSkill.skillId, source.projectId, sourceSkill.skillId)
+        ResponseEntity<String> info = bearerGet(learner, token, infoPath)
 
         then:
-        bearerGet(learner, token, infoPath).statusCode == ok
+        info.statusCode == ok
+        new JsonSlurper().parseText(info.body).quizType == kind
         bearerGet(learner, token, path).statusCode == forbidden
         bearerGet(learner, token, "${path}?projectId=${source.projectId}&skillId=${secondSourceSkill.skillId}").statusCode == forbidden
         bearerRequest(learner, token, HttpMethod.POST, "${path}/attempt", context + [skillId: secondSourceSkill.skillId]).statusCode == forbidden
@@ -599,7 +602,7 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         bearerGet(otherLearner, otherToken, resultPath).statusCode == forbidden
         bearerRequest(learner, token, HttpMethod.POST, answerPath, [isSelected: true]).statusCode == ok
 
-        when: 'the original share is revoked while another prerequisite still exposes the same quiz'
+        when: 'the original share is revoked while another prerequisite still grants access'
         sourceAdmin.shareSkill(source.projectId, secondSourceSkill.skillId, viewing.projectId)
         viewingAdmin.addLearningPathPrerequisite(viewing.projectId, viewingSkill.skillId, source.projectId, secondSourceSkill.skillId)
         sourceAdmin.deleteShared(source.projectId, sourceSkill.skillId, viewing.projectId)
@@ -630,7 +633,7 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         bearerGet(learner, token, resultPath).statusCode == ok
         learner.getSingleSkillSummaryForCurrentUser(source.projectId, sourceSkill.skillId).points == 100
 
-        when: 'the share is removed after the quiz has been passed'
+        when: 'the share is removed after the attempt is completed'
         sourceAdmin.deleteShared(source.projectId, sourceSkill.skillId, viewing.projectId)
 
         then:
@@ -638,7 +641,7 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         learner.getSingleSkillSummaryForCurrentUser(source.projectId, sourceSkill.skillId).points == 100
 
         where:
-        tokenType << ['project-secret', 'learner-session']
+        [kind, tokenType] << [['Quiz', 'Survey'], ['project-secret', 'learner-session']].combinations()
     }
 
     def "revoking a cross-project quiz share blocks the project token but not the signed-in learner"() {
