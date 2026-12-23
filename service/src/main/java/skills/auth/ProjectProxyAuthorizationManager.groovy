@@ -32,7 +32,6 @@ import org.springframework.security.web.util.matcher.RequestMatcher
 import org.springframework.stereotype.Component
 import skills.skillLoading.SharedSkillAccessService
 import skills.storage.repos.AttachmentRepo
-import skills.storage.repos.QuizToSkillDefRepo
 
 import java.util.function.Supplier
 
@@ -78,7 +77,7 @@ class ProjectProxyAuthorizationManager implements AuthorizationManager<RequestAu
     AttachmentRepo attachmentRepo
 
     @Autowired
-    QuizToSkillDefRepo quizToSkillDefRepo
+    ProjectQuizAccess projectQuizAccess
 
     @Autowired
     SharedSkillAccessService sharedSkillAccessService
@@ -140,7 +139,7 @@ class ProjectProxyAuthorizationManager implements AuthorizationManager<RequestAu
                 return new AuthorizationDecision(true)
             }
             return authorizeQuizRoute(request, user,
-                    canUseOrRenewForQuizzes && isQuizLinkedToProject(attachmentRepo.findQuizIdForAttachment(uuid), user))
+                    canUseOrRenewForQuizzes && projectQuizAccess.canAccessQuiz(user, attachmentRepo.findQuizIdForAttachment(uuid)))
         }
 
         if (!canUseOrRenewForQuizzes) {
@@ -149,17 +148,13 @@ class ProjectProxyAuthorizationManager implements AuthorizationManager<RequestAu
 
         RequestMatcher.MatchResult quiz = (read ? QUIZ_READS : QUIZ_ATTEMPT_WRITES).matcher(request)
         if (quiz.isMatch()) {
-            // The link scopes access to the quiz. A pass still awards credit in eligible linked projects.
-            return authorizeQuizRoute(request, user, isQuizLinkedToProject(quiz.variables.quizId, user))
+            // The quiz service verifies the requested skill or attempt ownership for shared quizzes.
+            return authorizeQuizRoute(request, user, projectQuizAccess.canAccessQuiz(user, quiz.variables.quizId))
         }
 
         // The handlers resolve the quiz from the stored attempt or the validated request body.
         boolean allowedRoute = (read && QUIZ_ATTEMPT_READ.matches(request)) || QUIZ_VALIDATION.matches(request)
         return authorizeQuizRoute(request, user, allowedRoute)
-    }
-
-    private boolean isQuizLinkedToProject(String quizId, UserInfo user) {
-        return quizId && quizToSkillDefRepo.isQuizLinkedToEnabledSkillInProject(quizId, user.proxyingSystemId)
     }
 
     private static AuthorizationDecision authorizeQuizRoute(HttpServletRequest request, UserInfo user, boolean allowed) {

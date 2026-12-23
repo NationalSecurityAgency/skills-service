@@ -537,6 +537,162 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         bearerGet(learner, token, downloadPath).statusCode == HttpStatus.FORBIDDEN
     }
 
+    def "a #tokenType token can take a quiz through an explicitly shared learning path prerequisite"() {
+        List<SkillsService> users = getRandomUserServices(4)
+        SkillsService sourceAdmin = users[0]
+        SkillsService viewingAdmin = users[1]
+        SkillsService learner = users[2]
+        SkillsService otherLearner = users[3]
+        Map source = SkillsFactory.createProject(1)
+        Map viewing = SkillsFactory.createProject(2)
+        Map quiz = QuizDefFactory.createQuiz()
+        sourceAdmin.createQuizDef(quiz)
+        sourceAdmin.createQuizQuestionDefs(QuizDefFactory.createChoiceQuestions())
+        Map sourceSkill = quizSkill(quiz.quizId)
+        Map secondSourceSkill = SkillsFactory.createSkill(1, 1, 2, 0, 1, 0, 100) +
+                [selfReportingType: SkillDef.SelfReportingType.Quiz, quizId: quiz.quizId]
+        Map viewingSkill = SkillsFactory.createSkill(2, 1, 1)
+        sourceAdmin.createProjectAndSubjectAndSkills(source, SkillsFactory.createSubject(1, 1), [sourceSkill, secondSourceSkill])
+        viewingAdmin.createProjectAndSubjectAndSkills(viewing, SkillsFactory.createSubject(2, 1), [viewingSkill])
+        Map attachment = sourceAdmin.uploadAttachment('quiz.pdf', 'Shared quiz attachment', null, null, quiz.quizId)
+        sourceAdmin.shareSkill(source.projectId, sourceSkill.skillId, viewing.projectId)
+        String token = tokenType == 'project-secret' ? projectToken(viewingAdmin, viewing.projectId, learner.userName) : learnerToken(learner, viewing.projectId)
+        String otherToken = tokenType == 'project-secret' ? projectToken(viewingAdmin, viewing.projectId, otherLearner.userName) : learnerToken(otherLearner, viewing.projectId)
+        String path = "api/quizzes/${quiz.quizId}"
+        Map context = [projectId: source.projectId, skillId: sourceSkill.skillId]
+        String infoPath = "${path}?projectId=${source.projectId}&skillId=${sourceSkill.skillId}"
+        String attachmentPath = "api/download/${attachment.uuid}"
+        HttpStatus forbidden = HttpStatus.FORBIDDEN
+        HttpStatus ok = HttpStatus.OK
+
+        expect: 'sharing alone is insufficient'
+        bearerGet(learner, token, infoPath).statusCode == forbidden
+        bearerGet(learner, token, attachmentPath).statusCode == forbidden
+
+        when:
+        viewingAdmin.addLearningPathPrerequisite(viewing.projectId, viewingSkill.skillId, source.projectId, sourceSkill.skillId)
+
+        then:
+        bearerGet(learner, token, infoPath).statusCode == ok
+        bearerGet(learner, token, path).statusCode == forbidden
+        bearerGet(learner, token, "${path}?projectId=${source.projectId}&skillId=${secondSourceSkill.skillId}").statusCode == forbidden
+        bearerRequest(learner, token, HttpMethod.POST, "${path}/attempt", context + [skillId: secondSourceSkill.skillId]).statusCode == forbidden
+        bearerGet(learner, token, attachmentPath).body == 'Shared quiz attachment'
+        bearerRequest(learner, token, HttpMethod.POST, 'api/validation/description', [quizId: quiz.quizId, value: 'My answer']).statusCode == ok
+
+        when:
+        ResponseEntity<String> start = bearerRequest(learner, token, HttpMethod.POST, "${path}/attempt", context)
+
+        then:
+        start.statusCode == ok
+
+        when:
+        Map attempt = new JsonSlurper().parseText(start.body)
+        Integer answerId = attempt.questions[0].answerOptions.find { it.answerOption == 'Answer #1' }.id
+        String answerPath = "${path}/attempt/${attempt.id}/answers/${answerId}"
+        String completionPath = "${path}/attempt/${attempt.id}/complete"
+        String failPath = "${path}/attempt/${attempt.id}/fail"
+        String resultPath = "api/quizAttempts/${attempt.id}"
+
+        then:
+        new JsonSlurper().parseText(bearerRequest(learner, token, HttpMethod.POST, "${path}/attempt", context).body).id == attempt.id
+        bearerGet(otherLearner, otherToken, resultPath).statusCode == forbidden
+        bearerRequest(learner, token, HttpMethod.POST, answerPath, [isSelected: true]).statusCode == ok
+
+        when: 'the original share is revoked while another prerequisite still exposes the same quiz'
+        sourceAdmin.shareSkill(source.projectId, secondSourceSkill.skillId, viewing.projectId)
+        viewingAdmin.addLearningPathPrerequisite(viewing.projectId, viewingSkill.skillId, source.projectId, secondSourceSkill.skillId)
+        sourceAdmin.deleteShared(source.projectId, sourceSkill.skillId, viewing.projectId)
+
+        then: 'the learner can resume the same attempt through the remaining prerequisite'
+        bearerGet(learner, token, infoPath).statusCode == forbidden
+        new JsonSlurper().parseText(bearerRequest(learner, token, HttpMethod.POST, "${path}/attempt", context + [skillId: secondSourceSkill.skillId]).body).id == attempt.id
+        bearerRequest(learner, token, HttpMethod.POST, answerPath, [isSelected: true]).statusCode == ok
+
+        when: 'the last eligible share is revoked'
+        sourceAdmin.deleteShared(source.projectId, secondSourceSkill.skillId, viewing.projectId)
+
+        then:
+        bearerRequest(learner, token, HttpMethod.POST, "${path}/attempt", context + [skillId: secondSourceSkill.skillId]).statusCode == forbidden
+        bearerRequest(learner, token, HttpMethod.POST, answerPath, [isSelected: true]).statusCode == forbidden
+        bearerRequest(learner, token, HttpMethod.POST, completionPath).statusCode == forbidden
+        bearerRequest(learner, token, HttpMethod.POST, failPath).statusCode == forbidden
+        bearerGet(learner, token, resultPath).statusCode == forbidden
+
+        when:
+        sourceAdmin.shareSkill(source.projectId, sourceSkill.skillId, viewing.projectId)
+        viewingAdmin.addLearningPathPrerequisite(viewing.projectId, viewingSkill.skillId, source.projectId, sourceSkill.skillId)
+        ResponseEntity<String> completion = bearerRequest(learner, token, HttpMethod.POST, completionPath)
+
+        then:
+        completion.statusCode == ok
+        new JsonSlurper().parseText(completion.body).passed
+        bearerGet(learner, token, resultPath).statusCode == ok
+        learner.getSingleSkillSummaryForCurrentUser(source.projectId, sourceSkill.skillId).points == 100
+
+        when: 'the share is removed after the quiz has been passed'
+        sourceAdmin.deleteShared(source.projectId, sourceSkill.skillId, viewing.projectId)
+
+        then:
+        bearerGet(learner, token, resultPath).statusCode == forbidden
+        learner.getSingleSkillSummaryForCurrentUser(source.projectId, sourceSkill.skillId).points == 100
+
+        where:
+        tokenType << ['project-secret', 'learner-session']
+    }
+
+    def "revoking a cross-project quiz share blocks the project token but not the signed-in learner"() {
+        List<SkillsService> users = getRandomUserServices(3)
+        SkillsService sourceAdmin = users[0]
+        SkillsService viewingAdmin = users[1]
+        SkillsService learner = users[2]
+        Map source = SkillsFactory.createProject(1)
+        Map viewing = SkillsFactory.createProject(2)
+        Map quiz = QuizDefFactory.createQuiz()
+        sourceAdmin.createQuizDef(quiz)
+        sourceAdmin.createQuizQuestionDefs(QuizDefFactory.createChoiceQuestions())
+        Map sourceSkill = quizSkill(quiz.quizId)
+        Map viewingSkill = SkillsFactory.createSkill(2, 1, 1)
+        sourceAdmin.createProjectAndSubjectAndSkills(source, SkillsFactory.createSubject(1, 1), [sourceSkill])
+        viewingAdmin.createProjectAndSubjectAndSkills(viewing, SkillsFactory.createSubject(2, 1), [viewingSkill])
+        sourceAdmin.shareSkill(source.projectId, sourceSkill.skillId, viewing.projectId)
+        viewingAdmin.addLearningPathPrerequisite(viewing.projectId, viewingSkill.skillId, source.projectId, sourceSkill.skillId)
+
+        String token = projectToken(viewingAdmin, viewing.projectId, learner.userName)
+        Map context = [projectId: source.projectId, skillId: sourceSkill.skillId]
+        String quizPath = "api/quizzes/${quiz.quizId}"
+        HttpStatus ok = HttpStatus.OK
+        HttpStatus forbidden = HttpStatus.FORBIDDEN
+
+        when: 'the learner starts the quiz through the project token'
+        ResponseEntity<String> start = bearerRequest(learner, token, HttpMethod.POST, "${quizPath}/attempt", context)
+
+        then:
+        start.statusCode == ok
+
+        when: 'the source admin revokes the share'
+        Map attempt = new JsonSlurper().parseText(start.body)
+        Integer attemptId = attempt.id
+        Integer answerId = attempt.questions[0].answerOptions.find { it.answerOption == 'Answer #1' }.id
+        sourceAdmin.deleteShared(source.projectId, sourceSkill.skillId, viewing.projectId)
+
+        then: 'the token loses access but the same learner can still read and resume the quiz directly'
+        bearerGet(learner, token, "${quizPath}?projectId=${source.projectId}&skillId=${sourceSkill.skillId}").statusCode == forbidden
+        bearerRequest(learner, token, HttpMethod.POST, "${quizPath}/attempt/${attemptId}/complete").statusCode == forbidden
+        bearerGet(learner, token, "api/quizAttempts/${attemptId}").statusCode == forbidden
+        learner.getQuizInfo(quiz.quizId, null, context).quizLength == 1
+        learner.startQuizAttempt(quiz.quizId, null, context).body.id == attemptId
+
+        when: 'the learner answers and completes the attempt in their signed-in session'
+        learner.reportQuizAnswer(quiz.quizId, attemptId, answerId)
+        Map completion = learner.completeQuizAttempt(quiz.quizId, attemptId).body
+
+        then:
+        completion.passed
+        learner.getCurrentUserSingleQuizAttempt(attemptId).status == 'PASSED'
+        learner.getSingleSkillSummaryForCurrentUser(source.projectId, sourceSkill.skillId).points == 100
+    }
+
     def "a project token can download only the configured slides of a skill required by a published global badge"() {
         List<SkillsService> users = getRandomUserServices(2)
         SkillsService owner = users[0]

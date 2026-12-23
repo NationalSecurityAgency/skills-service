@@ -46,8 +46,8 @@ class UserInfo implements UserDetails {
     String proxyingSystemId
     Map<String, Object> userTags = [:]
 
-    // A project token obtained with the project's client secret lets the learner take quizzes and surveys
-    // linked to that project and view their own results in Skills Display without signing in to SkillTree.
+    // These tokens can take quizzes within their project scope, including eligible shared prerequisites,
+    // and view their own results in Skills Display.
     boolean canUseLinkedQuizzes() {
         return learnerSessionToken || projectSecretToken
     }

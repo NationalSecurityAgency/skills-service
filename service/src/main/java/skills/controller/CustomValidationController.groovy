@@ -19,6 +19,7 @@ import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.security.access.AccessDeniedException
 import org.springframework.web.bind.annotation.*
+import skills.auth.ProjectQuizAccess
 import skills.auth.UserInfo
 import skills.auth.UserInfoService
 import skills.auth.userCommunity.UserCommunityAuthorizationManager
@@ -29,7 +30,6 @@ import skills.dbupgrade.DBUpgradeSafe
 import skills.profile.EnableCallStackProf
 import skills.services.CustomValidationResult
 import skills.services.CustomValidator
-import skills.storage.repos.QuizToSkillDefRepo
 import skills.utils.InputSanitizer
 
 @RestController
@@ -48,7 +48,7 @@ class CustomValidationController {
     UserCommunityAuthorizationManager userCommunityAuthorizationManager
 
     @Autowired
-    QuizToSkillDefRepo quizToSkillDefRepo
+    ProjectQuizAccess projectQuizAccess
 
     @DBUpgradeSafe
     @RequestMapping(value = "/validation/description", method = RequestMethod.POST, produces = "application/json")
@@ -92,8 +92,8 @@ class CustomValidationController {
             if (!caller.canUseLinkedQuizzes() || !body.quizId?.trim() || body.projectId || body.globalBadgeId || shouldUseProtectedCommunityValidator(body)) {
                 throw new AccessDeniedException('Learner tokens may only use this endpoint for quiz validation')
             }
-            if (!quizToSkillDefRepo.isQuizLinkedToEnabledSkillInProject(body.quizId, caller.proxyingSystemId)) {
-                throw new AccessDeniedException('The quiz is not linked to the project that issued the learner token')
+            if (!projectQuizAccess.canAccessQuiz(caller, body.quizId)) {
+                throw new AccessDeniedException('The quiz is outside the project token scope')
             }
             userCommunityAuthorizationManager.authorizeUserForResources(caller.username, null, body.quizId)
         }

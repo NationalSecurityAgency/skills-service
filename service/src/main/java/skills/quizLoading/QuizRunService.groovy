@@ -32,6 +32,7 @@ import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionTemplate
 import skills.PublicProps
+import skills.auth.ProjectQuizAccess
 import skills.auth.UserInfo
 import skills.auth.UserInfoService
 import skills.controller.PublicPropsBasedValidator
@@ -140,6 +141,9 @@ class QuizRunService {
     UserInfoService userInfoService
 
     @Autowired
+    ProjectQuizAccess projectQuizAccess
+
+    @Autowired
     UserAttrsRepo userAttrsRepo
 
     @Autowired
@@ -179,12 +183,12 @@ class QuizRunService {
     static final ObjectMapper mapper = new ObjectMapper()
     static final String AI_GRADER_USERID = 'ai-grader'
 
-    private boolean allowsRetakesForSkill(Integer quizRefId, String userId, String skillId, String projectId) {
+    private boolean allowsRetakesForSkill(Integer quizRefId, String userId, String skillId, String projectId, boolean authorizedSharedSkill) {
         if (!skillId || !projectId) {
             return false
         }
         UserInfo currentUser = userInfoService.currentUser
-        if (currentUser?.projectSecretToken && currentUser.proxyingSystemId != projectId) {
+        if (currentUser?.projectSecretToken && currentUser.proxyingSystemId != projectId && !authorizedSharedSkill) {
             return false
         }
 
@@ -214,6 +218,7 @@ class QuizRunService {
 
     @Transactional
     QuizInfo loadQuizInfo(String userId, String quizId, String skillId = null, String projectId = null) {
+        boolean authorizedSharedSkill = projectQuizAccess.authorizeQuizContext(userInfoService.currentUser, userId, quizId, projectId, skillId)
         QuizDefWithDescription quizDefWithDesc = quizDefWithDescRepo.findByQuizIdIgnoreCase(quizId)
         if (!quizDefWithDesc) {
             throw new SkillQuizException("Failed to find quiz id.", quizId, ErrorCode.BadParam)
@@ -246,7 +251,7 @@ class QuizRunService {
             numIncorrectQuestions = quizAttemptQuestionRepo.countWrongQuestionIdsForAttempt(latestQuizAttempt.attemptId)
         }
 
-        multipleTakes = multipleTakes || allowsRetakesForSkill(quizDefWithDesc.id, userId, skillId, projectId)
+        multipleTakes = multipleTakes || allowsRetakesForSkill(quizDefWithDesc.id, userId, skillId, projectId, authorizedSharedSkill)
 
         boolean canStartQuiz = true
         String errorMessage = null
@@ -425,6 +430,7 @@ class QuizRunService {
 
     @Transactional
     QuizAttemptStartResult startQuizAttempt(String userId, String quizId, String skillId = null, String projectId = null) {
+        boolean authorizedSharedSkill = projectQuizAccess.authorizeQuizContext(userInfoService.currentUser, userId, quizId, projectId, skillId)
         QuizDef quizDef = getQuizDef(quizId)
         List<QuizSetting> quizSettings = loadQuizSettings(quizDef.id)
         Integer quizTimeLimit = quizSettings?.find( { it.setting == QuizSettings.QuizTimeLimit.setting })?.value?.toInteger()
@@ -494,7 +500,7 @@ class QuizRunService {
         }
 
 
-        validateQuizAttempts(quizDef, userId, quizId, skillId, projectId)
+        validateQuizAttempts(quizDef, userId, quizId, skillId, projectId, authorizedSharedSkill)
         int numQuestions = quizQuestionRepo.countByQuizId(quizDef.quizId)
         QuizValidator.isTrue(numQuestions > 0, "Must have at least 1 question declared in order to start.", quizDef.quizId)
 
@@ -539,11 +545,11 @@ class QuizRunService {
     }
 
     @Profile
-    private void validateQuizAttempts(QuizDef quizDef, String userId, String quizId, String skillId = null, String projectId = null) {
+    private void validateQuizAttempts(QuizDef quizDef, String userId, String quizId, String skillId, String projectId, boolean authorizedSharedSkill) {
         UserQuizAttemptRepo.UserQuizAttemptStats userAttemptsStats = quizAttemptRepo.getUserAttemptsStats(userId, quizDef.id,
                 UserQuizAttempt.QuizAttemptStatus.INPROGRESS, UserQuizAttempt.QuizAttemptStatus.PASSED)
         Integer numCurrentAttempts = userAttemptsStats?.getUserNumPreviousQuizAttempts() ?: 0
-        boolean allowsRetakes = allowMultipleTakes(quizDef.id) || allowsRetakesForSkill(quizDef.id, userId, skillId, projectId)
+        boolean allowsRetakes = allowMultipleTakes(quizDef.id) || allowsRetakesForSkill(quizDef.id, userId, skillId, projectId, authorizedSharedSkill)
         if (quizDef.type == QuizDefParent.QuizType.Survey && !allowsRetakes) {
             if (numCurrentAttempts > 0) {
                 throw new SkillQuizException("User [${userId}] has already taken this survey", quizId, ErrorCode.BadParam)
@@ -638,6 +644,7 @@ class QuizRunService {
         }
 
         UserQuizAttempt attempt = getQuizAttempt(quizAttemptId)
+        projectQuizAccess.authorizeAttempt(userInfoService.currentUser, quizId, attempt)
         if (attempt.status != UserQuizAttempt.QuizAttemptStatus.INPROGRESS) {
             throw new SkillQuizException("Provided attempt id [${quizAttemptId}] is not in progress. Current status is [${attempt.status}]", ErrorCode.BadParam)
         }
@@ -923,6 +930,7 @@ class QuizRunService {
     QuizGradedResult failQuizAttempt(String userId, String quizId, Integer quizAttemptId) {
         QuizDef quizDef = getQuizDef(quizId)
         UserQuizAttempt userQuizAttempt = getQuizAttempt(quizAttemptId)
+        projectQuizAccess.authorizeAttempt(userInfoService.currentUser, quizId, userQuizAttempt)
         validateAttempt(userQuizAttempt, quizDef, quizAttemptId, quizId, userId)
 
         QuizGradedResult gradedResult = new QuizGradedResult(passed: false, numQuestionsGotWrong: 0,
@@ -978,6 +986,7 @@ class QuizRunService {
         }
 
         UserQuizAttempt userQuizAttempt = getQuizAttempt(quizAttemptId)
+        projectQuizAccess.authorizeAttempt(userInfoService.currentUser, quizId, userQuizAttempt)
         validateAttempt(userQuizAttempt, quizDef, quizAttemptId, quizId, userId)
 
         if(shouldQuizBeFailed(userQuizAttempt, submittedAt)) {

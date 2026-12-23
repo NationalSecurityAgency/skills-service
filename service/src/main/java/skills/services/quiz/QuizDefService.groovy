@@ -25,10 +25,10 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageRequest
-import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import skills.PublicProps
+import skills.auth.ProjectQuizAccess
 import skills.auth.UserInfo
 import skills.auth.UserInfoService
 import skills.controller.PublicPropsBasedValidator
@@ -139,6 +139,9 @@ class QuizDefService {
 
     @Autowired
     QuizToSkillDefRepo quizToSkillDefRepo
+
+    @Autowired
+    ProjectQuizAccess projectQuizAccess
 
     @Autowired
     SkillEventAdminService skillEventAdminService
@@ -1166,9 +1169,7 @@ class QuizDefService {
         UserInfo currentUser = userInfoService.currentUser
         UserQuizAttempt userQuizAttempt = findUserQuizAttempt(quizAttemptId)
         QuizDef quizDef = quizDefRepo.findById(userQuizAttempt.quizDefinitionRefId).get()
-        if (currentUser.proxied && !quizToSkillDefRepo.isQuizLinkedToEnabledSkillInProject(quizDef.quizId, currentUser.proxyingSystemId)) {
-            throw new AccessDeniedException('The quiz is not linked to the project that issued the learner token')
-        }
+        projectQuizAccess.authorizeAttempt(currentUser, quizDef.quizId, userQuizAttempt)
         if (!currentUser.username.equalsIgnoreCase(userQuizAttempt.userId)) {
             throw new SkillQuizException("Provided quiz attempt id [${quizAttemptId}] is not for [${currentUser.username}] user", ErrorCode.BadParam)
         }
