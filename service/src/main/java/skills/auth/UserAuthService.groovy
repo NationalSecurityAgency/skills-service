@@ -157,6 +157,11 @@ class UserAuthService {
         return userRepository.existsByUserIdAndOidcIdentity(userId, oidcIdentity)
     }
 
+    @Transactional(readOnly = true)
+    boolean isPasswordlessUnboundAccount(String userId) {
+        return userRepository.existsByUserIdAndOidcIdentityIsNullAndPasswordIsNull(userId)
+    }
+
     @Transactional
     @Profile
     UserInfo createOrUpdateUser(UserInfo userInfo, boolean refreshSecurityContext=true) {

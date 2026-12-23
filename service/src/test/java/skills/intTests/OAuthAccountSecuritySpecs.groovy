@@ -24,6 +24,7 @@ import org.springframework.security.core.context.SecurityContextImpl
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken
 import org.springframework.security.oauth2.core.oidc.OidcIdToken
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser
+import org.springframework.security.oauth2.core.user.DefaultOAuth2User
 import org.springframework.security.web.FilterChainProxy
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
@@ -42,7 +43,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 
 @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
-class OidcAccountBindingSpecs extends DefaultIntSpec {
+class OAuthAccountSecuritySpecs extends DefaultIntSpec {
 
     @Autowired
     WebApplicationContext webContext
@@ -98,13 +99,53 @@ class OidcAccountBindingSpecs extends DefaultIntSpec {
         String legacyUserId = getRandomUsers(1, false).first().toLowerCase(Locale.ROOT)
         createService(legacyUserId)
         MockHttpSession session = oidcSession('azure', 'learner-one', 'learner@example.org')
-        SecurityContextImpl context = session.getAttribute(SPRING_SECURITY_CONTEXT_KEY) as SecurityContextImpl
-        context.authentication = new UsernamePasswordAuthenticationToken(
-                new UserInfo(username: legacyUserId), context.authentication, [])
+        useStoredSkillTreePrincipal(session, legacyUserId)
 
         expect:
         getJson('/app/userInfo', session) == null
         session.invalid
+    }
+
+    def 'a #sessionKind GitLab session cannot access a password-backed account'() {
+        String providerUsername = getRandomUsers(1, false).first().toLowerCase(Locale.ROOT)
+        String localUserId = "${providerUsername}-gitlab"
+        SkillsService localUser = createService(localUserId, 'local-password', 'Local', 'Learner')
+        String originalPassword = userRepo.findByUserId(localUserId).password
+        MockHttpSession session = gitLabSession(providerUsername.toUpperCase(Locale.ROOT))
+        if (converted) {
+            useStoredSkillTreePrincipal(session, localUserId)
+        }
+
+        expect:
+        getUserInfo(session) == null
+        session.invalid
+        localUser.getCurrentUser().userId == localUserId
+        localUser.getCurrentUser().first == 'Local'
+        userRepo.findByUserId(localUserId).password == originalPassword
+
+        where:
+        sessionKind      | converted
+        'raw'            | false
+        'converted'      | true
+    }
+
+    def 'a passwordless GitLab account keeps its existing SkillTree ID'() {
+        String providerUsername = getRandomUsers(1, false).first().toLowerCase(Locale.ROOT)
+        String expectedUserId = "${providerUsername}-gitlab"
+
+        when:
+        Map original = getUserInfo(gitLabSession(providerUsername))
+        MockHttpSession updatedSession = gitLabSession(providerUsername, 'Updated Learner')
+        Map updated = getUserInfo(updatedSession)
+        useStoredSkillTreePrincipal(updatedSession, expectedUserId)
+
+        then:
+        original.userId == expectedUserId
+        updated.userId == expectedUserId
+        original.first == 'Provider'
+        updated.first == 'Updated'
+        getUserInfo(updatedSession).userId == expectedUserId
+        userRepo.findByUserId(expectedUserId).password == null
     }
 
     private Map getUserInfo(MockHttpSession session) {
@@ -125,9 +166,25 @@ class OidcAccountBindingSpecs extends DefaultIntSpec {
         ])
         List<SimpleGrantedAuthority> authorities = [new SimpleGrantedAuthority('OIDC_USER')]
         DefaultOidcUser user = new DefaultOidcUser(authorities, idToken)
-        OAuth2AuthenticationToken authentication = new OAuth2AuthenticationToken(user, authorities, registrationId)
+        return oauthSession(new OAuth2AuthenticationToken(user, authorities, registrationId))
+    }
+
+    private MockHttpSession gitLabSession(String username, String name = 'Provider Learner') {
+        List<SimpleGrantedAuthority> authorities = [new SimpleGrantedAuthority('OAUTH2_USER')]
+        DefaultOAuth2User user = new DefaultOAuth2User(authorities,
+                [username: username, email: 'provider@example.org', name: name], 'username')
+        return oauthSession(new OAuth2AuthenticationToken(user, authorities, 'gitlab'))
+    }
+
+    private MockHttpSession oauthSession(OAuth2AuthenticationToken authentication) {
         MockHttpSession session = new MockHttpSession(webContext.servletContext)
         session.setAttribute(SPRING_SECURITY_CONTEXT_KEY, new SecurityContextImpl(authentication))
         return session
+    }
+
+    private void useStoredSkillTreePrincipal(MockHttpSession session, String userId) {
+        SecurityContextImpl context = session.getAttribute(SPRING_SECURITY_CONTEXT_KEY) as SecurityContextImpl
+        UserInfo principal = new UserInfo(username: userId, authorities: [])
+        context.authentication = new UsernamePasswordAuthenticationToken(principal, context.authentication, [])
     }
 }
