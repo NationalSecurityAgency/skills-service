@@ -38,6 +38,7 @@ import skills.intTests.utils.QuizDefFactory
 import skills.intTests.utils.SkillsFactory
 import skills.intTests.utils.SkillsService
 import skills.services.AttachmentService
+import skills.services.attributes.ExpirationAttrs
 import skills.storage.model.Attachment
 import skills.storage.model.SkillDef
 import skills.storage.model.UserAttrs
@@ -695,6 +696,56 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
 
         where:
         tokenType << ['project-secret', 'learner-session']
+    }
+
+    def "a project-secret token can retake a quiz for an expiring shared skill after the quiz is linked locally"() {
+        List<SkillsService> users = getRandomUserServices(2)
+        SkillsService owner = users[0]
+        SkillsService learner = users[1]
+        Map sourceProject = SkillsFactory.createProject(1)
+        Map viewingProject = SkillsFactory.createProject(2)
+        Map quiz = QuizDefFactory.createQuiz()
+        owner.createQuizDef(quiz)
+        owner.createQuizQuestionDefs(QuizDefFactory.createChoiceQuestions())
+        Map sourceSkill = quizSkill(quiz.quizId)
+        Map viewingSkill = SkillsFactory.createSkill(2, 1, 1)
+        owner.createProjectAndSubjectAndSkills(sourceProject, SkillsFactory.createSubject(1, 1), [sourceSkill])
+        owner.createProjectAndSubjectAndSkills(viewingProject, SkillsFactory.createSubject(2, 1), [viewingSkill])
+        owner.saveSkillExpirationAttributes(sourceProject.projectId, sourceSkill.skillId, [expirationType: ExpirationAttrs.DAILY, every: 7])
+        owner.shareSkill(sourceProject.projectId, sourceSkill.skillId, viewingProject.projectId)
+        owner.addLearningPathPrerequisite(viewingProject.projectId, viewingSkill.skillId, sourceProject.projectId, sourceSkill.skillId)
+
+        Map context = [projectId: sourceProject.projectId, skillId: sourceSkill.skillId]
+        Map firstAttempt = learner.startQuizAttempt(quiz.quizId, null, context).body
+        Integer answerId = firstAttempt.questions[0].answerOptions.find { it.answerOption == 'Answer #1' }.id
+        learner.reportQuizAnswer(quiz.quizId, firstAttempt.id, answerId)
+        assert learner.completeQuizAttempt(quiz.quizId, firstAttempt.id).body.passed
+
+        String token = projectToken(createService(owner.userName), viewingProject.projectId, learner.userName)
+        String quizPath = "api/quizzes/${quiz.quizId}"
+        String sharedInfoPath = "${quizPath}?projectId=${sourceProject.projectId}&skillId=${sourceSkill.skillId}"
+        Map localSkill = SkillsFactory.createSkill(2, 1, 2, 0, 1, 0, 100) +
+                [selfReportingType: SkillDef.SelfReportingType.Quiz, quizId: quiz.quizId]
+
+        when: 'the same quiz is also linked to a non-expiring skill in the issuing project'
+        owner.createSkill(localSkill)
+        ResponseEntity<String> sharedInfo = bearerGet(learner, token, sharedInfoPath)
+        ResponseEntity<String> localInfo = bearerGet(learner, token, "${quizPath}?projectId=${viewingProject.projectId}&skillId=${localSkill.skillId}")
+
+        then: 'retake eligibility depends on the requested skill'
+        sharedInfo.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(sharedInfo.body).multipleTakes == true
+        localInfo.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(localInfo.body).multipleTakes == false
+
+        when: 'the token starts a retake for the shared skill'
+        ResponseEntity<String> retake = bearerRequest(learner, token, HttpMethod.POST, "${quizPath}/attempt", context)
+
+        then:
+        retake.statusCode == HttpStatus.OK
+        Map retakeAttempt = new JsonSlurper().parseText(retake.body)
+        retakeAttempt.id
+        retakeAttempt.id != firstAttempt.id
     }
 
     def "revoking a cross-project quiz share blocks the project token but not the signed-in learner"() {

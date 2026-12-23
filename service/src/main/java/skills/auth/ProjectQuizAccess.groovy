@@ -50,13 +50,15 @@ class ProjectQuizAccess {
     }
 
     boolean authorizeQuizContext(UserInfo caller, String userId, String quizId, String projectId, String skillId) {
-        if (!caller?.proxied || isLinkedLocally(caller, quizId)) return false
+        if (!caller?.proxied) return false
 
-        Set<Integer> allowedSkillRefs = caller.canUseLinkedQuizzes() ? sharedQuizSkillRefs(caller, quizId) : Collections.emptySet()
-        if (allowedSkillRefs && projectId && skillId && caller.username.equalsIgnoreCase(userId)) {
+        if (caller.canUseLinkedQuizzes() && projectId && projectId != caller.proxyingSystemId && skillId &&
+                caller.username.equalsIgnoreCase(userId)) {
             SkillDef skill = skillDefRepo.findByProjectIdAndSkillIdIgnoreCaseAndTypeIn(projectId, skillId, [SkillDef.ContainerType.Skill])
-            if (allowedSkillRefs.contains(skill?.id)) return true
+            if (skill && sharedQuizSkillRefs(caller, quizId).contains(skill.id)) return true
         }
+        if (isLinkedLocally(caller, quizId)) return false
+
         throw new AccessDeniedException('The quiz or survey is not linked to an authorized Learning Path prerequisite or Global Badge requirement')
     }
 
