@@ -654,6 +654,50 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         [kind, tokenType] << [['Quiz', 'Survey'], ['project-secret', 'learner-session']].combinations()
     }
 
+    def "linked quiz results omit the global user tag for a #tokenType token"() {
+        List<SkillsService> users = getRandomUserServices(3)
+        SkillsService sourceAdmin = users[0]
+        SkillsService viewingAdmin = users[1]
+        SkillsService learner = users[2]
+        Map source = SkillsFactory.createProject(1)
+        Map viewing = SkillsFactory.createProject(2)
+        Map quiz = QuizDefFactory.createQuiz()
+        sourceAdmin.createQuizDef(quiz)
+        sourceAdmin.createQuizQuestionDefs(QuizDefFactory.createChoiceQuestions())
+        Map sourceSkill = quizSkill(quiz.quizId)
+        Map viewingSkill = SkillsFactory.createSkill(2, 1, 1)
+        sourceAdmin.createProjectAndSubjectAndSkills(source, SkillsFactory.createSubject(1, 1), [sourceSkill])
+        viewingAdmin.createProjectAndSubjectAndSkills(viewing, SkillsFactory.createSubject(2, 1), [viewingSkill])
+        sourceAdmin.shareSkill(source.projectId, sourceSkill.skillId, viewing.projectId)
+        viewingAdmin.addLearningPathPrerequisite(viewing.projectId, viewingSkill.skillId, source.projectId, sourceSkill.skillId)
+
+        String tagValue = 'Global Quiz Test Organization'
+        createRootSkillService().saveUserTag(learner.userName, 'dutyOrganization', [tagValue])
+        Map attempt = learner.startQuizAttempt(quiz.quizId).body
+        Integer attemptId = attempt.id
+        Integer answerId = attempt.questions[0].answerOptions.find { it.answerOption == 'Answer #1' }.id
+        learner.reportQuizAnswer(quiz.quizId, attemptId, answerId)
+        learner.completeQuizAttempt(quiz.quizId, attemptId)
+        String token = tokenType == 'project-secret' ? projectToken(viewingAdmin, viewing.projectId, learner.userName) : learnerToken(learner, viewing.projectId)
+
+        when:
+        ResponseEntity<String> response = bearerGet(learner, token, "api/quizAttempts/${attemptId}")
+
+        then: 'the linked quiz result still includes the grade and questions, with no user tag field'
+        response.statusCode == HttpStatus.OK
+        Map result = new JsonSlurper().parseText(response.body)
+        result.status == 'PASSED'
+        result.questions.size() == 1
+        !result.containsKey('userTag')
+
+        and: 'direct learner and admin requests still return the tag'
+        learner.getCurrentUserSingleQuizAttempt(attemptId).userTag == tagValue
+        sourceAdmin.getQuizAttemptResult(quiz.quizId, attemptId).userTag == tagValue
+
+        where:
+        tokenType << ['project-secret', 'learner-session']
+    }
+
     def "revoking a cross-project quiz share blocks the project token but not the signed-in learner"() {
         List<SkillsService> users = getRandomUserServices(3)
         SkillsService sourceAdmin = users[0]

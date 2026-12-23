@@ -1161,7 +1161,7 @@ class QuizDefService {
         if (userQuizAttempt.quizDefinitionRefId != quizDef.id) {
             throw new SkillQuizException("Provided quiz attempt id [${quizAttemptId}] is not for [${quizId}] quiz", ErrorCode.BadParam)
         }
-        return getAttemptGradedResult(quizDef, userQuizAttempt)
+        return getAttemptGradedResult(quizDef, userQuizAttempt, true, true)
     }
 
     @Transactional(readOnly = true)
@@ -1177,7 +1177,7 @@ class QuizDefService {
             throw new SkillQuizException("User [${currentUser.username}] does not have access to quiz [${quizAttemptId}]", quizDef.quizId, ErrorCode.AccessDenied)
         }
 
-        UserGradedQuizQuestionsResult res = getAttemptGradedResult(quizDef, userQuizAttempt, false)
+        UserGradedQuizQuestionsResult res = getAttemptGradedResult(quizDef, userQuizAttempt, false, !currentUser.proxied)
         res.associatedSkills = quizAssociatedSkillsService.getAssociatedSkills([quizDef.quizId])
         return res
     }
@@ -1197,7 +1197,7 @@ class QuizDefService {
         )
     }
 
-    UserGradedQuizQuestionsResult getAttemptGradedResult(QuizDef quizDef, UserQuizAttempt userQuizAttempt, boolean alwaysReturnQuestions = true) {
+    private UserGradedQuizQuestionsResult getAttemptGradedResult(QuizDef quizDef, UserQuizAttempt userQuizAttempt, boolean alwaysReturnQuestions, boolean includeUserTag) {
         String quizId = quizDef.quizId
         boolean isSurvey = quizDef.type == QuizDefParent.QuizType.Survey
         UserAttrs userAttrs = userAttrsRepo.findByUserIdIgnoreCase(userQuizAttempt.userId)
@@ -1318,7 +1318,7 @@ class QuizDefService {
         }
 
         String userTag
-        if (StringUtils.isNotBlank(usersTableAdditionalUserTagKey)) {
+        if (includeUserTag && StringUtils.isNotBlank(usersTableAdditionalUserTagKey)) {
             List<UserTag> userTags = userTagRepo.findAllByUserIdAndKeyIn(userAttrs.userId, [usersTableAdditionalUserTagKey.toLowerCase()].toSet())
             userTag = userTags ? userTags.first()?.value : null
         }
