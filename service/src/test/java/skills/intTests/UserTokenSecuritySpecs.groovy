@@ -1056,16 +1056,20 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         List<String> users = getRandomUsers(2)
         SkillsService owner = createService(users[0])
         SkillsService learner = createService(users[1])
-        Map project = SkillsFactory.createProject()
+        Map project = SkillsFactory.createProject(1)
+        Map otherProject = SkillsFactory.createProject(2)
         owner.createProject(project)
+        owner.createProject(otherProject)
         String token = projectToken(owner, project.projectId, learner.userName)
         String base = "api/projects/${project.projectId}/validation"
+        String otherBase = "api/projects/${otherProject.projectId}/validation"
 
         when:
-        ResponseEntity<String> valid = bearerRequest(owner, token, HttpMethod.POST, "${base}/description", [value: 'Please approve this'])
+        ResponseEntity<String> valid = bearerRequest(owner, token, HttpMethod.POST, "${base}/description",
+                [value: 'Please approve this', projectId: project.projectId])
         ResponseEntity<String> invalid = bearerRequest(owner, token, HttpMethod.POST, "${base}/description", [value: 'jabberwocky'])
         ResponseEntity<String> prefixed = bearerRequest(owner, token, HttpMethod.POST, "${base}/addPrefixToInvalidParagraphs",
-                [value: 'jabberwocky', prefix: '(A) '])
+                [value: 'jabberwocky', prefix: '(A) ', projectId: project.projectId])
 
         then:
         valid.statusCode == HttpStatus.OK
@@ -1085,13 +1089,128 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         }
         bearerRequest(owner, token, HttpMethod.POST, "${base}/description?projectId=anotherProject&quizId=quiz1",
                 [value: 'Please approve this']).statusCode == HttpStatus.OK
-        bearerRequest(owner, token, HttpMethod.POST, 'api/projects/anotherProject/validation/description',
+        bearerRequest(owner, token, HttpMethod.POST, "${otherBase}/description",
                 [value: 'Please approve this', projectId: project.projectId]).statusCode == HttpStatus.FORBIDDEN
+        bearerRequest(learner, token, HttpMethod.POST, "${otherBase}/addPrefixToInvalidParagraphs",
+                [value: 'jabberwocky', prefix: '(A) ', projectId: otherProject.projectId]).statusCode == HttpStatus.FORBIDDEN
         bearerRequest(owner, token, HttpMethod.POST, 'api/validation/description',
                 [value: 'Please approve this', projectId: project.projectId]).statusCode == HttpStatus.FORBIDDEN
         bearerRequest(owner, token, HttpMethod.POST, 'api/validation/addPrefixToInvalidParagraphs',
                 [value: 'jabberwocky', prefix: '(A) ', projectId: project.projectId]).statusCode == HttpStatus.FORBIDDEN
         learner.wsHelper.rawRequest(HttpMethod.POST, 'api/validation/description', [value: 'Please approve this']).statusCode == HttpStatus.OK
+    }
+
+    def "the URL project selects #community rules for description validation and prefix handling"() {
+        SkillsService learner = createService(getRandomUsers(1).first())
+        SkillsService root = createRootSkillService()
+        root.saveUserTag(skillsService.userName, 'dragons', ['DivineDragon'])
+        root.saveUserTag(learner.userName, 'dragons', ['DivineDragon'])
+        Map project = SkillsFactory.createProject() + [enableProtectedUserCommunity: protectedCommunity]
+        skillsService.createProject(project)
+        String token = learnerToken(learner, project.projectId)
+        String base = "api/projects/${project.projectId}/validation"
+        String prefix = '(A) '
+        Map body = [value: 'A jabberwocky paragraph\n\nA divinedragon paragraph']
+
+        when:
+        ResponseEntity<String> description = bearerRequest(learner, token, HttpMethod.POST, "${base}/description", body)
+        ResponseEntity<String> prefixed = bearerRequest(learner, token, HttpMethod.POST, "${base}/addPrefixToInvalidParagraphs",
+                body + [prefix: prefix])
+
+        then:
+        description.statusCode == HttpStatus.OK
+        Map validation = new JsonSlurper().parseText(description.body)
+        validation.valid == false
+        validation.msg == expectedMessage
+        prefixed.statusCode == HttpStatus.OK
+        String newDescription = new JsonSlurper().parseText(prefixed.body).newDescription
+        newDescription.contains(prefix + invalidParagraph)
+        newDescription.contains(validParagraph)
+        !newDescription.contains(prefix + validParagraph)
+
+        where:
+        community   | protectedCommunity | invalidParagraph           | validParagraph             | expectedMessage
+        'default'   | false              | 'A jabberwocky paragraph'  | 'A divinedragon paragraph' | 'paragraphs may not contain jabberwocky'
+        'protected' | true               | 'A divinedragon paragraph' | 'A jabberwocky paragraph'  | 'May not contain divinedragon word'
+    }
+
+    def "project-scoped validation denies both routes after the learner loses community membership"() {
+        SkillsService learner = createService(getRandomUsers(1).first())
+        SkillsService root = createRootSkillService()
+        root.saveUserTag(skillsService.userName, 'dragons', ['DivineDragon'])
+        root.saveUserTag(learner.userName, 'dragons', ['DivineDragon'])
+        Map project = SkillsFactory.createProject() + [enableProtectedUserCommunity: true]
+        skillsService.createProject(project)
+        String token = learnerToken(learner, project.projectId)
+        String base = "api/projects/${project.projectId}/validation"
+        Map body = [value: 'A divinedragon paragraph']
+        Map prefixBody = body + [prefix: '(A) ']
+
+        expect:
+        bearerRequest(learner, token, HttpMethod.POST, "${base}/description", body).statusCode == HttpStatus.OK
+        bearerRequest(learner, token, HttpMethod.POST, "${base}/addPrefixToInvalidParagraphs", prefixBody).statusCode == HttpStatus.OK
+
+        when:
+        runInTransaction { userTagRepo.deleteByUserId(learner.userName) }
+
+        then:
+        bearerRequest(learner, token, HttpMethod.POST, "${base}/description", body).statusCode == HttpStatus.FORBIDDEN
+        bearerRequest(learner, token, HttpMethod.POST, "${base}/addPrefixToInvalidParagraphs", prefixBody).statusCode == HttpStatus.FORBIDDEN
+    }
+
+    def "project-scoped description validation rejects protected attachments in an ordinary project"() {
+        SkillsService learner = createService(getRandomUsers(1).first())
+        SkillsService root = createRootSkillService()
+        root.saveUserTag(skillsService.userName, 'dragons', ['DivineDragon'])
+        root.saveUserTag(learner.userName, 'dragons', ['DivineDragon'])
+        Map ordinaryProject = SkillsFactory.createProject(1)
+        Map protectedProject = SkillsFactory.createProject(2) + [enableProtectedUserCommunity: true]
+        skillsService.createProject(ordinaryProject)
+        skillsService.createProject(protectedProject)
+        Map ordinaryAttachment = skillsService.uploadAttachment('ordinary.pdf', 'Ordinary attachment', ordinaryProject.projectId)
+        Map protectedAttachment = skillsService.uploadAttachment('protected.pdf', 'Protected attachment', protectedProject.projectId)
+        String token = learnerToken(learner, ordinaryProject.projectId)
+        String path = "api/projects/${ordinaryProject.projectId}/validation/description"
+        String ordinaryDescription = "See [ordinary file](/api/download/${ordinaryAttachment.uuid})"
+        String protectedDescription = "See [protected file](/api/download/${protectedAttachment.uuid})"
+
+        when:
+        ResponseEntity<String> allowed = bearerRequest(learner, token, HttpMethod.POST, path,
+                [value: ordinaryDescription])
+        ResponseEntity<String> rejected = bearerRequest(learner, token, HttpMethod.POST, path,
+                [value: protectedDescription])
+
+        then:
+        allowed.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(allowed.body).valid == true
+        rejected.statusCode == HttpStatus.OK
+        Map validation = new JsonSlurper().parseText(rejected.body)
+        validation.valid == false
+        validation.msg == 'Attachment [protected file] is not allowed to be copied'
+    }
+
+    def "project-scoped prefix handling rejects a #prefixState prefix with BadParam"() {
+        SkillsService learner = createService(getRandomUsers(1).first())
+        Map project = SkillsFactory.createProject()
+        skillsService.createProject(project)
+        String token = learnerToken(learner, project.projectId)
+        String path = "api/projects/${project.projectId}/validation/addPrefixToInvalidParagraphs"
+
+        when:
+        ResponseEntity<String> response = bearerRequest(learner, token, HttpMethod.POST, path,
+                [projectId: project.projectId, value: 'A jabberwocky paragraph'] + prefixField)
+
+        then:
+        response.statusCode == HttpStatus.BAD_REQUEST
+        Map error = new JsonSlurper().parseText(response.body)
+        error.errorCode == 'BadParam'
+        error.explanation == 'prefix was not provided.'
+
+        where:
+        prefixState       | prefixField
+        'missing'         | [:]
+        'empty'           | [prefix: '']
+        'whitespace-only' | [prefix: '   ']
     }
 
     def "proxy page visits are restricted to the authorized project using #method"() {
