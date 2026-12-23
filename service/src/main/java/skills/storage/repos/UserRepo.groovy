@@ -30,5 +30,7 @@ interface UserRepo extends CrudRepository<User, Integer> {
 
     boolean existsByUserIdAndOidcIdentity(String userId, String oidcIdentity)
 
+    boolean existsByUserIdAndOidcIdentityIsNullAndPasswordIsNull(String userId)
+
     boolean existsByUserIdIgnoreCase(String userId)
 }

@@ -35,7 +35,6 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 import org.springframework.security.web.context.NullSecurityContextRepository
 import org.springframework.security.web.context.SupplierDeferredSecurityContext
 import skills.auth.UserInfo
-import skills.auth.form.oauth2.OAuth2UserConverterService
 import skills.auth.form.oauth2.OAuthUtils
 
 import java.util.function.Supplier
@@ -115,10 +114,10 @@ class SkillsHttpSessionSecurityContextRepository extends HttpSessionSecurityCont
             auth = oAuthUtils.convertToSkillsAuth(auth)
         } else if (auth && auth.principal instanceof UserInfo) {
             UserInfo userInfo = auth.principal.clone()
-            // A profile update can persist the converted authentication. Ensure the session
-            // still belongs to the account bound to the original OIDC identity.
-            if (usesOidcIdentity(auth.credentials)) {
-                oAuthUtils.verifyOidcBinding((OAuth2AuthenticationToken) auth.credentials, userInfo.username)
+            // A profile update can persist the converted authentication. Recheck the account
+            // before accepting a session saved by an earlier version.
+            if (auth.credentials instanceof OAuth2AuthenticationToken) {
+                oAuthUtils.verifyStoredOAuthAccount((OAuth2AuthenticationToken) auth.credentials, userInfo.username)
             }
             // reload the granted_authorities for this skills user if loaded from the HTTP Session)
             auth = new UsernamePasswordAuthenticationToken(userInfo, auth.credentials, userInfo.authorities)
@@ -132,17 +131,12 @@ class SkillsHttpSessionSecurityContextRepository extends HttpSessionSecurityCont
             // do not store proxied authentication on the HttpSession
             nullSecurityContextRepository.saveContext(context, request, response)
         } else {
-            if (usesOidcIdentity(context.authentication)) {
-                // Let the OAuth login filter handle identity errors before saving the session.
+            if (context.authentication instanceof OAuth2AuthenticationToken) {
+                // Let the OAuth login filter handle account conflicts before saving the session.
                 oAuthUtils.convertToSkillsAuth((OAuth2AuthenticationToken) context.authentication)
             }
             super.saveContext(context, request, response)
         }
-    }
-
-    private static boolean usesOidcIdentity(Object authentication) {
-        return authentication instanceof OAuth2AuthenticationToken &&
-                OAuth2UserConverterService.usesOidcIdentity(authentication.authorizedClientRegistrationId)
     }
 
     private boolean isProxyiedAuth(SecurityContext context, HttpServletRequest request) {

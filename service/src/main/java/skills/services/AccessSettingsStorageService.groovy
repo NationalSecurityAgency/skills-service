@@ -566,18 +566,23 @@ class AccessSettingsStorageService {
         UserAttrs userAttrs = userAttrsService.saveUserAttrs(userId, userInfo)
 
         User user = loadUserFromLocalDb(userId)
-        if (oauthLogin && user && user.oidcIdentity != oidcIdentity) {
-            throw new OAuth2AuthenticationException('oidc_identity_mismatch')
+        if (!user) {
+            // User attributes may already exist, so saving them does not always take the creation lock.
+            userAttrsService.lockUser(userId)
+            user = loadUserFromLocalDb(userId)
         }
-        if (!createOrUpdate) {
-            if (user) {
+        if (user) {
+            if (oauthLogin && user.password != null) {
+                throw new OAuth2AuthenticationException('oauth_account_conflict')
+            }
+            if (oauthLogin && user.oidcIdentity != oidcIdentity) {
+                throw new OAuth2AuthenticationException('oidc_identity_mismatch')
+            }
+            if (!createOrUpdate) {
                 SkillException exception = new SkillException("User [${userInfo.username?.toLowerCase()}] already exists.")
                 exception.errorCode = ErrorCode.UserAlreadyExists
                 throw exception
             }
-        }
-
-        if (user) {
             // updating an existing user
             log.debug("Updating existing app user for ID [{}], DN [{}]", userInfo.username, userInfo.userDn)
             updateUser(userInfo, user)

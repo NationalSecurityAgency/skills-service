@@ -86,10 +86,15 @@ class OAuthUtils {
         return skillsAuth
     }
 
-    void verifyOidcBinding(OAuth2AuthenticationToken auth, String userId) {
-        String identity = OAuth2UserConverterService.oidcIdentity(auth.authorizedClientRegistrationId, auth.principal)
-        if (!userAuthService.hasOidcBinding(userId, identity)) {
-            throw new OAuth2AuthenticationException('oidc_identity_mismatch')
+    void verifyStoredOAuthAccount(OAuth2AuthenticationToken auth, String userId) {
+        String registrationId = auth.authorizedClientRegistrationId
+        if (OAuth2UserConverterService.usesOidcIdentity(registrationId)) {
+            String identity = OAuth2UserConverterService.oidcIdentity(registrationId, auth.principal)
+            if (!userAuthService.hasOidcBinding(userId, identity)) {
+                throw new OAuth2AuthenticationException('oidc_identity_mismatch')
+            }
+        } else if (!userAuthService.isPasswordlessUnboundAccount(userId)) {
+            throw new OAuth2AuthenticationException('oauth_account_conflict')
         }
     }
 
