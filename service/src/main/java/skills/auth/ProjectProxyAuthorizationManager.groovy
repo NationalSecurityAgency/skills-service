@@ -30,8 +30,7 @@ import org.springframework.security.web.servlet.util.matcher.PathPatternRequestM
 import org.springframework.security.web.util.matcher.OrRequestMatcher
 import org.springframework.security.web.util.matcher.RequestMatcher
 import org.springframework.stereotype.Component
-import skills.skillLoading.SharedSkillAccessService
-import skills.storage.repos.AttachmentRepo
+import skills.auth.ProjectProxyAttachmentAccess.Scope
 
 import java.util.function.Supplier
 
@@ -74,13 +73,10 @@ class ProjectProxyAuthorizationManager implements AuthorizationManager<RequestAu
             PathPatternRequestMatcher.pathPattern(HttpMethod.POST, '/api/validation/addPrefixToInvalidParagraphs'))
 
     @Autowired
-    AttachmentRepo attachmentRepo
+    ProjectProxyAttachmentAccess projectProxyAttachmentAccess
 
     @Autowired
     ProjectQuizAccess projectQuizAccess
-
-    @Autowired
-    SharedSkillAccessService sharedSkillAccessService
 
     @Override
     boolean matches(HttpServletRequest request) {
@@ -123,26 +119,16 @@ class ProjectProxyAuthorizationManager implements AuthorizationManager<RequestAu
                     (!destination || destination == user.proxyingSystemId || user.learnerSessionToken))
         }
 
-        boolean canUseOrRenewForQuizzes = user.canUseLinkedQuizzes() || user.legacyProjectToken
         RequestMatcher.MatchResult download = DOWNLOAD.matcher(request)
         if (read && download.isMatch()) {
-            String uuid = download.variables.uuid
-            // Catalog imports share the linked skill's configured media. Source access checks still apply.
-            if (attachmentRepo.existsByUuidAndProjectId(uuid, user.proxyingSystemId) ||
-                    attachmentRepo.existsByUuidForImportedSkillMedia(uuid, user.proxyingSystemId)) {
+            Scope scope = projectProxyAttachmentAccess.resolveScope(user, download.variables.uuid)
+            if (scope == Scope.PROJECT) {
                 return new AuthorizationDecision(true)
             }
-            // A learning path or global badge exposes only the configured slides for a shared skill.
-            Integer slideSkillRefId = attachmentRepo.findSkillRefIdForConfiguredSlides(uuid)
-            if (slideSkillRefId != null && sharedSkillAccessService.canReadSharedSkillSlides(
-                    user.proxyingSystemId, user.username, slideSkillRefId)) {
-                return new AuthorizationDecision(true)
-            }
-            return authorizeQuizRoute(request, user,
-                    canUseOrRenewForQuizzes && projectQuizAccess.canAccessQuiz(user, attachmentRepo.findQuizIdForAttachment(uuid)))
+            return authorizeQuizRoute(request, user, scope == Scope.QUIZ)
         }
 
-        if (!canUseOrRenewForQuizzes) {
+        if (!user.canUseLinkedQuizzes() && !user.legacyProjectToken) {
             return new AuthorizationDecision(false)
         }
 

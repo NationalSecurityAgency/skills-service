@@ -24,14 +24,21 @@ import org.springframework.core.io.Resource
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
+import org.springframework.security.access.AccessDeniedException
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+import org.springframework.security.core.context.SecurityContext as SpringSecurityContext
+import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.security.oauth2.jwt.JwtClaimsSet
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
+import skills.auth.UserInfo
 import skills.auth.form.oauth2.AuthorizationServerConfig
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.QuizDefFactory
 import skills.intTests.utils.SkillsFactory
 import skills.intTests.utils.SkillsService
+import skills.services.AttachmentService
+import skills.storage.model.Attachment
 import skills.storage.model.SkillDef
 import skills.storage.model.UserAttrs
 import spock.lang.IgnoreIf
@@ -43,6 +50,9 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
 
     @Autowired
     JWKSource<SecurityContext> jwtKeySource
+
+    @Autowired
+    AttachmentService attachmentService
 
     def "a project owner cannot use proxy identity to access global dashboard data including private projects"() {
         List<String> users = getRandomUsers(3)
@@ -1129,6 +1139,36 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         then:
         bearerGet(member, memberToken, path).statusCode == HttpStatus.FORBIDDEN
         bearerGet(member, delegatedToken, path).statusCode == HttpStatus.FORBIDDEN
+    }
+
+    def "copying an attachment into a linked quiz requires proxy access to the original"() {
+        SkillsService owner = createService(getRandomUsers(1).first())
+        Map project = SkillsFactory.createProject(1)
+        Map otherProject = SkillsFactory.createProject(2)
+        Map quiz = QuizDefFactory.createQuiz()
+        owner.createQuizDef(quiz)
+        owner.createProjectAndSubjectAndSkills(project, SkillsFactory.createSubject(), [quizSkill(quiz.quizId)])
+        owner.createProject(otherProject)
+        Map uploaded = owner.uploadAttachment('original.pdf', 'Original attachment', otherProject.projectId)
+        Attachment original = attachmentService.getAttachment(uploaded.uuid)
+        assert original.userId == owner.userName
+
+        UserInfo caller = new UserInfo(username: owner.userName, proxied: true,
+                proxyingSystemId: project.projectId, learnerSessionToken: true)
+        SpringSecurityContext previousContext = SecurityContextHolder.getContext()
+        SpringSecurityContext proxyContext = SecurityContextHolder.createEmptyContext()
+        proxyContext.authentication = UsernamePasswordAuthenticationToken.authenticated(caller, null, [])
+
+        when:
+        SecurityContextHolder.setContext(proxyContext)
+        try {
+            attachmentService.copyAttachmentWithNewUuid(original, null, quiz.quizId)
+        } finally {
+            SecurityContextHolder.setContext(previousContext)
+        }
+
+        then:
+        thrown(AccessDeniedException)
     }
 
     private static Map quizSkill(String quizId) {
