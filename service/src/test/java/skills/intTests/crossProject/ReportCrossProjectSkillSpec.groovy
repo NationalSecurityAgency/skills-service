@@ -62,7 +62,7 @@ class ReportCrossProjectSkillSpec extends DefaultIntSpec {
     }
 
     @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
-    def "a project-secret token can report self-reportable learning path and Global Badge skills for its learner"() {
+    def "cross-project reporting with a project-secret token requires a Learning Path or a published Global Badge"() {
         List<String> users = getRandomUsers(4)
         SkillsService contextAdmin = createService(users[0])
         SkillsService destinationAdmin = createService(users[1])
@@ -94,13 +94,30 @@ class ReportCrossProjectSkillSpec extends DefaultIntSpec {
         root.createGlobalBadge(badge)
         root.assignSkillToGlobalBadge(contextProject.projectId, badge.badgeId, contextSkill.skillId)
         root.assignSkillToGlobalBadge(destinationProject.projectId, badge.badgeId, badgeSkill.skillId)
-        root.updateGlobalBadge(badge + [enabled: true])
 
         contextAdmin.setProxyCredentials(contextProject.projectId, contextAdmin.getClientSecret(contextProject.projectId))
         String token = contextAdmin.wsHelper.getTokenForUser(learner.userName)
         String reportPath = "api/projects/${contextProject.projectId}/crossProject/${destinationProject.projectId}/skills"
+        String badgeSkillPath = "${reportPath}/${badgeSkill.skillId}"
 
         when:
+        List<ResponseEntity<String>> draftBadgeClaims
+        learner.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${token}"
+        try {
+            draftBadgeClaims = [HttpMethod.POST, HttpMethod.PUT].collect { HttpMethod method ->
+                learner.wsHelper.rawRequest(method, badgeSkillPath, [:])
+            }
+        } finally {
+            learner.wsHelper.restTemplateWrapper.authenticationToken = null
+        }
+
+        then:
+        draftBadgeClaims*.statusCode == [HttpStatus.BAD_REQUEST, HttpStatus.BAD_REQUEST]
+        draftBadgeClaims.every { ResponseEntity<String> claim -> new JsonSlurper().parseText(claim.body).errorCode == 'BadParam' }
+        learner.getSingleSkillSummaryForCurrentUser(destinationProject.projectId, badgeSkill.skillId).points == 0
+
+        when:
+        root.updateGlobalBadge(badge + [enabled: true])
         String eventOnlyPath = "${reportPath}/${eventOnlySkill.skillId}"
         ResponseEntity<String> nativeEventOnlyReport = learner.wsHelper.rawRequest(HttpMethod.POST, eventOnlyPath, [:])
         ResponseEntity<String> deniedOtherLearner
@@ -114,7 +131,7 @@ class ReportCrossProjectSkillSpec extends DefaultIntSpec {
             deniedUnrelatedSkill = learner.wsHelper.rawRequest(HttpMethod.POST, "${reportPath}/${unrelatedSkill.skillId}", [:])
             embeddedEventOnlyReport = learner.wsHelper.rawRequest(HttpMethod.POST, eventOnlyPath, [:])
             prerequisiteClaim = learner.wsHelper.rawRequest(HttpMethod.POST, "${reportPath}/${sharedSkill.skillId}", [:])
-            badgeClaim = learner.wsHelper.rawRequest(HttpMethod.POST, "${reportPath}/${badgeSkill.skillId}", [:])
+            badgeClaim = learner.wsHelper.rawRequest(HttpMethod.POST, badgeSkillPath, [:])
         } finally {
             learner.wsHelper.restTemplateWrapper.authenticationToken = null
         }

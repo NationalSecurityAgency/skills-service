@@ -33,6 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import skills.PublicProps;
+import skills.auth.UserInfo;
 import skills.auth.UserInfoService;
 import skills.auth.aop.AdminOrApproverGetRequestUsersOnlyWhenUserIdSupplied;
 import skills.auth.inviteOnly.InviteOnlyAccessDeniedException;
@@ -520,8 +521,13 @@ class UserSkillsController {
                                      @PathVariable("skillId") String skillId,
                                      @RequestBody(required = false) SkillEventRequest skillEventRequest) {
         boolean partOfLP = skillsDepsService.checkIfSkillInAnotherProjectPartOfLearningPath(projectId, crossProjectId, skillId);
-        boolean partOfGB = globalBadgesService.checkIfSkillBelongsToBadgeThatThisProjectIsPartOf(projectId, crossProjectId, skillId);
-        SkillsValidator.isTrue(partOfLP || partOfGB, "The provided crossProjectId and skillId must be associated with this project either through a Learning Path chain or via a Global Badge");
+        if (!partOfLP) {
+            UserInfo caller = userInfoService.getCurrentUser();
+            boolean partOfGB = caller != null && caller.isProjectSecretToken()
+                    ? sharedSkillAccessService.hasAccessibleGlobalBadgeRequirement(projectId, caller.getUsername(), crossProjectId, skillId)
+                    : globalBadgesService.checkIfSkillBelongsToBadgeThatThisProjectIsPartOf(projectId, crossProjectId, skillId);
+            SkillsValidator.isTrue(partOfGB, "The provided crossProjectId and skillId must be associated with this project either through a Learning Path chain or via a Global Badge");
+        }
         return addSkillHelper.addSkill(projectId, crossProjectId, skillId, skillEventRequest);
     }
 
