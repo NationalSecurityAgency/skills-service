@@ -356,6 +356,32 @@ describe('Community Project Creation Tests', () => {
         })
     })
 
+    it('embedded approval for a finalized catalog import uses the source project’s justification rules', () => {
+        cy.createProject(2)
+        cy.createSubject(2, 1)
+        cy.createSkill(2, 1, 1, { selfReportingType: 'Approval', justificationRequired: true })
+        cy.exportSkillToCatalog(2, 1, 1)
+
+        cy.createProject(1, { enableProtectedUserCommunity: true })
+        cy.createSubject(1, 1)
+        cy.bulkImportSkillFromCatalogAndFinalize(1, 1, [{ projNum: 2, skillNum: 1 }])
+        cy.addToMyProjects(1)
+
+        const skillPath = '/subjects/subj1/skills/skill1'
+        cy.visit(`/test-skills-client/proj1?skillsClientDisplayPath=${encodeURIComponent(skillPath)}`)
+        cy.wrapIframe().find('[data-cy="requestApprovalBtn"]').click()
+
+        const input = '[data-cy="markdownEditorInput"] .toastui-editor-ww-container [contenteditable="true"]'
+        cy.wrapIframe().find(input).type('jabberwocky')
+        cy.wrapIframe().find('[data-cy="descriptionError"]').should('contain.text', 'paragraphs may not contain jabberwocky')
+        cy.wrapIframe().find('[data-cy="selfReportSubmitBtn"]').should('be.disabled')
+
+        cy.wrapIframe().find(input).type('{selectall}{backspace}Training completed with divinedragon')
+        cy.wrapIframe().find('[data-cy="selfReportSubmitBtn"]').should('be.enabled').click()
+        cy.wrapIframe().find('[data-cy="selfReportAlert"]').should('contain.text', 'Submitted successfully!')
+        cy.wrapIframe().find('[data-cy="approvalPending"]').should('be.visible')
+    })
+
     it('contact project admins form shall never using community validator', () => {
         cy.createProject(1, {enableProtectedUserCommunity: true})
         cy.createProject(2)
