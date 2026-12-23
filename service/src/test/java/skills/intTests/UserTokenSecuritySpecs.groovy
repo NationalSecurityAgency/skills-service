@@ -498,12 +498,18 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         Resource slides = new ClassPathResource('/testSlides/test-slides-1.pdf')
         String slidesUrl = sourceAdmin.saveSlidesAttributes(sourceProject.projectId, sourceSkill.skillId, [file: slides]).url
         Map otherAttachment = sourceAdmin.uploadAttachment('other.pdf', 'Unshared attachment', sourceProject.projectId, sourceSkill.skillId)
-        sourceAdmin.shareSkill(sourceProject.projectId, sourceSkill.skillId, viewingProject.projectId)
         String token = projectToken(viewingAdmin, viewingProject.projectId, learner.userName)
         String downloadPath = "${slidesUrl.substring(1)}?alwaysReturnContentDispositionForPdf=true"
 
-        expect: 'sharing alone does not grant access to the file'
+        expect: 'an unrelated project cannot download the slides'
         bearerGet(learner, token, downloadPath).statusCode == HttpStatus.FORBIDDEN
+
+        when: 'the source explicitly shares the skill so the learner can open a bookmark'
+        sourceAdmin.shareSkill(sourceProject.projectId, sourceSkill.skillId, viewingProject.projectId)
+
+        then:
+        bearerGet(learner, token, downloadPath).statusCode == HttpStatus.OK
+        bearerGet(learner, token, "api/download/${otherAttachment.uuid}").statusCode == HttpStatus.FORBIDDEN
 
         when: 'the shared skill is added to the viewing project’s learning path'
         viewingAdmin.addLearningPathPrerequisite(viewingProject.projectId, viewingSkill.skillId, sourceProject.projectId, sourceSkill.skillId)
@@ -530,9 +536,10 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         then:
         bearerGet(learner, token, downloadPath).statusCode == HttpStatus.FORBIDDEN
 
-        when: 'the source project is public again but the learning path link is removed'
+        when: 'the source project is public again but the learning path link and share are removed'
         sourceAdmin.configuredProjectAsInviteOnly(sourceProject.projectId, false)
         viewingAdmin.deleteLearningPathPrerequisite(viewingProject.projectId, viewingSkill.skillId, sourceProject.projectId, sourceSkill.skillId)
+        sourceAdmin.deleteShared(sourceProject.projectId, sourceSkill.skillId, viewingProject.projectId)
 
         then:
         bearerGet(learner, token, downloadPath).statusCode == HttpStatus.FORBIDDEN

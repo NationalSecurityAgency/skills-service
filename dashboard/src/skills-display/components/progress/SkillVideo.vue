@@ -17,9 +17,12 @@ limitations under the License.
 
 import { ref, computed, nextTick, defineAsyncComponent, watch } from 'vue';
 import { useObjectUrl } from '@vueuse/core';
+import axios from 'axios';
+import SkillsClientPath from '@/router/SkillsClientPath.js';
 import { useSkillsAnnouncer } from '@/common-components/utilities/UseSkillsAnnouncer.js';
 import { useSkillsDisplayService } from '@/skills-display/services/UseSkillsDisplayService.js'
 import { useSkillsDisplayAttributesState } from '@/skills-display/stores/UseSkillsDisplayAttributesState.js';
+import { useSkillsDisplayParentFrameState } from '@/skills-display/stores/UseSkillsDisplayParentFrameState.js';
 import SkillsButton from '@/components/utils/inputForm/SkillsButton.vue';
 import SkillsOverlay from '@/components/utils/SkillsOverlay.vue';
 import SkillsSpinner from '@/components/utils/SkillsSpinner.vue';
@@ -50,6 +53,7 @@ const pluralize = usePluralize()
 const attributes = useSkillsDisplayAttributesState()
 
 const skillsDisplayService = useSkillsDisplayService()
+const parentFrameState = SkillsClientPath.isSkillsClientIframePath() ? useSkillsDisplayParentFrameState() : null
 
 const videoCollapsed = ref(props.videoCollapsedByDefault);
 const percentWatched = ref(0);
@@ -84,8 +88,47 @@ const videoPlayerId = computed(() => `skillVideoFor-${props.skill.projectId}-${p
 const captionsBlob = ref(null)
 const captionsUrl = useObjectUrl(captionsBlob)
 const captionsLoading = ref(false)
-const shouldLoadCaptions = computed(() => !videoCollapsed.value && !props.isLocked &&
-  !!props.skill.videoSummary?.videoUrl && props.skill.videoSummary.hasCaptions)
+const videoVisible = computed(() => !videoCollapsed.value && !props.isLocked && !!props.skill.videoSummary?.videoUrl)
+const shouldLoadCaptions = computed(() => videoVisible.value && props.skill.videoSummary.hasCaptions)
+
+const authenticatedVideoUrl = computed(() => {
+  if (!videoVisible.value || !parentFrameState?.authToken) return null
+  try {
+    const url = new URL(props.skill.videoSummary.videoUrl, window.location.href)
+    if (url.origin === window.location.origin && !url.username && !url.password &&
+        /^\/api\/download\/[^/]+$/.test(url.pathname)) return url.href
+  } catch {
+    // Leave invalid URLs to the player, just as for external media.
+  }
+  return null
+})
+
+const videoBlob = ref(null)
+const videoObjectUrl = useObjectUrl(videoBlob)
+const videoFilename = ref('')
+const videoUnavailable = ref(false)
+
+watch(authenticatedVideoUrl, async (url, _, onCleanup) => {
+  videoBlob.value = null
+  videoFilename.value = ''
+  videoUnavailable.value = false
+  if (!url) return
+
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  try {
+    // The native media element cannot send the iframe's bearer header.
+    const { data, headers } = await axios.get(url, {
+      responseType: 'blob', signal: controller.signal, handleError: false,
+    })
+    if (!controller.signal.aborted) {
+      videoFilename.value = headers['content-disposition']?.match(/filename="([^"]+)"/i)?.[1] || ''
+      videoBlob.value = data
+    }
+  } catch {
+    if (!controller.signal.aborted) videoUnavailable.value = true
+  }
+}, { immediate: true })
 
 watch([shouldLoadCaptions, () => attributes.projectId, () => props.skill.skillId, sourceProjectId],
   async ([loadCaptions, , skillId, crossProjectId], _, onCleanup) => {
@@ -110,7 +153,8 @@ watch([shouldLoadCaptions, () => attributes.projectId, () => props.skill.skillId
 const videoConf = computed(() => {
   return {
     videoId: props.skill.skillId,
-    url: props.skill.videoSummary.videoUrl,
+    url: authenticatedVideoUrl.value ? videoObjectUrl.value : props.skill.videoSummary.videoUrl,
+    filename: videoFilename.value,
     videoType: props.skill.videoSummary.videoType ? props.skill.videoSummary.videoType : null,
     isAudio: props.skill.videoSummary.videoType ? props.skill.videoSummary.videoType.includes('audio/') : null,
     captionsUrl: captionsUrl.value,
@@ -274,7 +318,11 @@ const pointsLbl = computed(() => pluralize.plural(attributes.pointDisplayNameLow
     <div v-if="!videoCollapsed && !isLocked">
       <div class="flex justify-center" :inert="pendingReport !== null">
         <div :class="{ 'flex-1' : !isConfiguredVideoSize }">
-          <skills-spinner v-if="captionsLoading" :is-loading="true" label="Loading video captions" />
+          <Message v-if="videoUnavailable" severity="warn" :closable="false" data-cy="skillVideoUnavailable">
+            The {{ videoConf.isAudio ? 'audio' : 'video' }} is unavailable.
+          </Message>
+          <skills-spinner v-else-if="authenticatedVideoUrl && !videoObjectUrl" :is-loading="true" label="Loading media" />
+          <skills-spinner v-else-if="captionsLoading" :is-loading="true" label="Loading video captions" />
           <video-player v-else
                         :key="videoPlayerId"
                         :video-player-id="videoPlayerId"

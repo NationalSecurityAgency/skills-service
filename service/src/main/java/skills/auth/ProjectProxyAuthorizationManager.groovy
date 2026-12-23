@@ -122,7 +122,8 @@ class ProjectProxyAuthorizationManager implements AuthorizationManager<RequestAu
         RequestMatcher.MatchResult download = DOWNLOAD.matcher(request)
         if (read && download.isMatch()) {
             Scope scope = projectProxyAttachmentAccess.resolveScope(user, download.variables.uuid)
-            if (scope == Scope.PROJECT) {
+            if (scope == Scope.PROJECT || (scope == Scope.DENIED &&
+                    projectProxyAttachmentAccess.canDownloadSharedSkillAttachment(user, download.variables.uuid))) {
                 return new AuthorizationDecision(true)
             }
             return authorizeQuizRoute(request, user, scope == Scope.QUIZ)

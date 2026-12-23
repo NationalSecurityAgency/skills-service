@@ -17,6 +17,7 @@ package skills.auth
 
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
+import org.springframework.transaction.annotation.Transactional
 import skills.skillLoading.SharedSkillAccessService
 import skills.storage.repos.AttachmentRepo
 
@@ -66,5 +67,12 @@ class ProjectProxyAttachmentAccess {
     boolean canReadSource(UserInfo user, String uuid) {
         Scope scope = resolveScope(user, uuid)
         return scope == Scope.PROJECT || (scope == Scope.QUIZ && !user.legacyProjectToken)
+    }
+
+    @Transactional(readOnly = true)
+    boolean canDownloadSharedSkillAttachment(UserInfo user, String uuid) {
+        // A download can expose learning content without making it a source for a copy operation.
+        List<Integer> skillRefIds = attachmentRepo.findSkillsShowingAttachment(uuid)
+        return skillRefIds && sharedSkillAccessService.canReadSharedSkillAttachments(user.proxyingSystemId, user.username, skillRefIds)
     }
 }

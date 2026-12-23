@@ -383,7 +383,7 @@ describe('Up Next learning path navigation', () => {
     cy.get('[data-cy="nextLearningPathHint"]').should('not.exist')
   })
 
-  it('shows the source transcript and loads inherited captions in a bearer-token embed', () => {
+  it('plays the inherited hosted video and loads captions in a bearer-token embed', () => {
     cy.createProject(2)
     cy.createSubject(2, 1)
     cy.createSkill(2, 1, 1, { numPerformToCompletion: 1 })
@@ -416,6 +416,10 @@ describe('Up Next learning path navigation', () => {
       // Keep the dashboard session for token issuance, but make captions depend on the iframe token.
       delete request.headers.cookie
     }).as('embeddedCaptions')
+    cy.intercept('GET', '/api/download/*', (request) => {
+      // The hosted video must load with the iframe token alone, too.
+      delete request.headers.cookie
+    })
     const sharedSkillPath = '/subjects/subj1/skills/skill2/crossProject/proj3/skill3'
     cy.visit(`/test-skills-client/proj1?skillsClientDisplayPath=${encodeURIComponent(sharedSkillPath)}`)
     cy.wait('@embeddedCaptions').should(({ request, response }) => {
@@ -425,12 +429,19 @@ describe('Up Next learning path navigation', () => {
       expect(response.body).to.include(captionText)
     })
     const video = '[data-cy="skillVideo-skill3"]'
+    cy.wrapIframe().find(`${video} video`).should(($video) => {
+      expect($video[0].duration).to.be.greaterThan(0)
+    })
     cy.wrapIframe().find(`${video} .vjs-subs-caps-button > button`).should('be.visible').click()
     cy.wrapIframe().find(`${video} .vjs-subs-caps-button .vjs-menu-item`).contains('English').click()
     cy.wrapIframe().find(`${video} .video-js`).should(($player) => {
       const captions = Array.from($player[0].player.textTracks()).find((track) => track.kind === 'captions')
       expect(captions.mode).to.equal('showing')
       expect(Array.from(captions.cues ?? [], (cue) => cue.text)).to.include(captionText)
+    })
+    cy.wrapIframe().find(`${video} [data-cy="videoPlayer"] [title="Play Video"]`).click()
+    cy.wrapIframe().find(`${video} video`).should(($video) => {
+      expect($video[0].currentTime, 'video playback advances').to.be.greaterThan(0.25)
     })
   })
 

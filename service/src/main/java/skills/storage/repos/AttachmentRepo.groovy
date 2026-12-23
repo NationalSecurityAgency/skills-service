@@ -58,6 +58,23 @@ interface AttachmentRepo extends CrudRepository<Attachment, Integer> {
                 and slides.attributes ->> 'url' = concat('/api/download/', attachment.uuid)''', nativeQuery = true)
     Integer findSkillRefIdForConfiguredSlides(@Param('uuid') String uuid)
 
+    @Query(value = '''select distinct skill.id
+            from attachments attachment
+            join skill_definition source on lower(source.project_id) = lower(attachment.project_id)
+                and lower(source.skill_id) = lower(attachment.skill_id) and source.type = 'Skill'
+            join skill_definition skill on (skill.id = source.id or skill.copied_from_skill_ref = source.id)
+                and skill.type = 'Skill' and skill.enabled = 'true'
+            where attachment.uuid = :uuid
+                and (exists (
+                    select 1 from skill_attributes_definition media
+                    where media.skill_ref_id = coalesce(skill.copied_from_skill_ref, skill.id)
+                        and media.attributes ->> 'internallyHostedAttachmentUuid' = attachment.uuid
+                        and ((media.type = 'Video' and media.attributes ->> 'videoUrl' = concat('/api/download/', attachment.uuid))
+                            or (media.type = 'Slides' and media.attributes ->> 'url' = concat('/api/download/', attachment.uuid)))
+                ) or position(concat('(/api/download/', attachment.uuid, ')') in
+                    convert_from(lo_get(cast(skill.description as oid)), 'UTF8')) > 0)''', nativeQuery = true)
+    List<Integer> findSkillsShowingAttachment(@Param('uuid') String uuid)
+
     @Nullable
     @Query('select attachment.quizId from Attachment attachment where attachment.uuid = ?1 and attachment.projectId is null')
     String findQuizIdForAttachment(String uuid)

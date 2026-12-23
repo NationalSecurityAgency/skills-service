@@ -66,6 +66,22 @@ class SharedSkillAccessService {
         return sourceSkill != null && canReadGlobalBadgeSkill(projectId, userId, sourceSkill.projectId, sourceSkill.skillId)
     }
 
+    @Transactional(readOnly = true)
+    boolean canReadSharedSkillAttachments(String projectId, String userId, List<Integer> skillRefIds) {
+        if (!dependencyValidator.isScopedProxyForLearner(projectId, userId) || !skillsDepsService.canAccessProject(projectId)) {
+            return false
+        }
+        return skillDefRepo.findAllById(skillRefIds).any { SkillDef skill ->
+            if (!skillsDepsService.canAccessProject(skill.projectId)) return false
+            if (dependencyValidator.isExplicitlyShared(projectId, skill) ||
+                    hasAccessibleGlobalBadgeRequirement(projectId, userId, skill.projectId, skill.skillId)) return true
+
+            // Legacy summary visibility alone doesn't establish a relationship to this project.
+            boolean direct = skillsDepsService.checkIfSkillInAnotherProjectPartOfLearningPath(projectId, skill.projectId, skill.skillId)
+            return !direct && isVisibleInheritedPrerequisite(projectId, skill.projectId, skill.skillId)
+        }
+    }
+
     boolean canReadGlobalBadgeSkill(String projectId, String userId, String sourceProjectId, String skillId) {
         return skillsDepsService.canAccessProject(sourceProjectId) &&
                 hasAccessibleGlobalBadgeRequirement(projectId, userId, sourceProjectId, skillId)
