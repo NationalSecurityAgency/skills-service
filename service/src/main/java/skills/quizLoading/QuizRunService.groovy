@@ -49,6 +49,7 @@ import skills.services.AccessSettingsStorageService
 import skills.services.CustomValidationResult
 import skills.services.CustomValidator
 import skills.services.LockingService
+import skills.services.ProjectParticipationService
 import skills.services.admin.InviteOnlyProjectService
 import skills.services.admin.UserCommunityService
 import skills.services.attributes.*
@@ -142,6 +143,9 @@ class QuizRunService {
 
     @Autowired
     ProjectQuizAccess projectQuizAccess
+
+    @Autowired
+    ProjectParticipationService projectParticipationService
 
     @Autowired
     UserAttrsRepo userAttrsRepo
@@ -1195,7 +1199,7 @@ class QuizRunService {
                 }
                 skills.each {
                     if (Boolean.valueOf(it.enabled)) {
-                        SkillEventResult skillEventResult = reportSkill(it.projectId, it.skillId, userQuizAttempt.userId, userQuizAttempt.completed)
+                        SkillEventResult skillEventResult = reportSkill(it.projectId, it.skillId, it.skillRefId, userQuizAttempt)
                         if (skillEventResult) {
                             res.add(skillEventResult)
                         }
@@ -1225,8 +1229,9 @@ class QuizRunService {
             UserQuizAttempt passedQuizAttempt = findPassedUserQuizAttemptForSkillAndUser(quizSkill.skillRefId, userId)
             if (passedQuizAttempt) {
                 try {
-                    SkillEventResult skillEventResult = reportSkill(quizSkill.projectId, quizSkill.skillId, passedQuizAttempt.userId, passedQuizAttempt.completed)
-                    if (skillEventResult) {
+                    SkillEventResult skillEventResult = reportSkill(quizSkill.projectId, quizSkill.skillId, quizSkill.skillRefId, passedQuizAttempt)
+                    if (skillEventResult && (!inviteOnlyProjectService.isInviteOnlyProject(skillEventResult.projectId) ||
+                            canEarnNativeInviteOnlyQuizCredit(skillEventResult.projectId, userId, userInfoService.currentUser))) {
                         res.completed.addAll(skillEventResult.completed)
                     }
                 } catch (SkillException failure) {
@@ -1238,27 +1243,41 @@ class QuizRunService {
         }
     }
 
-    private SkillEventResult reportSkill(String projectId, String skillId, String userId, Date incomingSkillDate) {
-        if (!canEarnQuizSkillCredit(userId, projectId)) {
+    private SkillEventResult reportSkill(String projectId, String skillId, Integer skillRefId, UserQuizAttempt attempt) {
+        if (!meetsProjectCommunityRequirement(attempt.userId, projectId)) {
             return null
         }
-        return skillEventsService.reportSkill(projectId, skillId, userId, false, incomingSkillDate,
+        if (inviteOnlyProjectService.isInviteOnlyProject(projectId)) {
+            UserInfo requester = userInfoService.currentUser
+            if (!canEarnNativeInviteOnlyQuizCredit(projectId, attempt.userId, requester) &&
+                    !canEarnCatalogQuizCredit(skillRefId, attempt, requester)) {
+                return null
+            }
+        }
+        return skillEventsService.reportSkill(projectId, skillId, attempt.userId, false, attempt.completed,
                 new SkillEventsService.SkillApprovalParams(disableChecks: true, isFromPassingQuiz: true))
     }
 
-    private boolean canEarnQuizSkillCredit(String userId, String projectId) {
-        if (!meetsProjectCommunityRequirement(userId, projectId)) {
+    private boolean canEarnNativeInviteOnlyQuizCredit(String projectId, String userId, UserInfo requester) {
+        if (requester?.proxied && (!requester.learnerSessionToken || !requester.username?.equalsIgnoreCase(userId))) {
             return false
         }
-        if (!inviteOnlyProjectService.isInviteOnlyProject(projectId)) {
-            return true
-        }
-        UserInfo currentUser = userInfoService.currentUser
-        if (currentUser?.proxied && (!currentUser.learnerSessionToken || !currentUser.username?.equalsIgnoreCase(userId))) {
-            return false
-        }
-        // Grading and prerequisite awards may be performed by someone other than the learner.
         return inviteOnlyProjectService.canUserAccess(projectId, userId) || accessSettingsStorageService.isRoot(userId)
+    }
+
+    private boolean canEarnCatalogQuizCredit(Integer skillRefId, UserQuizAttempt attempt, UserInfo requester) {
+        String userId = attempt.userId
+        String quizId = requester?.proxied ? quizDefRepo.findById(attempt.quizDefinitionRefId).orElse(null)?.quizId : null
+        // Grading has no project token. Use the learner's existing catalog credit eligibility in the importing project.
+        return skillDefRepo.findSkillDefMinCopiedFrom(skillRefId).any { SkillDefMin importedSkill ->
+            String projectId = importedSkill.projectId
+            importedSkill.type == SkillDef.ContainerType.Skill && Boolean.valueOf(importedSkill.readOnly) &&
+                    importedSkill.copiedFromProjectId != projectId &&
+                    meetsProjectCommunityRequirement(userId, projectId) &&
+                    (!inviteOnlyProjectService.isInviteOnlyProject(projectId) || canEarnNativeInviteOnlyQuizCredit(projectId, userId, requester)) &&
+                    (requester?.proxied ? projectQuizAccess.canUseImportedSkill(requester, userId, quizId, projectId, importedSkill.id) :
+                            projectParticipationService.isEligible(projectId, userId))
+        }
     }
 
     private boolean meetsProjectCommunityRequirement(String userId, String projectId) {

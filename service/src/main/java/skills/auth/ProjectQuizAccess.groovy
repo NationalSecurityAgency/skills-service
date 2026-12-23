@@ -67,6 +67,11 @@ class ProjectQuizAccess {
         throw new AccessDeniedException('This quiz attempt is outside the project token scope')
     }
 
+    boolean canUseImportedSkill(UserInfo caller, String userId, String quizId, String importingProjectId, Integer importedSkillRefId) {
+        return caller.canUseLinkedQuizzes() && caller.username?.equalsIgnoreCase(userId) &&
+                (caller.proxyingSystemId == importingProjectId || sharedQuizSkillRefs(caller, quizId).contains(importedSkillRefId))
+    }
+
     private Set<Integer> sharedQuizSkillRefs(UserInfo caller, String quizId) {
         if (!quizId || !caller.canUseLinkedQuizzes()) return Collections.emptySet()
 

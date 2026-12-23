@@ -524,6 +524,76 @@ class QuizApi_CurrentUserQuizzesWithSkillsSpecs extends InviteOnlyBaseSpec {
         attemptDetails.associatedSkills*.projectId == [publicSkill.projectId]
     }
 
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def "a project-secret quiz submission earns finalized import credit (manual grading: #manualGrading, source access: #sourceAccess)"() {
+        List<SkillsService> users = getRandomUserServices(2)
+        SkillsService admin = users[0]
+        SkillsService learner = users[1]
+        Map quiz = QuizDefFactory.createQuiz(1)
+        admin.createQuizDef(quiz)
+        admin.createQuizQuestionDef(manualGrading ? QuizDefFactory.createTextInputQuestion(1, 1) : QuizDefFactory.createChoiceQuestion(1))
+
+        List<Map> sourceSkills = createSimpleProject(admin, 1)
+        Map exportedSkill = sourceSkills[0]
+        Map unsharedSkill = sourceSkills[1]
+        String sourceProjectId = exportedSkill.projectId
+        Map importingProject = createProject(2)
+        Map importingSubject = createSubject(2, 1)
+        admin.createProjectAndSubjectAndSkills(importingProject, importingSubject, [])
+        associate(admin, exportedSkill, quiz)
+        associate(admin, unsharedSkill, quiz)
+        admin.exportSkillToCatalog(sourceProjectId, exportedSkill.skillId)
+        admin.importSkillFromCatalogAndFinalize(importingProject.projectId, importingSubject.subjectId, sourceProjectId, exportedSkill.skillId)
+        admin.configuredProjectAsInviteOnly(sourceProjectId)
+        if (sourceAccess != 'no') {
+            admin.addProjectAdmin(sourceProjectId, learner.userName)
+        }
+        learner.initializeProjectProgress(importingProject.projectId)
+        waitForAsyncTasksCompletion.waitForAllScheduleTasks()
+        assert learner.wsHelper.rawRequest(HttpMethod.POST, 'logout').statusCode == HttpStatus.OK
+        admin.setProxyCredentials(importingProject.projectId, admin.getClientSecret(importingProject.projectId))
+        String token = admin.wsHelper.getTokenForUser(learner.userName)
+
+        when:
+        Map attempt
+        Integer answerId
+        Map completion
+        learner.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${token}"
+        try {
+            attempt = learner.startQuizAttempt(quiz.quizId, null, [projectId: importingProject.projectId, skillId: exportedSkill.skillId]).body
+            answerId = attempt.questions[0].answerOptions[0].id
+            learner.reportQuizAnswer(quiz.quizId, attempt.id, answerId, manualGrading ? [answerText: 'Submitted answer'] : [isSelected: true])
+            completion = learner.completeQuizAttempt(quiz.quizId, attempt.id).body
+        } finally {
+            learner.wsHelper.restTemplateWrapper.authenticationToken = null
+        }
+        if (manualGrading) {
+            assert completion.needsGrading
+            if (sourceAccess == 'revoked') {
+                String userId = admin.getUsername(learner.userName).toLowerCase(Locale.ROOT)
+                admin.deleteUserRole(userId, sourceProjectId, RoleName.ROLE_PROJECT_ADMIN.toString())
+            }
+            admin.gradeAnswer(learner.userName, quiz.quizId, attempt.id, answerId, true, 'Accepted', false, false)
+        }
+        waitForAsyncTasksCompletion.waitForAllScheduleTasks()
+        SkillsService signedInLearner = createService(learner.userName)
+
+        then:
+        manualGrading || completion.passed
+        !completion.associatedSkillResults
+        signedInLearner.getCurrentUserSingleQuizAttempt(attempt.id).status == PASSED.toString()
+        signedInLearner.getSingleSkillSummaryForCurrentUser(importingProject.projectId, exportedSkill.skillId).points == 100
+        admin.getSingleSkillSummary(learner.userName, sourceProjectId, unsharedSkill.skillId).points == unsharedSkillPoints
+        admin.canAccessProject(sourceProjectId, learner.userName) == (sourceAccess == 'retained')
+
+        where:
+        manualGrading | sourceAccess || unsharedSkillPoints
+        false         | 'no'         || 0
+        false         | 'retained'   || 0
+        true          | 'retained'   || 100
+        true          | 'revoked'    || 0
+    }
+
     def "grading a quiz checks the learner's current access to invite-only projects"() {
         List<SkillsService> users = getRandomUserServices(3)
         SkillsService admin = users[0]
