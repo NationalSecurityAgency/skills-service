@@ -46,7 +46,7 @@ class UserInfo implements UserDetails {
     String proxyingSystemId
     Map<String, Object> userTags = [:]
 
-    // These tokens can take quizzes within their project scope, including eligible shared prerequisites,
+    // These tokens can take quizzes within their project scope, including eligible cross-project skills,
     // and view their own results in Skills Display.
     boolean canUseLinkedQuizzes() {
         return learnerSessionToken || projectSecretToken

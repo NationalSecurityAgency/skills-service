@@ -63,8 +63,12 @@ class SharedSkillAccessService {
         }
 
         SkillDef sourceSkill = skillDefRepo.findById(skillRefId).orElse(null)
-        return sourceSkill != null && skillsDepsService.canAccessProject(sourceSkill.projectId) &&
-                hasAccessibleGlobalBadgeRequirement(projectId, userId, sourceSkill.projectId, sourceSkill.skillId)
+        return sourceSkill != null && canReadGlobalBadgeSkill(projectId, userId, sourceSkill.projectId, sourceSkill.skillId)
+    }
+
+    boolean canReadGlobalBadgeSkill(String projectId, String userId, String sourceProjectId, String skillId) {
+        return skillsDepsService.canAccessProject(sourceProjectId) &&
+                hasAccessibleGlobalBadgeRequirement(projectId, userId, sourceProjectId, skillId)
     }
 
     boolean hasAccessibleGlobalBadgeRequirement(String projectId, String userId, String sourceProjectId, String skillId) {

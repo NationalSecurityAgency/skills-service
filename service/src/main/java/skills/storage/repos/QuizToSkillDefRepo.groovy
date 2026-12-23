@@ -134,6 +134,14 @@ interface QuizToSkillDefRepo extends JpaRepository<QuizToSkillDef, Long> {
                     and rel.child = skill and rel.parent.projectId = ?2 and rel.parent.enabled = 'true')''')
     List<Integer> findEnabledPrerequisiteSkillRefsForQuiz(String quizId, String projectId, Set<Integer> readableSkillRefs)
 
+    @Query('''select distinct rel.child
+            from SkillRelDef rel, QuizToSkillDef assignment, QuizDef quiz
+            where rel.type = 'BadgeRequirement' and rel.parent.type = 'GlobalBadge' and rel.parent.enabled = 'true'
+                and rel.child.type = 'Skill' and rel.child.enabled = 'true' and rel.child.projectId <> ?2
+                and assignment.skillRefId = coalesce(rel.child.copiedFrom, rel.child.id)
+                and quiz.id = assignment.quizRefId and lower(quiz.quizId) = lower(?1)''')
+    List<SkillDef> findEnabledGlobalBadgeSkillsForQuiz(String quizId, String viewingProjectId)
+
     void deleteBySkillRefId(Integer skillRefId)
 
     Integer countByQuizRefId(Integer quizRefId)

@@ -20,6 +20,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Component
 import skills.services.DependencyValidator
+import skills.skillLoading.SharedSkillAccessService
 import skills.storage.model.SkillDef
 import skills.storage.model.UserQuizAttempt
 import skills.storage.repos.QuizToSkillDefRepo
@@ -35,6 +36,8 @@ class ProjectQuizAccess {
     SkillDefRepo skillDefRepo
     @Autowired
     DependencyValidator dependencyValidator
+    @Autowired
+    SharedSkillAccessService sharedSkillAccessService
 
     private boolean isLinkedLocally(UserInfo caller, String quizId) {
         return quizId && quizToSkillDefRepo.isQuizLinkedToEnabledSkillInProject(quizId, caller.proxyingSystemId)
@@ -47,27 +50,38 @@ class ProjectQuizAccess {
     boolean authorizeQuizContext(UserInfo caller, String userId, String quizId, String projectId, String skillId) {
         if (!caller?.proxied || isLinkedLocally(caller, quizId)) return false
 
-        List<Integer> allowedSkillRefs = sharedQuizSkillRefs(caller, quizId)
+        Set<Integer> allowedSkillRefs = sharedQuizSkillRefs(caller, quizId)
         if (allowedSkillRefs && projectId && skillId && caller.username.equalsIgnoreCase(userId)) {
             SkillDef skill = skillDefRepo.findByProjectIdAndSkillIdIgnoreCaseAndTypeIn(projectId, skillId, [SkillDef.ContainerType.Skill])
             if (allowedSkillRefs.contains(skill?.id)) return true
         }
-        throw new AccessDeniedException('The quiz is not linked to an authorized learning path prerequisite')
+        throw new AccessDeniedException('The quiz or survey is not linked to an authorized Learning Path prerequisite or Global Badge requirement')
     }
 
     void authorizeAttempt(UserInfo caller, String quizId, UserQuizAttempt attempt) {
         if (!caller?.proxied || isLinkedLocally(caller, quizId)) return
 
-        // Attempts belong to a learner and quiz. A currently eligible prerequisite grants access to that quiz.
+        // Attempts belong to a learner and quiz. Access requires a currently eligible skill.
         if (caller.username.equalsIgnoreCase(attempt.userId) && !sharedQuizSkillRefs(caller, quizId).isEmpty()) return
 
         throw new AccessDeniedException('This quiz attempt is outside the project token scope')
     }
 
-    private List<Integer> sharedQuizSkillRefs(UserInfo caller, String quizId) {
-        if (!quizId || !caller.canUseLinkedQuizzes()) return Collections.emptyList()
+    private Set<Integer> sharedQuizSkillRefs(UserInfo caller, String quizId) {
+        if (!quizId || !caller.canUseLinkedQuizzes()) return Collections.emptySet()
 
-        Set<Integer> readable = dependencyValidator.readableSharedPrerequisiteIds(caller.proxyingSystemId, caller.username)
-        return readable ? quizToSkillDefRepo.findEnabledPrerequisiteSkillRefsForQuiz(quizId, caller.proxyingSystemId, readable) : Collections.emptyList()
+        String projectId = caller.proxyingSystemId
+        String userId = caller.username
+        Set<Integer> allowedSkillRefs = new HashSet<>()
+        Set<Integer> readablePrerequisites = dependencyValidator.readableSharedPrerequisiteIds(projectId, userId)
+        if (readablePrerequisites) {
+            allowedSkillRefs.addAll(quizToSkillDefRepo.findEnabledPrerequisiteSkillRefsForQuiz(quizId, projectId, readablePrerequisites))
+        }
+        for (SkillDef skill : quizToSkillDefRepo.findEnabledGlobalBadgeSkillsForQuiz(quizId, projectId)) {
+            if (sharedSkillAccessService.canReadGlobalBadgeSkill(projectId, userId, skill.projectId, skill.skillId)) {
+                allowedSkillRefs.add(skill.id)
+            }
+        }
+        return allowedSkillRefs
     }
 }

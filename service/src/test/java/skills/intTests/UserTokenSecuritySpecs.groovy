@@ -696,6 +696,82 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         learner.getSingleSkillSummaryForCurrentUser(source.projectId, sourceSkill.skillId).points == 100
     }
 
+    def "a #tokenType token can take a #kind for a cross-project skill required by a published global badge"() {
+        List<SkillsService> users = getRandomUserServices(2)
+        SkillsService owner = users[0]
+        SkillsService learner = users[1]
+        Map sourceProject = SkillsFactory.createProject(1)
+        Map viewingProject = SkillsFactory.createProject(2)
+        Map unrelatedProject = SkillsFactory.createProject(3)
+        Map quiz = kind == 'Quiz' ? QuizDefFactory.createQuiz() : QuizDefFactory.createQuizSurvey()
+        Map question = kind == 'Quiz' ? QuizDefFactory.createChoiceQuestion() : QuizDefFactory.createSingleChoiceSurveyQuestion()
+        owner.createQuizDef(quiz)
+        owner.createQuizQuestionDefs([question])
+        Map sourceSkill = quizSkill(quiz.quizId)
+        Map otherSourceSkill = SkillsFactory.createSkill(1, 1, 2, 0, 1, 0, 100) +
+                [selfReportingType: SkillDef.SelfReportingType.Quiz, quizId: quiz.quizId]
+        Map viewingSkill = SkillsFactory.createSkill(2, 1, 1)
+        owner.createProjectAndSubjectAndSkills(sourceProject, SkillsFactory.createSubject(1, 1), [sourceSkill, otherSourceSkill])
+        owner.createProjectAndSubjectAndSkills(viewingProject, SkillsFactory.createSubject(2, 1), [viewingSkill])
+        owner.createProject(unrelatedProject)
+        Map badge = [badgeId: 'globalQuiz', name: 'Global Badge Quiz']
+        owner.createGlobalBadge(badge)
+        owner.assignSkillToGlobalBadge(viewingProject.projectId, badge.badgeId, viewingSkill.skillId)
+        owner.assignSkillToGlobalBadge(sourceProject.projectId, badge.badgeId, sourceSkill.skillId)
+
+        String token = tokenType == 'project-secret' ? projectToken(createService(owner.userName), viewingProject.projectId, learner.userName) : learnerToken(learner, viewingProject.projectId)
+        String unrelatedToken = learnerToken(learner, unrelatedProject.projectId)
+        String path = "api/quizzes/${quiz.quizId}"
+        String infoPath = "${path}?projectId=${sourceProject.projectId}&skillId=${sourceSkill.skillId}"
+        String skillSummaryPath = "api/projects/${viewingProject.projectId}/projects/${sourceProject.projectId}/skills/${sourceSkill.skillId}/summary"
+        Map context = [projectId: sourceProject.projectId, skillId: sourceSkill.skillId]
+
+        expect: 'the badge must be published'
+        bearerGet(learner, token, infoPath).statusCode == HttpStatus.FORBIDDEN
+
+        when:
+        owner.updateGlobalBadge(badge + [enabled: true])
+        ResponseEntity<String> info = bearerGet(learner, token, infoPath)
+
+        then:
+        info.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(info.body).quizType == kind
+        bearerGet(learner, unrelatedToken, infoPath).statusCode == HttpStatus.FORBIDDEN
+        bearerRequest(learner, token, HttpMethod.POST, "${path}/attempt", context + [skillId: otherSourceSkill.skillId]).statusCode == HttpStatus.FORBIDDEN
+
+        when:
+        ResponseEntity<String> start = bearerRequest(learner, token, HttpMethod.POST, "${path}/attempt", context)
+
+        then:
+        start.statusCode == HttpStatus.OK
+
+        when:
+        Map attempt = new JsonSlurper().parseText(start.body)
+        Integer answerId = attempt.questions[0].answerOptions.find { it.answerOption == 'Answer #1' }.id
+        ResponseEntity<String> answer = bearerRequest(learner, token, HttpMethod.POST, "${path}/attempt/${attempt.id}/answers/${answerId}", [isSelected: true])
+        ResponseEntity<String> completion = bearerRequest(learner, token, HttpMethod.POST, "${path}/attempt/${attempt.id}/complete")
+        String resultPath = "api/quizAttempts/${attempt.id}"
+        ResponseEntity<String> skillSummary = bearerGet(learner, token, skillSummaryPath)
+
+        then:
+        answer.statusCode == HttpStatus.OK
+        completion.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(completion.body).passed
+        bearerGet(learner, token, resultPath).statusCode == HttpStatus.OK
+        skillSummary.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(skillSummary.body).points == 100
+
+        when: 'the published badge no longer requires the source skill'
+        owner.removeSkillFromGlobalBadge(sourceProject.projectId, badge.badgeId, sourceSkill.skillId)
+
+        then:
+        bearerGet(learner, token, infoPath).statusCode == HttpStatus.FORBIDDEN
+        bearerGet(learner, token, resultPath).statusCode == HttpStatus.FORBIDDEN
+
+        where:
+        [kind, tokenType] << [['Quiz', 'Survey'], ['learner-session', 'project-secret']].combinations()
+    }
+
     def "a project token can download only the configured slides of a skill required by a published global badge"() {
         List<SkillsService> users = getRandomUserServices(2)
         SkillsService owner = users[0]
