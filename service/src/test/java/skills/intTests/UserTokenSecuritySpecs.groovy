@@ -210,17 +210,7 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         skillsService.createQuizDef(unlinkedQuiz)
         Map quizAttachment = skillsService.uploadAttachment('quiz.pdf', 'Quiz attachment', null, null, quiz.quizId)
 
-        // Model an unexpired token from the same deployment before the new claims were issued.
-        Instant now = Instant.now()
-        JwtClaimsSet legacyClaims = JwtClaimsSet.builder()
-                .issuer(learner.wsHelper.skillsService)
-                .subject(project.projectId)
-                .audience([project.projectId])
-                .issuedAt(now)
-                .expiresAt(now.plusSeconds(600))
-                .claim(AuthorizationServerConfig.SKILLS_PROXY_USER, learner.userName)
-                .build()
-        String legacyToken = new NimbusJwtEncoder(jwtKeySource).encode(JwtEncoderParameters.from(legacyClaims)).tokenValue
+        String legacyToken = legacyProjectToken(learner, project.projectId)
         ResponseEntity<String> previewExchange = skillsService.wsHelper.rawGet("admin/projects/${project.projectId}/token/${learner.userName}", [:])
         assert previewExchange.statusCode == HttpStatus.OK
         String previewToken = new JsonSlurper().parseText(previewExchange.body).access_token
@@ -567,6 +557,7 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         viewingAdmin.createProjectAndSubjectAndSkills(viewing, SkillsFactory.createSubject(2, 1), [viewingSkill])
         Map attachment = sourceAdmin.uploadAttachment('quiz.pdf', 'Shared quiz attachment', null, null, quiz.quizId)
         sourceAdmin.shareSkill(source.projectId, sourceSkill.skillId, viewing.projectId)
+        String legacyToken = legacyProjectToken(learner, viewing.projectId)
         String token = tokenType == 'project-secret' ? projectToken(viewingAdmin, viewing.projectId, learner.userName) : learnerToken(learner, viewing.projectId)
         String otherToken = tokenType == 'project-secret' ? projectToken(viewingAdmin, viewing.projectId, otherLearner.userName) : learnerToken(otherLearner, viewing.projectId)
         String path = "api/quizzes/${quiz.quizId}"
@@ -579,12 +570,20 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         expect: 'sharing alone is insufficient'
         bearerGet(learner, token, infoPath).statusCode == forbidden
         bearerGet(learner, token, attachmentPath).statusCode == forbidden
+        bearerGet(learner, legacyToken, infoPath).statusCode == forbidden
+        bearerGet(learner, legacyToken, attachmentPath).statusCode == forbidden
 
-        when:
+        when: 'the shared skill becomes a learning path prerequisite'
         viewingAdmin.addLearningPathPrerequisite(viewing.projectId, viewingSkill.skillId, source.projectId, sourceSkill.skillId)
+        ResponseEntity<String> staleResponse = bearerGet(learner, legacyToken, infoPath)
         ResponseEntity<String> info = bearerGet(learner, token, infoPath)
 
-        then:
+        then: 'the cached token triggers renewal and the current token can open the quiz'
+        staleResponse.statusCode == HttpStatus.UNAUTHORIZED
+        staleResponse.headers.getFirst('WWW-Authenticate').contains('error="invalid_token"')
+        bearerGet(learner, legacyToken, attachmentPath).statusCode == HttpStatus.UNAUTHORIZED
+        bearerRequest(learner, legacyToken, HttpMethod.POST, "${path}/attempt", context).statusCode == HttpStatus.UNAUTHORIZED
+        sourceAdmin.getQuizRuns(quiz.quizId).totalCount == 0
         info.statusCode == ok
         new JsonSlurper().parseText(info.body).quizType == kind
         bearerGet(learner, token, path).statusCode == forbidden
@@ -773,6 +772,7 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         owner.assignSkillToGlobalBadge(viewingProject.projectId, badge.badgeId, viewingSkill.skillId)
         owner.assignSkillToGlobalBadge(sourceProject.projectId, badge.badgeId, sourceSkill.skillId)
 
+        String legacyToken = legacyProjectToken(learner, viewingProject.projectId)
         String token = tokenType == 'project-secret' ? projectToken(createService(owner.userName), viewingProject.projectId, learner.userName) : learnerToken(learner, viewingProject.projectId)
         String unrelatedToken = learnerToken(learner, unrelatedProject.projectId)
         String path = "api/quizzes/${quiz.quizId}"
@@ -782,12 +782,14 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
 
         expect: 'the badge must be published'
         bearerGet(learner, token, infoPath).statusCode == HttpStatus.FORBIDDEN
+        bearerGet(learner, legacyToken, infoPath).statusCode == HttpStatus.FORBIDDEN
 
         when:
         owner.updateGlobalBadge(badge + [enabled: true])
         ResponseEntity<String> info = bearerGet(learner, token, infoPath)
 
         then:
+        bearerGet(learner, legacyToken, infoPath).statusCode == HttpStatus.UNAUTHORIZED
         info.statusCode == HttpStatus.OK
         new JsonSlurper().parseText(info.body).quizType == kind
         bearerGet(learner, unrelatedToken, infoPath).statusCode == HttpStatus.FORBIDDEN
@@ -1237,6 +1239,20 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
 
     private ResponseEntity<String> bearerGet(SkillsService client, String token, String path) {
         return bearerRequest(client, token, HttpMethod.GET, path)
+    }
+
+    private String legacyProjectToken(SkillsService learner, String projectId) {
+        // Model an unexpired token from the same deployment before the new claims were issued.
+        Instant now = Instant.now()
+        JwtClaimsSet legacyClaims = JwtClaimsSet.builder()
+                .issuer(learner.wsHelper.skillsService)
+                .subject(projectId)
+                .audience([projectId])
+                .issuedAt(now)
+                .expiresAt(now.plusSeconds(600))
+                .claim(AuthorizationServerConfig.SKILLS_PROXY_USER, learner.userName)
+                .build()
+        return new NimbusJwtEncoder(jwtKeySource).encode(JwtEncoderParameters.from(legacyClaims)).tokenValue
     }
 
     private String projectToken(SkillsService owner, String projectId, String userId) {

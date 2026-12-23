@@ -92,7 +92,7 @@ class CustomValidationController {
             if (!caller.canUseLinkedQuizzes() || !body.quizId?.trim() || body.projectId || body.globalBadgeId || shouldUseProtectedCommunityValidator(body)) {
                 throw new AccessDeniedException('Learner tokens may only use this endpoint for quiz validation')
             }
-            if (!projectQuizAccess.canAccessQuiz(caller, body.quizId)) {
+            if (!projectQuizAccess.isQuizInScope(caller, body.quizId)) {
                 throw new AccessDeniedException('The quiz is outside the project token scope')
             }
             userCommunityAuthorizationManager.authorizeUserForResources(caller.username, null, body.quizId)

@@ -43,14 +43,16 @@ class ProjectQuizAccess {
         return quizId && quizToSkillDefRepo.isQuizLinkedToEnabledSkillInProject(quizId, caller.proxyingSystemId)
     }
 
-    boolean canAccessQuiz(UserInfo caller, String quizId) {
-        return isLinkedLocally(caller, quizId) || !sharedQuizSkillRefs(caller, quizId).isEmpty()
+    boolean isQuizInScope(UserInfo caller, String quizId) {
+        // Legacy tokens need the same scope check so eligible requests can trigger token renewal.
+        return isLinkedLocally(caller, quizId) || ((caller.canUseLinkedQuizzes() || caller.legacyProjectToken) &&
+                !sharedQuizSkillRefs(caller, quizId).isEmpty())
     }
 
     boolean authorizeQuizContext(UserInfo caller, String userId, String quizId, String projectId, String skillId) {
         if (!caller?.proxied || isLinkedLocally(caller, quizId)) return false
 
-        Set<Integer> allowedSkillRefs = sharedQuizSkillRefs(caller, quizId)
+        Set<Integer> allowedSkillRefs = caller.canUseLinkedQuizzes() ? sharedQuizSkillRefs(caller, quizId) : Collections.emptySet()
         if (allowedSkillRefs && projectId && skillId && caller.username.equalsIgnoreCase(userId)) {
             SkillDef skill = skillDefRepo.findByProjectIdAndSkillIdIgnoreCaseAndTypeIn(projectId, skillId, [SkillDef.ContainerType.Skill])
             if (allowedSkillRefs.contains(skill?.id)) return true
@@ -62,7 +64,8 @@ class ProjectQuizAccess {
         if (!caller?.proxied || isLinkedLocally(caller, quizId)) return
 
         // Attempts belong to a learner and quiz. Access requires a currently eligible skill.
-        if (caller.username.equalsIgnoreCase(attempt.userId) && !sharedQuizSkillRefs(caller, quizId).isEmpty()) return
+        if (caller.canUseLinkedQuizzes() && caller.username.equalsIgnoreCase(attempt.userId) &&
+                !sharedQuizSkillRefs(caller, quizId).isEmpty()) return
 
         throw new AccessDeniedException('This quiz attempt is outside the project token scope')
     }
@@ -73,7 +76,7 @@ class ProjectQuizAccess {
     }
 
     private Set<Integer> sharedQuizSkillRefs(UserInfo caller, String quizId) {
-        if (!quizId || !caller.canUseLinkedQuizzes()) return Collections.emptySet()
+        if (!quizId) return Collections.emptySet()
 
         String projectId = caller.proxyingSystemId
         String userId = caller.username

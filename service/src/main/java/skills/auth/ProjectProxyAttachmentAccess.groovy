@@ -56,7 +56,7 @@ class ProjectProxyAttachmentAccess {
 
         // Resolve legacy tokens too so the download route can ask the caller to renew.
         if ((user.canUseLinkedQuizzes() || user.legacyProjectToken) &&
-                projectQuizAccess.canAccessQuiz(user, attachmentRepo.findQuizIdForAttachment(uuid))) {
+                projectQuizAccess.isQuizInScope(user, attachmentRepo.findQuizIdForAttachment(uuid))) {
             return Scope.QUIZ
         }
 

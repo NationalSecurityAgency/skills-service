@@ -135,7 +135,7 @@ class ProjectProxyAuthorizationManager implements AuthorizationManager<RequestAu
         RequestMatcher.MatchResult quiz = (read ? QUIZ_READS : QUIZ_ATTEMPT_WRITES).matcher(request)
         if (quiz.isMatch()) {
             // The quiz service verifies the requested skill or attempt ownership for shared quizzes.
-            return authorizeQuizRoute(request, user, projectQuizAccess.canAccessQuiz(user, quiz.variables.quizId))
+            return authorizeQuizRoute(request, user, projectQuizAccess.isQuizInScope(user, quiz.variables.quizId))
         }
 
         // The handlers resolve the quiz from the stored attempt or the validated request body.
