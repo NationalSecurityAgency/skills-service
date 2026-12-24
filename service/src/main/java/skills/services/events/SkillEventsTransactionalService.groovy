@@ -286,7 +286,9 @@ class SkillEventsTransactionalService {
             // record event should happen AFTER the lock OR if it does not need the lock;
             // otherwise there is a chance of a deadlock (although unlikely); this can happen because record event
             // mutates the row - so that row is locked in addition to the explicit lock
-            recordEvent(skillDefinition, requestedSkill, userId, skillDate)
+            if (approvalParams.recordUnappliedReport) {
+                recordEvent(skillDefinition, requestedSkill, userId, skillDate)
+            }
 
             res.skillApplied = checkRes.skillApplied
             res.explanation = checkRes.explanation
@@ -318,7 +320,7 @@ class SkillEventsTransactionalService {
             }
         }
         if (!checkRes.skillApplied) {
-            if (!requiresApproval) {
+            if (!requiresApproval && approvalParams.recordUnappliedReport) {
                 recordEvent(skillDefinition, requestedSkill, userId, skillDate)
             }
             res.skillApplied = checkRes.skillApplied
@@ -340,7 +342,9 @@ class SkillEventsTransactionalService {
             Date expirationDate = res.mostRecentlyPerformedOn + expirationAttrs.every
             res.expirationDate = taskConfig.getExpireUserAchievementsTaskExecutionTime(expirationDate.toInstant())?.toDate()
         }
-        recordEvent(skillDefinition, requestedSkill, userId, skillDate)
+        if (res.skillApplied || approvalParams.recordUnappliedReport) {
+            recordEvent(skillDefinition, requestedSkill, userId, skillDate)
+        }
         return res
     }
 

@@ -175,6 +175,17 @@ interface QuizToSkillDefRepo extends JpaRepository<QuizToSkillDef, Long> {
     @Query('''select qToS.quizRefId from QuizToSkillDef qToS where qToS.skillRefId = ?1''')
     List<Integer> getQuizRefIdsBySkillRefId(Integer skillRefId)
 
+    @Query('''select skill from SkillDef skill, QuizToSkillDef assignment
+              where skill.projectId = ?1 and skill.type = 'Skill' and skill.enabled = 'true'
+                 and skill.copiedFrom is null and skill.selfReportingType = 'Quiz'
+                 and assignment.skillRefId = skill.id
+                 and exists (select attempt.id from UserQuizAttempt attempt
+                     where attempt.quizDefinitionRefId = assignment.quizRefId and attempt.userId = ?2 and attempt.status = ?3)
+                 and not exists (select performed.id from UserPerformedSkill performed
+                     where performed.skillRefId = skill.id and performed.userId = ?2)
+              order by skill.id''')
+    List<SkillDef> findUncreditedQuizSkills(String projectId, String userId, UserQuizAttempt.QuizAttemptStatus status)
+
     static interface AssociatedSkill {
         String getQuizId()
         String getSkillId()

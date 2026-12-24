@@ -51,6 +51,7 @@ import skills.services.CustomValidator
 import skills.services.LockingService
 import skills.services.ProjectParticipationService
 import skills.services.admin.InviteOnlyProjectService
+import skills.services.admin.UserAchievementExpirationService
 import skills.services.admin.UserCommunityService
 import skills.services.attributes.*
 import skills.services.events.SkillEventResult
@@ -173,6 +174,9 @@ class QuizRunService {
 
     @Autowired
     UserQuizAttemptRepo userQuizAttemptRepo
+
+    @Autowired
+    UserPerformedSkillRepo userPerformedSkillRepo
 
     @Autowired
     TaskSchedulerService taskSchedulerService
@@ -1179,6 +1183,30 @@ class QuizRunService {
         return minNumQuestionsToPass
     }
 
+    @Transactional
+    void backfillQuizCreditOnVisit(String projectId, String userId) {
+        if (!meetsProjectCommunityRequirement(userId, projectId) ||
+                (inviteOnlyProjectService.isInviteOnlyProject(projectId) &&
+                        !canEarnNativeInviteOnlyQuizCredit(projectId, userId, userInfoService.currentUser))) {
+            return
+        }
+
+        if (!quizToSkillDefRepo.findUncreditedQuizSkills(projectId, userId, UserQuizAttempt.QuizAttemptStatus.PASSED)) {
+            return
+        }
+
+        // Avoid taking write locks on visits with no missing credit. When there is work, recheck
+        // under the same locks used by quiz completion and progress removal.
+        lockingService.lockForLearnerProgress(userId)
+        lockingService.lockForSkillReporting(userId, projectId)
+        List<SkillDef> skills = quizToSkillDefRepo.findUncreditedQuizSkills(projectId, userId, UserQuizAttempt.QuizAttemptStatus.PASSED)
+        skills.each { SkillDef skill ->
+            if (!userPerformedSkillRepo.countByUserIdAndProjectIdAndSkillId(userId, projectId, skill.skillId)) {
+                replayPassedQuiz(new ProjectAndSkillId(projectId, skill.skillId, skill.id), userId)
+            }
+        }
+    }
+
     @Profile
     List<SkillEventResult> reportAnyAssociatedSkills(UserQuizAttempt userQuizAttempt, QuizDef quizDef) {
         return reportAnyAssociatedSkills(userQuizAttempt, quizDef.id)
@@ -1223,27 +1251,38 @@ class QuizRunService {
                 dependantQuizSkillIds.addAll(badgeSkills.findAll { it.selfReportingType == SkillDef.SelfReportingType.Quiz }.collect {new ProjectAndSkillId(it.projectId, it.skillId, it.id)})
             }
         }
-        dependantQuizSkillIds.each { quizSkill ->
+        dependantQuizSkillIds.each { ProjectAndSkillId quizSkill ->
             // The prerequisite award holds the learner lock through commit, so a
             // removal in any linked project cannot revoke this pass mid-award.
-            UserQuizAttempt passedQuizAttempt = findPassedUserQuizAttemptForSkillAndUser(quizSkill.skillRefId, userId)
-            if (passedQuizAttempt) {
-                try {
-                    SkillEventResult skillEventResult = reportSkill(quizSkill.projectId, quizSkill.skillId, quizSkill.skillRefId, passedQuizAttempt)
-                    if (skillEventResult && (!inviteOnlyProjectService.isInviteOnlyProject(skillEventResult.projectId) ||
-                            canEarnNativeInviteOnlyQuizCredit(skillEventResult.projectId, userId, userInfoService.currentUser))) {
-                        res.completed.addAll(skillEventResult.completed)
-                    }
-                } catch (SkillException failure) {
-                    // A saved quiz pass can make this award specific to one learner in a bulk request.
-                    failure.fromDependentSkillAward = true
-                    throw failure
+            try {
+                SkillEventResult skillEventResult = replayPassedQuiz(quizSkill, userId)
+                if (skillEventResult && (!inviteOnlyProjectService.isInviteOnlyProject(skillEventResult.projectId) ||
+                        canEarnNativeInviteOnlyQuizCredit(skillEventResult.projectId, userId, userInfoService.currentUser))) {
+                    res.completed.addAll(skillEventResult.completed)
                 }
+            } catch (SkillException failure) {
+                // A saved quiz pass can make this award specific to one learner in a bulk request.
+                failure.fromDependentSkillAward = true
+                throw failure
             }
         }
     }
 
-    private SkillEventResult reportSkill(String projectId, String skillId, Integer skillRefId, UserQuizAttempt attempt) {
+    private SkillEventResult replayPassedQuiz(ProjectAndSkillId skill, String userId) {
+        UserQuizAttempt pass = findPassedUserQuizAttemptForSkillAndUser(skill.skillRefId, userId)
+        if (!pass?.completed) {
+            return null
+        }
+        ExpirationAttrs expiration = skillAttributeService.getExpirationAttrs(skill.projectId, skill.skillId)
+        if (expiration.hasValidDailyExpiration() && pass.completed.toLocalDateTime().isBefore(
+                UserAchievementExpirationService.calculateDailyExpirationCutoff(expiration.every, LocalDateTime.now()))) {
+            return null
+        }
+        return reportSkill(skill.projectId, skill.skillId, skill.skillRefId, pass, false)
+    }
+
+    private SkillEventResult reportSkill(String projectId, String skillId, Integer skillRefId, UserQuizAttempt attempt,
+                                         boolean recordUnappliedReport = true) {
         if (!meetsProjectCommunityRequirement(attempt.userId, projectId)) {
             return null
         }
@@ -1255,7 +1294,8 @@ class QuizRunService {
             }
         }
         return skillEventsService.reportSkill(projectId, skillId, attempt.userId, false, attempt.completed,
-                new SkillEventsService.SkillApprovalParams(disableChecks: true, isFromPassingQuiz: true))
+                new SkillEventsService.SkillApprovalParams(disableChecks: true, isFromPassingQuiz: true,
+                        recordUnappliedReport: recordUnappliedReport))
     }
 
     private boolean canEarnNativeInviteOnlyQuizCredit(String projectId, String userId, UserInfo requester) {

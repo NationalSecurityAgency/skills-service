@@ -52,6 +52,7 @@ class SkillEventsService {
     static class SkillApprovalParams {
         boolean disableChecks = false
         boolean isFromPassingQuiz = false
+        boolean recordUnappliedReport = true
         String approvalRequestedMsg
         boolean forAnotherUser = false
         boolean bulkReportForAnotherUser = false
@@ -87,6 +88,9 @@ class SkillEventsService {
             result = RetryUtil.retryPostgresDeadlockOnce("skill report for project [${projectId}], skill [${skillId}]") {
                 skillEventsTransactionalService.reportSkillWithDate(projectId, skillId, userId, skillDate, skillApprovalParams)
             }
+        }
+        if (!result.skillApplied && !skillApprovalParams.recordUnappliedReport) {
+            return result
         }
         boolean publishUpdate = notifyIfNotApplied || result.skillApplied
         if (joinsTransaction) {

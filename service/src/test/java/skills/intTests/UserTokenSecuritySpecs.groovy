@@ -35,15 +35,21 @@ import skills.auth.UserInfo
 import skills.auth.form.oauth2.AuthorizationServerConfig
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.QuizDefFactory
+import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsFactory
 import skills.intTests.utils.SkillsService
 import skills.services.AttachmentService
 import skills.services.attributes.ExpirationAttrs
 import skills.storage.model.Attachment
+import skills.storage.model.ProjectAccessToken
+import skills.storage.model.ProjectParticipation
+import skills.storage.model.ProjectParticipation.BackfillStatus
 import skills.storage.model.SkillDef
 import skills.storage.model.UserAttrs
 import skills.storage.model.auth.RoleName
 import skills.storage.model.auth.UserRole
+import skills.storage.repos.ProjectAccessTokenRepo
+import skills.storage.repos.ProjectParticipationRepo
 import skills.storage.repos.UserRepo
 import skills.storage.repos.UserRoleRepo
 import spock.lang.IgnoreIf
@@ -64,6 +70,12 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
 
     @Autowired
     UserRoleRepo userRoleRepo
+
+    @Autowired
+    ProjectAccessTokenRepo projectAccessTokenRepo
+
+    @Autowired
+    ProjectParticipationRepo projectParticipationRepo
 
     def "a project owner cannot use proxy identity to access global dashboard data including private projects"() {
         List<String> users = getRandomUsers(3)
@@ -786,7 +798,7 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         bearerGet(learner, token, resultPath).statusCode == forbidden
     }
 
-    def "a local quiz link does not enable self-reporting on an ineligible shared skill"() {
+    def "revisiting a project backfills a newly eligible quiz pass and unlocks the shared Learning Path"() {
         List<SkillsService> users = getRandomUserServices(2)
         SkillsService owner = users[0]
         SkillsService learner = users[1]
@@ -805,12 +817,17 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         owner.createProjectAndSubjectAndSkills(viewing, SkillsFactory.createSubject(2, 1), [dependentSkill, localSkill])
         owner.shareSkill(sourceProjectId, sourceSkill.skillId, viewingProjectId)
         owner.addLearningPathPrerequisite(viewingProjectId, dependentSkill.skillId, sourceProjectId, sourceSkill.skillId)
+        String userId = learner.getUsername(learner.userName).toLowerCase()
+        projectParticipationRepo.save(new ProjectParticipation(projectId: sourceProjectId, userId: userId,
+                backfillStatus: BackfillStatus.COMPLETED))
+        assert learner.initializeProjectProgress(sourceProjectId).ready
         owner.configuredProjectAsInviteOnly(sourceProjectId)
         owner.addUserRole(learner.userName, sourceProjectId, RoleName.ROLE_PROJECT_APPROVER.toString())
 
         String token = learnerToken(learner, viewingProjectId)
         String sharedSummaryPath = "api/projects/${viewingProjectId}/projects/${sourceProjectId}/skills/${sourceSkill.skillId}/summary"
         String localSummaryPath = "api/projects/${viewingProjectId}/skills/${localSkill.skillId}/summary"
+        String dependentSummaryPath = "api/projects/${viewingProjectId}/skills/${dependentSkill.skillId}/summary"
         String startPath = "api/quizzes/${quiz.quizId}/attempt"
         Map localContext = [projectId: viewingProjectId, skillId: localSkill.skillId]
 
@@ -843,18 +860,56 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         new JsonSlurper().parseText(bearerGet(learner, token, localSummaryPath).body).points == 100
         new JsonSlurper().parseText(bearerGet(learner, token, sharedSummaryPath).body).points == 0
 
-        when: 'the learner gains membership in the source project'
-        String userId = learner.getUsername(learner.userName).toLowerCase()
-        userRoleRepo.save(new UserRole(userId: userId, userRefId: userRepo.findByUserId(userId).id,
-                projectId: sourceProjectId, roleName: RoleName.ROLE_PRIVATE_PROJECT_USER))
+        when: 'the approver tries to initialize source project progress before becoming a member'
+        learner.initializeProjectProgress(sourceProjectId)
+
+        then: 'invite-only access blocks initialization and no quiz credit is awarded'
+        SkillsClientException denied = thrown()
+        denied.httpStatus == HttpStatus.FORBIDDEN
+        denied.res.body.errorCode == 'private_project'
+        userPerformedSkillRepo.countByUserIdAndProjectIdAndSkillId(userId, sourceProjectId, sourceSkill.skillId) == 0
+
+        when: 'the learner joins the source project'
+        ProjectAccessToken invite = projectAccessTokenRepo.save(new ProjectAccessToken(token: UUID.randomUUID().toString(),
+                project: projDefRepo.findByProjectId(sourceProjectId), created: new Date(), expires: new Date() + 1))
+        learner.joinProject(sourceProjectId, invite.token)
         ResponseEntity<String> memberSummary = bearerGet(learner, token, sharedSummaryPath)
+        ResponseEntity<String> lockedSummary = bearerGet(learner, token, dependentSummaryPath)
 
         then:
         memberSummary.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(memberSummary.body).points == 0
         with(new JsonSlurper().parseText(memberSummary.body).selfReporting) {
             enabled
             quizId == quiz.quizId
         }
+        lockedSummary.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(lockedSummary.body).dependencyInfo.achieved == false
+
+        when: 'the learner returns to progress for the source project'
+        String sourceToken = learnerToken(learner, sourceProjectId)
+        ResponseEntity<String> initialization = bearerRequest(learner, sourceToken, HttpMethod.POST,
+                "api/projects/${sourceProjectId}/progress/initialize", [:])
+
+        then: 'the saved pass earns credit before progress is ready and unlocks the embed prerequisite'
+        initialization.statusCode == HttpStatus.OK
+        with(new JsonSlurper().parseText(initialization.body)) {
+            ready
+            backfillStatus == BackfillStatus.COMPLETED.name()
+        }
+        learner.getSingleSkillSummaryForCurrentUser(sourceProjectId, sourceSkill.skillId).points == 100
+        new JsonSlurper().parseText(bearerGet(learner, token, dependentSummaryPath).body).dependencyInfo.achieved == true
+        with(learner.getQuizInfo(quiz.quizId)) {
+            userNumPreviousQuizAttempts == 1
+            multipleTakes == false
+        }
+
+        when: 'the learner revisits progress'
+        learner.initializeProjectProgress(sourceProjectId)
+
+        then: 'the follow-up visit does not duplicate credit'
+        learner.getSingleSkillSummaryForCurrentUser(sourceProjectId, sourceSkill.skillId).points == 100
+        userPerformedSkillRepo.countByUserIdAndProjectIdAndSkillId(userId, sourceProjectId, sourceSkill.skillId) == 1
     }
 
     def "linked quiz results omit the global user tag for a #tokenType token"() {
