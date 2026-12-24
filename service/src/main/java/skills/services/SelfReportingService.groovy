@@ -131,6 +131,8 @@ class SelfReportingService {
             if (copyAttachments) {
                 AttachmentService.CopyAttachmentRes copyAttachmentRes = attachmentService.updateAttachmentsAttrsBasedOnUuidsInMarkdown(requestMsg, skillDefinition.projectId, null, skillDefinition.skillId)
                 requestMsg = copyAttachmentRes.updated ? copyAttachmentRes.markdown : requestMsg
+            } else {
+                attachmentService.validateCurrentUserCanReadAttachmentsInMarkdown(requestMsg)
             }
         }
         validateSufficientPoints(skillDefinition, userId)

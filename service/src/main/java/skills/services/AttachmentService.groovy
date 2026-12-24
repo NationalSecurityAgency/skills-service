@@ -48,7 +48,7 @@ import java.util.regex.Pattern
 @Service
 class AttachmentService {
 
-    private static final Pattern UUID_PATTERN = ~/\[.+\]\(\/api\/download\/([^\)]*)/
+    private static final Pattern UUID_PATTERN = ~/\[.*?\]\(\/api\/download\/([^\)\r\n]*)\)/
 
     @Autowired
     AttachmentRepo attachmentRepo
@@ -157,7 +157,23 @@ class AttachmentService {
         }
     }
 
-    private void validateCurrentUserCanReadSourceAttachment(Attachment attachment) {
+    @Transactional(readOnly = true)
+    void validateCurrentUserCanReadAttachmentsInMarkdown(String markdown) {
+        List<String> attachmentUuids = findAttachmentUuids(markdown)
+        if (!attachmentUuids) {
+            return
+        }
+
+        List<Attachment> attachments = attachmentRepo.findByUuidIn(attachmentUuids)
+        if (attachments.size() != attachmentUuids.size()) {
+            throw new SkillException('Not authorized to reference the attachment', ErrorCode.AccessDenied)
+        }
+        attachments.each { Attachment attachment ->
+            validateCurrentUserCanReadSourceAttachment(attachment, 'reference')
+        }
+    }
+
+    private void validateCurrentUserCanReadSourceAttachment(Attachment attachment, String action = 'copy') {
         UserInfo caller = userInfoService.currentUser
         if (caller?.proxied && !projectProxyAttachmentAccess.canReadSource(caller, attachment.uuid)) {
             throw new AccessDeniedException('The source attachment is outside the project token scope')
@@ -171,10 +187,10 @@ class AttachmentService {
                     || userInfoService.isCurrentUserASuperDuperUser()
 
             if (!canAccess) {
-                log.warn("User [{}] attempted to copy an attachment uuid=[{}] from inaccessible project [{}]",
-                        userId, attachment.uuid, attachment.projectId
+                log.warn("User [{}] attempted to {} an attachment uuid=[{}] from inaccessible project [{}]",
+                        userId, action, attachment.uuid, attachment.projectId
                 )
-                throw new SkillException("Not authorized to copy the attachment", ErrorCode.AccessDenied)
+                throw new SkillException("Not authorized to ${action} the attachment", ErrorCode.AccessDenied)
             }
         }
     }

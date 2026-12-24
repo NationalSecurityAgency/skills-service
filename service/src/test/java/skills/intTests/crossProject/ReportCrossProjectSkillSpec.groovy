@@ -439,6 +439,91 @@ class ReportCrossProjectSkillSpec extends DefaultIntSpec {
         skillsService.getApprovals(destinationProject.projectId, 5, 1, 'requestedOn', false).data*.requestMsg == [justification]
     }
 
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def "a linked skill approval rejects an attachment outside the project token scope"() {
+        SkillsService learner = createService(getRandomUsers(1)[0])
+        Map contextProject = SkillsFactory.createProject(1)
+        Map contextSkill = SkillsFactory.createSkills(1, 1, 1, 100)[0]
+        skillsService.createProjectAndSubjectAndSkills(contextProject, SkillsFactory.createSubject(1, 1), [contextSkill])
+        Map destinationProject = SkillsFactory.createProject(2)
+        Map destinationSkill = SkillsFactory.createSkills(1, 2, 2, 100)[0] + [selfReportingType: SkillDef.SelfReportingType.Approval]
+        skillsService.createProjectAndSubjectAndSkills(destinationProject, SkillsFactory.createSubject(2, 2), [destinationSkill])
+        skillsService.shareSkill(destinationProject.projectId, destinationSkill.skillId, contextProject.projectId)
+        skillsService.addLearningPathPrerequisite(contextProject.projectId, contextSkill.skillId, destinationProject.projectId, destinationSkill.skillId)
+        Map attachmentProject = SkillsFactory.createProject(3)
+        skillsService.createProject(attachmentProject)
+        Map outOfScopeAttachment = skillsService.uploadAttachment('out-of-scope.pdf', 'Out-of-scope evidence', attachmentProject.projectId)
+        Map allowedAttachment = skillsService.uploadAttachment('evidence.pdf', 'Training evidence', contextProject.projectId)
+        String allowedJustification = "Training completed: [evidence](${allowedAttachment.href})"
+        String mixedJustification = "Training completed: [other evidence](${outOfScopeAttachment.href}) and [evidence](${allowedAttachment.href})"
+        String path = "api/projects/${contextProject.projectId}/crossProject/${destinationProject.projectId}/skills/${destinationSkill.skillId}"
+
+        SkillsService projectTokenClient = createService(skillsService.userName)
+        projectTokenClient.setProxyCredentials(contextProject.projectId, skillsService.getClientSecret(contextProject.projectId))
+        String token = projectTokenClient.wsHelper.getTokenForUser(learner.userName)
+
+        when:
+        ResponseEntity<String> denied
+        learner.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${token}"
+        try {
+            denied = learner.wsHelper.rawRequest(HttpMethod.POST, path, [approvalRequestedMsg: mixedJustification])
+        } finally {
+            learner.wsHelper.restTemplateWrapper.authenticationToken = null
+        }
+
+        then:
+        denied.statusCode == HttpStatus.FORBIDDEN
+        new JsonSlurper().parseText(denied.body).errorCode == 'AccessDenied'
+        !skillsService.getApprovals(destinationProject.projectId, 5, 1, 'requestedOn', false).data
+
+        when:
+        ResponseEntity<String> accepted
+        learner.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${token}"
+        try {
+            accepted = learner.wsHelper.rawRequest(HttpMethod.POST, path, [approvalRequestedMsg: allowedJustification])
+        } finally {
+            learner.wsHelper.restTemplateWrapper.authenticationToken = null
+        }
+
+        then:
+        accepted.statusCode == HttpStatus.OK
+        skillsService.getApprovals(destinationProject.projectId, 5, 1, 'requestedOn', false).data*.requestMsg == [allowedJustification]
+    }
+
+    def "a linked skill approval requires access to the invite-only attachment project"() {
+        SkillsService learner = createService(getRandomUsers(1)[0])
+        Map contextProject = SkillsFactory.createProject(1)
+        Map contextSkill = SkillsFactory.createSkills(1, 1, 1, 100)[0]
+        skillsService.createProjectAndSubjectAndSkills(contextProject, SkillsFactory.createSubject(1, 1), [contextSkill])
+        Map destinationProject = SkillsFactory.createProject(2)
+        Map destinationSkill = SkillsFactory.createSkills(1, 2, 2, 100)[0] + [selfReportingType: SkillDef.SelfReportingType.Approval]
+        skillsService.createProjectAndSubjectAndSkills(destinationProject, SkillsFactory.createSubject(2, 2), [destinationSkill])
+        skillsService.shareSkill(destinationProject.projectId, destinationSkill.skillId, contextProject.projectId)
+        skillsService.addLearningPathPrerequisite(contextProject.projectId, contextSkill.skillId, destinationProject.projectId, destinationSkill.skillId)
+        Map attachmentProject = SkillsFactory.createProject(3)
+        skillsService.createProject(attachmentProject)
+        Map attachment = skillsService.uploadAttachment('private-evidence.pdf', 'Private evidence', attachmentProject.projectId)
+        skillsService.configuredProjectAsInviteOnly(attachmentProject.projectId)
+        String justification = "Training completed: [evidence](${attachment.href})"
+        String path = "api/projects/${contextProject.projectId}/crossProject/${destinationProject.projectId}/skills/${destinationSkill.skillId}"
+
+        when:
+        ResponseEntity<String> denied = learner.wsHelper.rawRequest(HttpMethod.POST, path, [approvalRequestedMsg: justification])
+
+        then:
+        denied.statusCode == HttpStatus.BAD_REQUEST
+        new JsonSlurper().parseText(denied.body).errorCode == 'AccessDenied'
+        !skillsService.getApprovals(destinationProject.projectId, 5, 1, 'requestedOn', false).data
+
+        when:
+        skillsService.addProjectAdmin(attachmentProject.projectId, learner.userName)
+        ResponseEntity<String> accepted = learner.wsHelper.rawRequest(HttpMethod.POST, path, [approvalRequestedMsg: justification])
+
+        then:
+        accepted.statusCode == HttpStatus.OK
+        skillsService.getApprovals(destinationProject.projectId, 5, 1, 'requestedOn', false).data*.requestMsg == [justification]
+    }
+
     def "not allowed to report cross-project skill unless it's part of the Learning Path for that project"() {
         def proj1 = SkillsFactory.createProject(1)
         def proj1_subj = SkillsFactory.createSubject(1, 1)
