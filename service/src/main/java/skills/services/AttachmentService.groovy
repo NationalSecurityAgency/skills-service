@@ -21,11 +21,15 @@ import org.apache.commons.lang3.StringUtils
 import org.hibernate.engine.jdbc.proxy.BlobProxy
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.context.annotation.Lazy
 import org.springframework.http.MediaType
+import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.util.unit.DataSize
 import org.springframework.web.multipart.MultipartFile
+import skills.auth.ProjectProxyAttachmentAccess
+import skills.auth.UserInfo
 import skills.auth.UserInfoService
 import skills.controller.exceptions.AttachmentValidator
 import skills.controller.exceptions.ErrorCode
@@ -60,6 +64,10 @@ class AttachmentService {
 
     @Autowired
     InviteOnlyProjectService inviteOnlyProjectService
+
+    @Autowired
+    @Lazy
+    ProjectProxyAttachmentAccess projectProxyAttachmentAccess
 
     @Value('${skills.config.allowedAttachmentMimeTypes}')
     List<MediaType> allowedAttachmentMimeTypes;
@@ -150,9 +158,14 @@ class AttachmentService {
     }
 
     private void validateCurrentUserCanReadSourceAttachment(Attachment attachment) {
+        UserInfo caller = userInfoService.currentUser
+        if (caller?.proxied && !projectProxyAttachmentAccess.canReadSource(caller, attachment.uuid)) {
+            throw new AccessDeniedException('The source attachment is outside the project token scope')
+        }
+
         if (attachment.projectId &&
                 inviteOnlyProjectService.isInviteOnlyProject(attachment.projectId)) {
-            String userId = userInfoService.getCurrentUserId()
+            String userId = caller?.username
 
             boolean canAccess = inviteOnlyProjectService.isPrivateProjRoleOrAdminRole(attachment.projectId, userId)
                     || userInfoService.isCurrentUserASuperDuperUser()

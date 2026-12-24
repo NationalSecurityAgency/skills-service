@@ -21,11 +21,13 @@ import org.apache.commons.lang3.StringUtils
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpHeaders
+import org.springframework.security.access.AccessDeniedException
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository
 import org.springframework.web.bind.annotation.*
 import skills.HealthChecker
 import skills.UIConfigProperties
 import skills.auth.AuthMode
+import skills.auth.UserInfo
 import skills.auth.UserInfoService
 import skills.controller.result.model.SettingsResult
 import skills.icons.IconSetsIndexService
@@ -145,6 +147,10 @@ class PublicConfigController {
     @ResponseBody
     Map<String,Object> getClientDisplayConfig(@RequestParam(required = false) String projectId, HttpServletResponse response){
         response.setHeader(HttpHeaders.CACHE_CONTROL, 'no-store')
+        UserInfo caller = userInfoService.currentUser
+        if (caller?.proxied && projectId != null && projectId != caller.proxyingSystemId) {
+            throw new AccessDeniedException('Proxy tokens can only read client display configuration for their project')
+        }
         String docsHost = uiConfigProperties.ui.docsHost
         Map<String,Object> res = new HashMap<>()
         configureUserCommunityProps(res)
@@ -245,7 +251,8 @@ class PublicConfigController {
     }
 
     private configureUserCommunityProps(Map<String,String> res) {
-        Boolean belongsToUserCommunity = userCommunityService.isUserCommunityMember(userInfoService.currentUserId)
+        UserInfo caller = userInfoService.currentUser
+        boolean belongsToUserCommunity = !caller?.proxied && userCommunityService.isUserCommunityMember(caller?.username)
         res['currentUsersCommunityDescriptor'] = belongsToUserCommunity ?
                 uiConfigProperties.ui.userCommunityRestrictedDescriptor :
                 uiConfigProperties.ui.defaultCommunityDescriptor

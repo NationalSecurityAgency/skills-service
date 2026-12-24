@@ -596,36 +596,23 @@ describe('My Progress Badges Tests', () => {
 
     cy.logout()
     cy.loginAsProxyUser();
-    cy.intercept('/api/badges/globalBadge1/customIconCss').as('customIcons')
 
     cy.visit('/progress-and-rankings/');
     cy.get('[data-cy="project-link-proj1"]')
     cy.get('[data-cy="viewBadges"]').click()
-    cy.wait('@customIcons')
-    cy.wait(1000)
     cy.get('[data-cy="achievedBadge-globalBadge1"] .globalBadge1-validiconpng')
-      .invoke('css', 'background-image')
-      .then((bgImage) => {
-        expect(bgImage).to.contain('data:image/png;base64')
-      })
+      .should('have.css', 'background-image')
+      .and('include', 'data:image/png;base64,')
 
     cy.visit('/progress-and-rankings/my-badges');
-    cy.wait('@customIcons')
-    cy.wait(1000)
     cy.get('[data-cy="achievedBadge-globalBadge1"] .globalBadge1-validiconpng')
-      .invoke('css', 'background-image')
-      .then((bgImage) => {
-        expect(bgImage).to.contain('data:image/png;base64')
-      })
+      .should('have.css', 'background-image')
+      .and('include', 'data:image/png;base64,')
 
     cy.visit('/progress-and-rankings/projects/proj1/badges/global/globalBadge1')
-    cy.wait('@customIcons')
-    cy.wait(1000)
     cy.get('[data-cy="badge_globalBadge1"] .globalBadge1-validiconpng')
-      .invoke('css', 'background-image')
-      .then((bgImage) => {
-        expect(bgImage).to.contain('data:image/png;base64')
-      })
+      .should('have.css', 'background-image')
+      .and('include', 'data:image/png;base64,')
 
   });
 })

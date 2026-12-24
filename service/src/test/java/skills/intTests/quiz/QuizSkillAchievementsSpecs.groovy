@@ -21,6 +21,7 @@ import org.springframework.http.HttpStatus
 import skills.intTests.utils.*
 import skills.services.StartDateUtil
 import skills.services.WeekNumberUtil
+import skills.services.attributes.ExpirationAttrs
 import skills.storage.model.EventType
 import skills.storage.model.QuizDefParent
 import skills.storage.model.QuizToSkillDef
@@ -1306,6 +1307,148 @@ class QuizSkillAchievementsSpecs extends QuizSkillAchievementsBaseIntSpec {
         skillAchievement.skillRefId == skillRefId
         skillAchievement.pointsWhenAchieved == skills[0].pointIncrement
         !skillAchievement.level
+    }
+
+    def "project visits backfill only eligible quiz credit for a #attemptState attempt"() {
+        SkillsService learner = createService(getRandomUsers(1).first())
+        SkillsService root = createRootSkillService()
+        root.saveUserTag(skillsService.userName, 'dragons', ['DivineDragon'])
+        def quiz = createQuiz(1)
+        def prerequisiteQuiz = createQuiz(2)
+        Map project = createProject(1) + [enableProtectedUserCommunity: true]
+        Map otherProject = createProject(2) + [enableProtectedUserCommunity: true]
+        Map prerequisite = createSkill(1, 1, 1, 0, 1, 0, 100) +
+                [selfReportingType: SkillDef.SelfReportingType.Quiz, quizId: prerequisiteQuiz.quizId]
+        Map directSkill = createSkill(1, 1, 2, 0, 1, 0, 100) +
+                [selfReportingType: SkillDef.SelfReportingType.Quiz, quizId: quiz.quizId]
+        Map dependentSkill = createSkill(1, 1, 3, 0, 1, 0, 100) +
+                [selfReportingType: SkillDef.SelfReportingType.Quiz, quizId: quiz.quizId]
+        Map otherSkill = createSkill(2, 1, 1, 0, 1, 0, 100) +
+                [selfReportingType: SkillDef.SelfReportingType.Quiz, quizId: quiz.quizId]
+        skillsService.createProjectAndSubjectAndSkills(project, createSubject(1, 1), [prerequisite, directSkill, dependentSkill])
+        skillsService.createProjectAndSubjectAndSkills(otherProject, createSubject(2, 1), [otherSkill])
+        skillsService.addLearningPathPrerequisite(project.projectId, dependentSkill.skillId, prerequisite.skillId)
+        [directSkill, dependentSkill].each { Map skill ->
+            skillsService.saveSkillExpirationAttributes(project.projectId, skill.skillId,
+                    [expirationType: ExpirationAttrs.DAILY, every: 7])
+        }
+
+        passQuiz(learner, prerequisiteQuiz)
+        Integer attemptId = attemptState == 'failed' ? failQuiz(learner, quiz) : passQuiz(learner, quiz)
+        UserQuizAttempt attempt = userQuizAttemptRepo.findById(attemptId.toLong()).orElseThrow()
+        if (attemptState == 'expired') {
+            attempt.started -= 14
+            attempt.completed -= 14
+            userQuizAttemptRepo.save(attempt)
+        }
+        String userId = learner.getUsername(learner.userName).toLowerCase(Locale.ROOT)
+
+        when: 'the learner visits before becoming a community member'
+        learner.initializeProjectProgress(project.projectId)
+
+        then:
+        SkillsClientException denied = thrown()
+        denied.httpStatus == HttpStatus.FORBIDDEN
+        userPerformedSkillRepo.countByUserIdAndProjectIdAndSkillId(userId, project.projectId, prerequisite.skillId) == 0
+        userPerformedSkillRepo.countByUserIdAndProjectIdAndSkillId(userId, project.projectId, directSkill.skillId) == 0
+
+        when: 'the learner becomes eligible and opens the project'
+        root.saveUserTag(learner.userName, 'dragons', ['DivineDragon'])
+        Map progress = learner.initializeProjectProgress(project.projectId)
+
+        then: 'the visit restores current passes, including through a dependency, without awarding in another project'
+        progress.ready
+        learner.getSingleSkillSummaryForCurrentUser(project.projectId, prerequisite.skillId).points == 100
+        learner.getSingleSkillSummaryForCurrentUser(project.projectId, directSkill.skillId).points == expectedPoints
+        learner.getSingleSkillSummaryForCurrentUser(project.projectId, dependentSkill.skillId).points == expectedPoints
+        learner.getSingleSkillSummaryForCurrentUser(otherProject.projectId, otherSkill.skillId).points == 0
+
+        and: 'any recovered credit uses the saved pass date'
+        Integer skillRef = skillDefRepo.findByProjectIdAndSkillId(project.projectId, dependentSkill.skillId).id
+        userPerformedSkillRepo.findAllBySkillRefIdAndUserId(skillRef, userId)*.performedOn == (expectedPoints ? [attempt.completed] : [])
+
+        where:
+        attemptState | expectedPoints
+        'current'    | 100
+        'expired'    | 0
+        'failed'     | 0
+    }
+
+    def "visits do not record quiz activity while a saved pass is blocked by a prerequisite"() {
+        def quiz = createQuiz(1)
+        Map project = createProject(1)
+        Map prerequisite = createSkill(1, 1, 1, 0, 1, 0, 100)
+        Map quizSkill = createSkill(1, 1, 2, 0, 1, 0, 100) +
+                [selfReportingType: SkillDef.SelfReportingType.Quiz, quizId: quiz.quizId]
+        skillsService.createProjectAndSubjectAndSkills(project, createSubject(1, 1), [prerequisite, quizSkill])
+        skillsService.addLearningPathPrerequisite(project.projectId, quizSkill.skillId, prerequisite.skillId)
+        SkillsService learner = createService(getRandomUsers(1).first())
+        Integer attemptId = passQuiz(learner, quiz)
+        Date passDate = userQuizAttemptRepo.findById(attemptId.toLong()).orElseThrow().completed
+        Date eventDay = StartDateUtil.computeStartDate(passDate, EventType.DAILY)
+        String userId = learner.getUsername(learner.userName).toLowerCase(Locale.ROOT)
+        Integer skillRef = skillDefRepo.findByProjectIdAndSkillId(project.projectId, quizSkill.skillId).id
+        Integer activityBefore = userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRef, eventDay, EventType.DAILY)?.count
+
+        when:
+        learner.initializeProjectProgress(project.projectId)
+        learner.initializeProjectProgress(project.projectId)
+
+        then:
+        with(learner.getSingleSkillSummaryForCurrentUser(project.projectId, quizSkill.skillId)) {
+            points == 0
+            dependencyInfo.achieved == false
+        }
+        userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRef, eventDay, EventType.DAILY)?.count == activityBefore
+
+        when: 'the learner fulfills the prerequisite'
+        skillsService.addSkill(prerequisite, learner.userName)
+
+        then:
+        learner.getSingleSkillSummaryForCurrentUser(project.projectId, quizSkill.skillId).points == 100
+        userPerformedSkillRepo.findAllBySkillRefIdAndUserId(skillRef, userId)*.performedOn == [passDate]
+        userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(userId, skillRef, eventDay, EventType.DAILY)?.count == (activityBefore ?: 0) + 1
+    }
+
+    def "saved quiz credit is awarded when a disabled skill is enabled through #enablement"() {
+        def quiz = createQuiz(1)
+        Map project = createProject(1)
+        Map subject = createSubject(1, 1)
+        Map enabledSkill = createSkill(1, 1, 1, 0, 1, 0, 100)
+        Map quizSkill = createSkill(1, 1, 2, 0, 1, 0, 100) +
+                [selfReportingType: SkillDef.SelfReportingType.Quiz, quizId: quiz.quizId, enabled: 'false']
+        Map group = createSkillsGroup(1, 1, 3) + [enabled: 'false']
+        skillsService.createProjectAndSubjectAndSkills(project, subject, [enabledSkill])
+        if (enablement == 'a group edit') {
+            skillsService.createSkill(group)
+            skillsService.assignSkillToSkillsGroup(group.skillId, quizSkill)
+        } else {
+            skillsService.createSkill(quizSkill)
+        }
+
+        SkillsService learner = createService(getRandomUsers(1).first())
+        String userId = learner.getUsername(learner.userName).toLowerCase(Locale.ROOT)
+        passQuiz(learner, quiz)
+        assert learner.initializeProjectProgress(project.projectId).ready
+        assert userPerformedSkillRepo.countByUserIdAndProjectIdAndSkillId(userId, project.projectId, quizSkill.skillId) == 0
+
+        when: 'an admin enables the skill after the learner has already visited'
+        if (enablement == 'a group edit') {
+            skillsService.updateSkill(group + [enabled: 'true'])
+        } else {
+            skillsService.batchUpdateSkills(project.projectId, [skills: [quizSkill.skillId], enabled: 'true'])
+        }
+
+        then:
+        learner.getSingleSkillSummaryForCurrentUser(project.projectId, quizSkill.skillId).points == 100
+        with(learner.getSkillsSummaryForCurrentUser(project.projectId)) {
+            points == 100
+            totalPoints == 200
+        }
+        userPerformedSkillRepo.countByUserIdAndProjectIdAndSkillId(userId, project.projectId, quizSkill.skillId) == 1
+
+        where:
+        enablement << ['a bulk skill edit', 'a group edit']
     }
 
     def "users that achieved quiz/survey should NOT get credit when assigned to a disabled skill - edited existing skill, credit is awarded after skill is enabled"() {

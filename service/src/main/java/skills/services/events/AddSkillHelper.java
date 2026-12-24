@@ -94,6 +94,7 @@ public class AddSkillHelper {
                 : new SkillEventsService.SkillApprovalParams();
         skillApprovalParams.setForAnotherUser(forAnotherUser);
         skillApprovalParams.setDoNotRequireApproval(skillEventRequest != null && Boolean.TRUE.equals(skillEventRequest.getDoNotRequireApproval()));
+        skillApprovalParams.setCrossProjectReport(!contextProjectId.equals(projectId));
         try {
             return skillsManagementFacade.reportSkill(projectId, skillId, userId, notifyIfSkillNotApplied, incomingDate, skillApprovalParams);
         } catch (SkillException ske) {

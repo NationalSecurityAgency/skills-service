@@ -105,12 +105,13 @@ class InviteOnlyProjectAuthorizationManager implements AuthorizationManager<Requ
                 return new AuthorizationDecision(true)
             }
         }
-        // Authorities are scoped to the primary project. Check access to a
-        // cross-project target without granting proxy identities stored roles.
+        // Check learner membership without granting bearer identities stored roles.
+        // For direct sessions, the primary project's roles were checked above.
         if (caller.getPrincipal() instanceof UserInfo) {
             UserInfo userInfo = (UserInfo) caller.getPrincipal()
             boolean allowProjectApprover = request.method in ['GET', 'HEAD']
-            if (!userInfo.proxied && projectId != AuthUtils.getProjectIdFromPath(AuthUtils.getRequestPath(request)) &&
+            boolean directSessionCrossProject = !userInfo.proxied && projectId != AuthUtils.getProjectIdFromPath(AuthUtils.getRequestPath(request))
+            if ((userInfo.learnerSessionToken || directSessionCrossProject) &&
                     inviteOnlyProjectService.canUserAccess(projectId, userInfo.username, allowProjectApprover)) {
                 return new AuthorizationDecision(true)
             }

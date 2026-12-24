@@ -65,8 +65,8 @@ export const useLoadTranscriptData = () => {
     }
 
     const buildUserName = (userInfo) => {
-      if(!userInfo && skillsDisplayInfo.isSkillsClientPath()) {
-        return skillsDisplayAttributesState.userId || ''
+      if (skillsDisplayInfo.isSkillsClientPath() && !appConfig.isPkiAuthenticated) {
+        return userInfo?.userIdForDisplay?.trim() || userInfo?.userId || skillsDisplayAttributesState.userId || ''
       }
 
       if (log.isTraceEnabled()) {
@@ -88,7 +88,7 @@ export const useLoadTranscriptData = () => {
 
         return userIdToPrint
       }
-      return ''
+      return skillsDisplayInfo.isSkillsClientPath() ? skillsDisplayAttributesState.userId || '' : ''
     }
 
     const buildProjectName = (projRes) => {

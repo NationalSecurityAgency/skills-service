@@ -33,6 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import skills.PublicProps;
+import skills.auth.UserInfo;
 import skills.auth.UserInfoService;
 import skills.auth.aop.AdminOrApproverGetRequestUsersOnlyWhenUserIdSupplied;
 import skills.auth.inviteOnly.InviteOnlyAccessDeniedException;
@@ -520,8 +521,13 @@ class UserSkillsController {
                                      @PathVariable("skillId") String skillId,
                                      @RequestBody(required = false) SkillEventRequest skillEventRequest) {
         boolean partOfLP = skillsDepsService.checkIfSkillInAnotherProjectPartOfLearningPath(projectId, crossProjectId, skillId);
-        boolean partOfGB = globalBadgesService.checkIfSkillBelongsToBadgeThatThisProjectIsPartOf(projectId, crossProjectId, skillId);
-        SkillsValidator.isTrue(partOfLP || partOfGB, "The provided crossProjectId and skillId must be associated with this project either through a Learning Path chain or via a Global Badge");
+        if (!partOfLP) {
+            UserInfo caller = userInfoService.getCurrentUser();
+            boolean partOfGB = caller != null && caller.isProjectSecretToken()
+                    ? sharedSkillAccessService.hasAccessibleGlobalBadgeRequirement(projectId, caller.getUsername(), crossProjectId, skillId)
+                    : globalBadgesService.checkIfSkillBelongsToBadgeThatThisProjectIsPartOf(projectId, crossProjectId, skillId);
+            SkillsValidator.isTrue(partOfGB, "The provided crossProjectId and skillId must be associated with this project either through a Learning Path chain or via a Global Badge");
+        }
         return addSkillHelper.addSkill(projectId, crossProjectId, skillId, skillEventRequest);
     }
 
@@ -588,6 +594,13 @@ class UserSkillsController {
         return customIconFacade.generateGlobalBadgeCss(globalBadgeId);
     }
 
+    @GetMapping(value = "/projects/{projectId}/badges/{badgeId}/customIconCss", produces = "text/css")
+    public String getProjectGlobalBadgeIconCss(@PathVariable("projectId") String projectId,
+                                              @PathVariable("badgeId") String badgeId) {
+        globalBadgeService.validateProjectParticipatesInGlobalBadge(projectId, badgeId);
+        return customIconFacade.generateGlobalBadgeCss(badgeId);
+    }
+
     private String toDateString(Long timestamp) {
         if (timestamp != null) {
             return DTF.print(timestamp);
@@ -634,6 +647,20 @@ class UserSkillsController {
     @ResponseBody
     @Profile
     public RequestResult pageVisit(@RequestBody(required = true) PageVisitRequest pageVisitRequest) {
+        metricsLogger.logPageVisit(pageVisitRequest);
+        return RequestResult.success();
+    }
+
+    @RequestMapping(value = "/projects/{projectId}/pageVisit", method = {RequestMethod.PUT, RequestMethod.POST}, produces = "application/json")
+    @ResponseBody
+    @Profile
+    public RequestResult projectPageVisit(@PathVariable("projectId") String projectId,
+                                         @RequestBody PageVisitRequest pageVisitRequest) {
+        SkillsValidator.isTrue(pageVisitRequest.getProjectId() == null || projectId.equals(pageVisitRequest.getProjectId()),
+                "Project ID in the request must match the URL", projectId, null);
+        pageVisitRequest.setProjectId(projectId);
+        pageVisitRequest.setSkillDisplay(true);
+        // MetricsLogger obtains the learner identity from the authenticated principal.
         metricsLogger.logPageVisit(pageVisitRequest);
         return RequestResult.success();
     }

@@ -50,8 +50,8 @@ class SharedSkillAccessTraversalSpec extends Specification {
         then:
         inherited
         1 * relationships.findCrossProjectPrerequisitesForAccess('view') >> [first, second]
-        1 * projectAccess.canAccessProject('middle') >> true
-        1 * projectAccess.canAccessProject('source') >> true
+        1 * projectAccess.canReadLearningPathProject('middle') >> true
+        1 * projectAccess.canReadLearningPathProject('source') >> true
         1 * relationships.findContainingBadgesForAccess([10, 11]) >> [edge(10, 20, 'middle', 'badge'), edge(11, 20, 'middle', 'badge')]
         1 * relationships.findContainingBadgesForAccess([20]) >> []
         1 * relationships.findPrerequisiteEdgesForAccess([20]) >> [edge(20, 99, 'source', 'target')]
@@ -66,7 +66,7 @@ class SharedSkillAccessTraversalSpec extends Specification {
         then:
         thrown(SkillException)
         1 * relationships.findCrossProjectPrerequisitesForAccess('view') >> [node(10, 'private', 'hidden')]
-        1 * projectAccess.canAccessProject('private') >> false
+        1 * projectAccess.canReadLearningPathProject('private') >> false
         0 * relationships.findContainingBadgesForAccess(_)
         0 * relationships.findPrerequisiteEdgesForAccess(_)
     }
@@ -92,7 +92,7 @@ class SharedSkillAccessTraversalSpec extends Specification {
         then:
         thrown(SkillException)
         1 * relationships.findCrossProjectPrerequisitesForAccess('view') >> [node(10, 'middle', 'shared')]
-        1 * projectAccess.canAccessProject('middle') >> true
+        1 * projectAccess.canReadLearningPathProject('middle') >> true
         1 * relationships.findContainingBadgesForAccess([10]) >> []
         0 * relationships.findPrerequisiteEdgesForAccess(_)
     }
@@ -104,7 +104,7 @@ class SharedSkillAccessTraversalSpec extends Specification {
         then:
         thrown(SkillException)
         1 * relationships.findCrossProjectPrerequisitesForAccess('view') >> [node(10, 'middle', 'shared')]
-        1 * projectAccess.canAccessProject('middle') >> true
+        1 * projectAccess.canReadLearningPathProject('middle') >> true
         1 * relationships.findContainingBadgesForAccess([10]) >> [edge(10, 20, 'middle', 'badge')]
         1 * relationships.findContainingBadgesForAccess([20]) >> []
         1 * relationships.findPrerequisiteEdgesForAccess([20]) >> [edge(20, 10, 'middle', 'shared')]

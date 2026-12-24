@@ -16,6 +16,8 @@ limitations under the License.
 <script setup>
 import { ref, computed } from 'vue'
 import MarkdownEditor from '@/common-components/utilities/markdown/MarkdownEditor.vue'
+import { useAppConfig } from '@/common-components/stores/UseAppConfig.js'
+import SkillsClientPath from '@/router/SkillsClientPath.js'
 import { useSkillsDisplayAttributesState } from '@/skills-display/stores/UseSkillsDisplayAttributesState.js'
 import { object, string } from 'yup'
 import { useForm } from 'vee-validate'
@@ -30,7 +32,11 @@ const props = defineProps({
 const emit = defineEmits(['cancel', 'report-skill'])
 
 const attributes = useSkillsDisplayAttributesState()
+const appConfig = useAppConfig()
 const approvalRequestedMsg = ref('')
+const allowAttachments = computed(() =>
+  appConfig.isPkiAuthenticated || !SkillsClientPath.isSkillsClientIframePath() || !props.skill.crossProject
+)
 
 
 let justificationValiator = string()
@@ -66,12 +72,16 @@ const submit = handleSubmit(formValues => {
         role="alert"
         data-cy="selfReportSkillMsg">
         ** Submit with {{ isJustitificationRequired ? 'a' : 'an' }}
-       <b><span v-if="!isJustitificationRequired" class="text-muted">optional</span> justification</b> and it will enter an
+        <b><span v-if="!isJustitificationRequired" class="text-muted">optional</span> justification</b> and it will enter an
         approval queue.
+        <span v-if="!allowAttachments" class="mt-1 block">
+          Attachments aren’t available for shared skills in this embedded view.
+        </span>
       </div>
       <markdown-editor class="form-text"
                        :id="`approvalRequiredMsg-${skill.skillId}`"
                        ref="approvalRequiredMsg"
+                       :allow-attachments="allowAttachments"
                        :upload-url="`/api/projects/${skill.projectId}/skills/${skill.skillId}/upload`"
                        :allow-community-elevation="true"
                        data-cy="selfReportMsgInput"

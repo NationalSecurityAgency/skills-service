@@ -39,7 +39,16 @@ class UserInfo implements UserDetails {
     boolean credentialsNonExpired = true
     boolean enabled = true
     boolean proxied = false
+    boolean learnerSessionToken = false
+    boolean projectSecretToken = false
+    boolean legacyProjectToken = false
     boolean emailVerified = false
     String proxyingSystemId
     Map<String, Object> userTags = [:]
+
+    // These tokens can take quizzes within their project scope, including eligible cross-project skills,
+    // and view their own results in Skills Display.
+    boolean canUseLinkedQuizzes() {
+        return learnerSessionToken || projectSecretToken
+    }
 }

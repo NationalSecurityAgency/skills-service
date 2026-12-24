@@ -227,14 +227,6 @@ class SkillEventsTransactionalService {
         if (skillDefinition.enabled != null && !Boolean.valueOf(skillDefinition.enabled)) {
             throw new SkillException("Cannot report skill events for a skill that is disabled.", projectId, skillId, ErrorCode.ReadOnlySkill)
         }
-        if (Boolean.valueOf(skillDefinition.readOnly) && !skillDefinition.selfReportingType) {
-            throw new SkillException("Skills imported from the catalog can only be reported if the original skill is configured for Self Reporting", projectId, skillId, ErrorCode.ReadOnlySkill)
-        }
-        if (!approvalParams.isFromPassingQuiz && skillDefinition.selfReportingType == SkillDef.SelfReportingType.Quiz) {
-            SkillException e = new SkillException("Cannot report skill events directly to a quiz-based skill. Can only achieve by completing quiz/survey.", projectId, skillId, ErrorCode.SkillEventForQuizSkillIsNotAllowed)
-            e.doNotRetry = true
-            throw e;
-        }
         if (skillDefinition.selfReportingType && skillDefinition.copiedFrom != null) {
             if (approvalParams?.doNotRequireApproval) {
                 throw new SkillException("doNotRequireApproval property is not allowed for imported skills", projectId, skillId, ErrorCode.AccessDenied);
@@ -247,8 +239,31 @@ class SkillEventsTransactionalService {
             skillId = skillDefinition.skillId
         }
 
+        SkillDef.SelfReportingType reportingType = skillDefinition.selfReportingType
+        if (approvalParams.crossProjectReport && (!requestedSkill.selfReportingType || !reportingType)) {
+            throw new SkillException('Cross-project skill events can only be reported for self-reportable skills.',
+                    requestedSkill.projectId, requestedSkill.skillId, ErrorCode.ReadOnlySkill)
+        }
+        if (Boolean.valueOf(requestedSkill.readOnly) && (!requestedSkill.selfReportingType || !reportingType)) {
+            throw new SkillException('Skills imported from the catalog can only be reported if the original skill is configured for Self Reporting',
+                    requestedSkill.projectId, requestedSkill.skillId, ErrorCode.ReadOnlySkill)
+        }
+        if (!approvalParams.isFromPassingQuiz && (requestedSkill.selfReportingType == SkillDef.SelfReportingType.Quiz ||
+                reportingType == SkillDef.SelfReportingType.Quiz)) {
+            SkillException e = new SkillException("Cannot report skill events directly to a quiz-based skill. Can only achieve by completing quiz/survey.", projectId, skillId, ErrorCode.SkillEventForQuizSkillIsNotAllowed)
+            e.doNotRetry = true
+            throw e
+        }
+        if (approvalParams.crossProjectReport && skillDefRepo.readAndLockSelfReportingType(skillDefinition.id) != reportingType.name()) {
+            throw new SkillException('The skill self-reporting type changed. Please report the skill again.', projectId, skillId, ErrorCode.BadParam)
+        }
+
         boolean requiresApproval = !approvalParams.disableChecks && !approvalParams.doNotRequireApproval &&
                 skillDefinition.getSelfReportingType() == SkillDef.SelfReportingType.Approval
+        // A catalog export shares the skill even when its source project is invite-only.
+        // A learner may self-report through a finalized import, including with the importing
+        // project's token for that learner. The source skill's approval rules still apply.
+        // Source admin access is required to report for another learner or explicitly change a performance date.
         if ((approvalParams.forAnotherUser || approvalParams.bulkReportForAnotherUser || approvalParams.updatePerformedOn) &&
                 !requestedSkill.projectId.equalsIgnoreCase(projectId)) {
             UserInfo caller = userInfoService.currentUser
@@ -271,7 +286,9 @@ class SkillEventsTransactionalService {
             // record event should happen AFTER the lock OR if it does not need the lock;
             // otherwise there is a chance of a deadlock (although unlikely); this can happen because record event
             // mutates the row - so that row is locked in addition to the explicit lock
-            recordEvent(skillDefinition, requestedSkill, userId, skillDate)
+            if (approvalParams.recordUnappliedReport) {
+                recordEvent(skillDefinition, requestedSkill, userId, skillDate)
+            }
 
             res.skillApplied = checkRes.skillApplied
             res.explanation = checkRes.explanation
@@ -282,7 +299,7 @@ class SkillEventsTransactionalService {
          * Check if skill needs to be applied, if so then we'll need to db-lock to enforce cross-service lock;
          * once transaction is locked must redo all of the checks
          */
-        if (requiresApproval) {
+        if (requiresApproval && !approvalParams.crossProjectReport) {
             // Match the edit's definition-before-learner lock order.
             if (skillDefRepo.readAndLockSelfReportingType(skillDefinition.id) != SkillDef.SelfReportingType.Approval.name()) {
                 throw new SkillException('The skill self-reporting type changed. Please report the skill again.',
@@ -303,7 +320,7 @@ class SkillEventsTransactionalService {
             }
         }
         if (!checkRes.skillApplied) {
-            if (!requiresApproval) {
+            if (!requiresApproval && approvalParams.recordUnappliedReport) {
                 recordEvent(skillDefinition, requestedSkill, userId, skillDate)
             }
             res.skillApplied = checkRes.skillApplied
@@ -325,7 +342,9 @@ class SkillEventsTransactionalService {
             Date expirationDate = res.mostRecentlyPerformedOn + expirationAttrs.every
             res.expirationDate = taskConfig.getExpireUserAchievementsTaskExecutionTime(expirationDate.toInstant())?.toDate()
         }
-        recordEvent(skillDefinition, requestedSkill, userId, skillDate)
+        if (res.skillApplied || approvalParams.recordUnappliedReport) {
+            recordEvent(skillDefinition, requestedSkill, userId, skillDate)
+        }
         return res
     }
 

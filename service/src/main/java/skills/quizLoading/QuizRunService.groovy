@@ -32,6 +32,7 @@ import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionTemplate
 import skills.PublicProps
+import skills.auth.ProjectQuizAccess
 import skills.auth.UserInfo
 import skills.auth.UserInfoService
 import skills.controller.PublicPropsBasedValidator
@@ -48,7 +49,9 @@ import skills.services.AccessSettingsStorageService
 import skills.services.CustomValidationResult
 import skills.services.CustomValidator
 import skills.services.LockingService
+import skills.services.ProjectParticipationService
 import skills.services.admin.InviteOnlyProjectService
+import skills.services.admin.UserAchievementExpirationService
 import skills.services.admin.UserCommunityService
 import skills.services.attributes.*
 import skills.services.events.SkillEventResult
@@ -140,6 +143,12 @@ class QuizRunService {
     UserInfoService userInfoService
 
     @Autowired
+    ProjectQuizAccess projectQuizAccess
+
+    @Autowired
+    ProjectParticipationService projectParticipationService
+
+    @Autowired
     UserAttrsRepo userAttrsRepo
 
     @Autowired
@@ -167,6 +176,9 @@ class QuizRunService {
     UserQuizAttemptRepo userQuizAttemptRepo
 
     @Autowired
+    UserPerformedSkillRepo userPerformedSkillRepo
+
+    @Autowired
     TaskSchedulerService taskSchedulerService
 
     @Value('#{"${skills.config.ui.minimumSubjectPoints}"}')
@@ -179,13 +191,18 @@ class QuizRunService {
     static final ObjectMapper mapper = new ObjectMapper()
     static final String AI_GRADER_USERID = 'ai-grader'
 
-    private boolean allowsRetakesForSkill(Integer quizRefId, String userId, String skillId, String projectId) {
+    private boolean allowsRetakesForSkill(Integer quizRefId, String userId, String skillId, String projectId, boolean authorizedSharedSkill) {
         if (!skillId || !projectId) {
+            return false
+        }
+        UserInfo currentUser = userInfoService.currentUser
+        if (currentUser?.projectSecretToken && currentUser.proxyingSystemId != projectId && !authorizedSharedSkill) {
             return false
         }
 
         SkillDef skill = skillDefRepo.findByProjectIdAndSkillIdAndType(projectId, skillId, SkillDef.ContainerType.Skill)
-        if (skill?.selfReportingType != SkillDef.SelfReportingType.Quiz) {
+        if (skill?.selfReportingType != SkillDef.SelfReportingType.Quiz ||
+                (currentUser?.projectSecretToken && skill.enabled != 'true')) {
             return false
         }
 
@@ -197,9 +214,9 @@ class QuizRunService {
         }
 
         if (inviteOnlyProjectService.isInviteOnlyProject(skill.projectId)) {
-            UserInfo currentUser = userInfoService.currentUser
             boolean isRootLearner = currentUser?.username?.equalsIgnoreCase(userId) && userInfoService.isCurrentUserASuperDuperUser()
-            if (currentUser?.proxied || (!isRootLearner && !inviteOnlyProjectService.canUserAccess(skill.projectId, userId))) {
+            if ((currentUser?.proxied && !currentUser.learnerSessionToken) ||
+                    (!isRootLearner && !inviteOnlyProjectService.canUserAccess(skill.projectId, userId))) {
                 return false
             }
         }
@@ -209,6 +226,7 @@ class QuizRunService {
 
     @Transactional
     QuizInfo loadQuizInfo(String userId, String quizId, String skillId = null, String projectId = null) {
+        boolean authorizedSharedSkill = projectQuizAccess.authorizeQuizContext(userInfoService.currentUser, userId, quizId, projectId, skillId)
         QuizDefWithDescription quizDefWithDesc = quizDefWithDescRepo.findByQuizIdIgnoreCase(quizId)
         if (!quizDefWithDesc) {
             throw new SkillQuizException("Failed to find quiz id.", quizId, ErrorCode.BadParam)
@@ -241,7 +259,7 @@ class QuizRunService {
             numIncorrectQuestions = quizAttemptQuestionRepo.countWrongQuestionIdsForAttempt(latestQuizAttempt.attemptId)
         }
 
-        multipleTakes = multipleTakes || allowsRetakesForSkill(quizDefWithDesc.id, userId, skillId, projectId)
+        multipleTakes = multipleTakes || allowsRetakesForSkill(quizDefWithDesc.id, userId, skillId, projectId, authorizedSharedSkill)
 
         boolean canStartQuiz = true
         String errorMessage = null
@@ -420,6 +438,7 @@ class QuizRunService {
 
     @Transactional
     QuizAttemptStartResult startQuizAttempt(String userId, String quizId, String skillId = null, String projectId = null) {
+        boolean authorizedSharedSkill = projectQuizAccess.authorizeQuizContext(userInfoService.currentUser, userId, quizId, projectId, skillId)
         QuizDef quizDef = getQuizDef(quizId)
         List<QuizSetting> quizSettings = loadQuizSettings(quizDef.id)
         Integer quizTimeLimit = quizSettings?.find( { it.setting == QuizSettings.QuizTimeLimit.setting })?.value?.toInteger()
@@ -489,7 +508,7 @@ class QuizRunService {
         }
 
 
-        validateQuizAttempts(quizDef, userId, quizId, skillId, projectId)
+        validateQuizAttempts(quizDef, userId, quizId, skillId, projectId, authorizedSharedSkill)
         int numQuestions = quizQuestionRepo.countByQuizId(quizDef.quizId)
         QuizValidator.isTrue(numQuestions > 0, "Must have at least 1 question declared in order to start.", quizDef.quizId)
 
@@ -534,11 +553,11 @@ class QuizRunService {
     }
 
     @Profile
-    private void validateQuizAttempts(QuizDef quizDef, String userId, String quizId, String skillId = null, String projectId = null) {
+    private void validateQuizAttempts(QuizDef quizDef, String userId, String quizId, String skillId, String projectId, boolean authorizedSharedSkill) {
         UserQuizAttemptRepo.UserQuizAttemptStats userAttemptsStats = quizAttemptRepo.getUserAttemptsStats(userId, quizDef.id,
                 UserQuizAttempt.QuizAttemptStatus.INPROGRESS, UserQuizAttempt.QuizAttemptStatus.PASSED)
         Integer numCurrentAttempts = userAttemptsStats?.getUserNumPreviousQuizAttempts() ?: 0
-        boolean allowsRetakes = allowMultipleTakes(quizDef.id) || allowsRetakesForSkill(quizDef.id, userId, skillId, projectId)
+        boolean allowsRetakes = allowMultipleTakes(quizDef.id) || allowsRetakesForSkill(quizDef.id, userId, skillId, projectId, authorizedSharedSkill)
         if (quizDef.type == QuizDefParent.QuizType.Survey && !allowsRetakes) {
             if (numCurrentAttempts > 0) {
                 throw new SkillQuizException("User [${userId}] has already taken this survey", quizId, ErrorCode.BadParam)
@@ -633,6 +652,7 @@ class QuizRunService {
         }
 
         UserQuizAttempt attempt = getQuizAttempt(quizAttemptId)
+        projectQuizAccess.authorizeAttempt(userInfoService.currentUser, quizId, attempt)
         if (attempt.status != UserQuizAttempt.QuizAttemptStatus.INPROGRESS) {
             throw new SkillQuizException("Provided attempt id [${quizAttemptId}] is not in progress. Current status is [${attempt.status}]", ErrorCode.BadParam)
         }
@@ -918,6 +938,7 @@ class QuizRunService {
     QuizGradedResult failQuizAttempt(String userId, String quizId, Integer quizAttemptId) {
         QuizDef quizDef = getQuizDef(quizId)
         UserQuizAttempt userQuizAttempt = getQuizAttempt(quizAttemptId)
+        projectQuizAccess.authorizeAttempt(userInfoService.currentUser, quizId, userQuizAttempt)
         validateAttempt(userQuizAttempt, quizDef, quizAttemptId, quizId, userId)
 
         QuizGradedResult gradedResult = new QuizGradedResult(passed: false, numQuestionsGotWrong: 0,
@@ -973,6 +994,7 @@ class QuizRunService {
         }
 
         UserQuizAttempt userQuizAttempt = getQuizAttempt(quizAttemptId)
+        projectQuizAccess.authorizeAttempt(userInfoService.currentUser, quizId, userQuizAttempt)
         validateAttempt(userQuizAttempt, quizDef, quizAttemptId, quizId, userId)
 
         if(shouldQuizBeFailed(userQuizAttempt, submittedAt)) {
@@ -1117,8 +1139,9 @@ class QuizRunService {
 
         UserInfo requester = userInfoService.currentUser
         gradedResult.associatedSkillResults = reportAnyAssociatedSkills(userQuizAttempt, quizDef).findAll { SkillEventResult result ->
-            !inviteOnlyProjectService.isInviteOnlyProject(result.projectId) ||
-                    quizAssociatedSkillsService.canViewInviteOnlyProject(result.projectId, requester)
+            (!requester?.projectSecretToken || result.projectId == requester.proxyingSystemId) &&
+                    (!inviteOnlyProjectService.isInviteOnlyProject(result.projectId) ||
+                            quizAssociatedSkillsService.canViewInviteOnlyProject(result.projectId, requester))
         }
         gradedResult.started = userQuizAttempt.started
         gradedResult.completed = userQuizAttempt.completed
@@ -1160,6 +1183,30 @@ class QuizRunService {
         return minNumQuestionsToPass
     }
 
+    @Transactional
+    void backfillQuizCreditOnVisit(String projectId, String userId) {
+        if (!meetsProjectCommunityRequirement(userId, projectId) ||
+                (inviteOnlyProjectService.isInviteOnlyProject(projectId) &&
+                        !canEarnNativeInviteOnlyQuizCredit(projectId, userId, userInfoService.currentUser))) {
+            return
+        }
+
+        if (!quizToSkillDefRepo.findUncreditedQuizSkills(projectId, userId, UserQuizAttempt.QuizAttemptStatus.PASSED)) {
+            return
+        }
+
+        // Avoid taking write locks on visits with no missing credit. When there is work, recheck
+        // under the same locks used by quiz completion and progress removal.
+        lockingService.lockForLearnerProgress(userId)
+        lockingService.lockForSkillReporting(userId, projectId)
+        List<SkillDef> skills = quizToSkillDefRepo.findUncreditedQuizSkills(projectId, userId, UserQuizAttempt.QuizAttemptStatus.PASSED)
+        skills.each { SkillDef skill ->
+            if (!userPerformedSkillRepo.countByUserIdAndProjectIdAndSkillId(userId, projectId, skill.skillId)) {
+                replayPassedQuiz(new ProjectAndSkillId(projectId, skill.skillId, skill.id), userId)
+            }
+        }
+    }
+
     @Profile
     List<SkillEventResult> reportAnyAssociatedSkills(UserQuizAttempt userQuizAttempt, QuizDef quizDef) {
         return reportAnyAssociatedSkills(userQuizAttempt, quizDef.id)
@@ -1180,7 +1227,7 @@ class QuizRunService {
                 }
                 skills.each {
                     if (Boolean.valueOf(it.enabled)) {
-                        SkillEventResult skillEventResult = reportSkill(it.projectId, it.skillId, userQuizAttempt.userId, userQuizAttempt.completed)
+                        SkillEventResult skillEventResult = reportSkill(it.projectId, it.skillId, it.skillRefId, userQuizAttempt)
                         if (skillEventResult) {
                             res.add(skillEventResult)
                         }
@@ -1204,40 +1251,73 @@ class QuizRunService {
                 dependantQuizSkillIds.addAll(badgeSkills.findAll { it.selfReportingType == SkillDef.SelfReportingType.Quiz }.collect {new ProjectAndSkillId(it.projectId, it.skillId, it.id)})
             }
         }
-        dependantQuizSkillIds.each { quizSkill ->
+        dependantQuizSkillIds.each { ProjectAndSkillId quizSkill ->
             // The prerequisite award holds the learner lock through commit, so a
             // removal in any linked project cannot revoke this pass mid-award.
-            UserQuizAttempt passedQuizAttempt = findPassedUserQuizAttemptForSkillAndUser(quizSkill.skillRefId, userId)
-            if (passedQuizAttempt) {
-                try {
-                    SkillEventResult skillEventResult = reportSkill(quizSkill.projectId, quizSkill.skillId, passedQuizAttempt.userId, passedQuizAttempt.completed)
-                    if (skillEventResult) {
-                        res.completed.addAll(skillEventResult.completed)
-                    }
-                } catch (SkillException failure) {
-                    // A saved quiz pass can make this award specific to one learner in a bulk request.
-                    failure.fromDependentSkillAward = true
-                    throw failure
+            try {
+                SkillEventResult skillEventResult = replayPassedQuiz(quizSkill, userId)
+                if (skillEventResult && (!inviteOnlyProjectService.isInviteOnlyProject(skillEventResult.projectId) ||
+                        canEarnNativeInviteOnlyQuizCredit(skillEventResult.projectId, userId, userInfoService.currentUser))) {
+                    res.completed.addAll(skillEventResult.completed)
                 }
+            } catch (SkillException failure) {
+                // A saved quiz pass can make this award specific to one learner in a bulk request.
+                failure.fromDependentSkillAward = true
+                throw failure
             }
         }
     }
 
-    private SkillEventResult reportSkill(String projectId, String skillId, String userId, Date incomingSkillDate) {
-        if (!canEarnQuizSkillCredit(userId, projectId)) {
+    private SkillEventResult replayPassedQuiz(ProjectAndSkillId skill, String userId) {
+        UserQuizAttempt pass = findPassedUserQuizAttemptForSkillAndUser(skill.skillRefId, userId)
+        if (!pass?.completed) {
             return null
         }
-        return skillEventsService.reportSkill(projectId, skillId, userId, false, incomingSkillDate,
-                new SkillEventsService.SkillApprovalParams(disableChecks: true, isFromPassingQuiz: true))
+        ExpirationAttrs expiration = skillAttributeService.getExpirationAttrs(skill.projectId, skill.skillId)
+        if (expiration.hasValidDailyExpiration() && pass.completed.toLocalDateTime().isBefore(
+                UserAchievementExpirationService.calculateDailyExpirationCutoff(expiration.every, LocalDateTime.now()))) {
+            return null
+        }
+        return reportSkill(skill.projectId, skill.skillId, skill.skillRefId, pass, false)
     }
 
-    private boolean canEarnQuizSkillCredit(String userId, String projectId) {
-        if (!meetsProjectCommunityRequirement(userId, projectId)) {
+    private SkillEventResult reportSkill(String projectId, String skillId, Integer skillRefId, UserQuizAttempt attempt,
+                                         boolean recordUnappliedReport = true) {
+        if (!meetsProjectCommunityRequirement(attempt.userId, projectId)) {
+            return null
+        }
+        if (inviteOnlyProjectService.isInviteOnlyProject(projectId)) {
+            UserInfo requester = userInfoService.currentUser
+            if (!canEarnNativeInviteOnlyQuizCredit(projectId, attempt.userId, requester) &&
+                    !canEarnCatalogQuizCredit(skillRefId, attempt, requester)) {
+                return null
+            }
+        }
+        return skillEventsService.reportSkill(projectId, skillId, attempt.userId, false, attempt.completed,
+                new SkillEventsService.SkillApprovalParams(disableChecks: true, isFromPassingQuiz: true,
+                        recordUnappliedReport: recordUnappliedReport))
+    }
+
+    private boolean canEarnNativeInviteOnlyQuizCredit(String projectId, String userId, UserInfo requester) {
+        if (requester?.proxied && (!requester.learnerSessionToken || !requester.username?.equalsIgnoreCase(userId))) {
             return false
         }
-        // Grading and prerequisite awards may be performed by someone other than the learner.
-        return !inviteOnlyProjectService.isInviteOnlyProject(projectId) || (!userInfoService.currentUser?.proxied &&
-                (inviteOnlyProjectService.canUserAccess(projectId, userId) || accessSettingsStorageService.isRoot(userId)))
+        return inviteOnlyProjectService.canUserAccess(projectId, userId) || accessSettingsStorageService.isRoot(userId)
+    }
+
+    private boolean canEarnCatalogQuizCredit(Integer skillRefId, UserQuizAttempt attempt, UserInfo requester) {
+        String userId = attempt.userId
+        String quizId = requester?.proxied ? quizDefRepo.findById(attempt.quizDefinitionRefId).orElse(null)?.quizId : null
+        // Grading has no project token. Use the learner's existing catalog credit eligibility in the importing project.
+        return skillDefRepo.findSkillDefMinCopiedFrom(skillRefId).any { SkillDefMin importedSkill ->
+            String projectId = importedSkill.projectId
+            importedSkill.type == SkillDef.ContainerType.Skill && Boolean.valueOf(importedSkill.readOnly) &&
+                    importedSkill.copiedFromProjectId != projectId &&
+                    meetsProjectCommunityRequirement(userId, projectId) &&
+                    (!inviteOnlyProjectService.isInviteOnlyProject(projectId) || canEarnNativeInviteOnlyQuizCredit(projectId, userId, requester)) &&
+                    (requester?.proxied ? projectQuizAccess.canUseImportedSkill(requester, userId, quizId, projectId, importedSkill.id) :
+                            projectParticipationService.isEligible(projectId, userId))
+        }
     }
 
     private boolean meetsProjectCommunityRequirement(String userId, String projectId) {

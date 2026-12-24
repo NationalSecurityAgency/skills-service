@@ -1070,7 +1070,7 @@ Always yours, <br/> -SkillTree Bot
         when:
         if (awardMethod == 'batch report') {
             skillsService.addBatchSkillsForBatchUsers(project.projectId, [
-                    userIds: [userId], skillIds: [bypassedSkill.skillId], timestamp: reportDate.time,
+                    userIds: [skillsService.getUserId(userId)], skillIds: [bypassedSkill.skillId], timestamp: reportDate.time,
             ])
         } else {
             skillsService.addSkill(bypassedSkill, userId, reportDate, null, true)

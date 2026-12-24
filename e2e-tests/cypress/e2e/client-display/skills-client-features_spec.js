@@ -65,7 +65,7 @@ describe('Navigation in skills-client tests', () => {
       });
     }).as('loadConfig')
 
-    cy.intercept('PUT', '/api/pageVisit').as('pageVisit')
+    cy.intercept('PUT', '/api/projects/proj1/pageVisit').as('pageVisit')
 
     cy.createProject(1)
     cy.createSubject(1, 1)

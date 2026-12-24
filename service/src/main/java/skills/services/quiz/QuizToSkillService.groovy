@@ -114,14 +114,24 @@ class QuizToSkillService {
             saveQuizToSkillAssignment(savedSkill, quizDef)
             boolean isProjectCopyRequest = skillRequest instanceof SkillProjectCopyRequest
             boolean isEnabledSkillInRequest = Boolean.valueOf(skillRequest.enabled)
-            if (!isProjectCopyRequest && isEnabledSkillInRequest && doesQuizHasAtLeastOneRun(quizDef)) {
-                updateAffectedUserPointsAndAchievements(quizDef, savedSkill)
+            if (!isProjectCopyRequest && isEnabledSkillInRequest && hasPassingAttempt(quizDef.id)) {
+                updateAffectedUserPointsAndAchievements(quizDef.id, savedSkill)
             }
-        } else if (doesQuizHasAtLeastOneRun(quizDef)) {
+        } else if (hasPassingAttempt(quizDef.id)) {
             List<Integer> fromSkillRefIds = [savedSkill.copiedFrom]
             batchOperationsTransactionalAccessor.copySkillUserPointsToTheImportedProjects(savedSkill.projectId, fromSkillRefIds)
             batchOperationsTransactionalAccessor.copySkillAchievementsToTheImportedProjects(savedSkill.projectId, fromSkillRefIds)
             updateGroupSubjectAndProjectPointsAndAchievements(savedSkill)
+        }
+    }
+
+    @Transactional
+    void backfillEnabledQuizSkill(SkillDef skill) {
+        if (skill.selfReportingType == SkillDef.SelfReportingType.Quiz && skill.copiedFrom == null) {
+            Integer quizRefId = quizToSkillDefRepo.getQuizIdBySkillIdRef(skill.id)?.quizRefId
+            if (quizRefId && hasPassingAttempt(quizRefId)) {
+                updateAffectedUserPointsAndAchievements(quizRefId, skill)
+            }
         }
     }
 
@@ -146,22 +156,21 @@ class QuizToSkillService {
     }
 
     @Profile
-    private void updateAffectedUserPointsAndAchievements(QuizDef quizDef, SkillDef savedSkill) {
+    private void updateAffectedUserPointsAndAchievements(Integer quizRefId, SkillDef savedSkill) {
         Integer skillRef = savedSkill.id
 
         List<String> firstLocalUsers = userPerformedSkillRepo.findNewLocalQuizUsers(savedSkill.projectId, skillRef)
         // Qualification retains project locks across this multi-user transaction. Take
         // all learner locks first so a concurrent visit cannot hold one while waiting on us.
         firstLocalUsers.sort().each { String userId -> lockingService.lockForSkillReporting(userId, savedSkill.projectId) }
-        batchOperationsTransactionalAccessor.backfillQuizSkillCredit(quizDef.id, skillRef)
+        batchOperationsTransactionalAccessor.backfillQuizSkillCredit(quizRefId, skillRef)
 
         updateGroupSubjectAndProjectPointsAndAchievements(savedSkill)
         firstLocalUsers.each { String userId -> catalogBackfillService.qualify(savedSkill.projectId, userId) }
     }
 
-    private boolean doesQuizHasAtLeastOneRun(QuizDef quizDef) {
-        List<UserQuizAttempt> firstPassedRun = quizAttemptRepo.findByQuizRefIdByStatus(quizDef.id, [UserQuizAttempt.QuizAttemptStatus.PASSED], PageRequest.of(0, 1))
-        return firstPassedRun
+    private boolean hasPassingAttempt(Integer quizRefId) {
+        return !quizAttemptRepo.findByQuizRefIdByStatus(quizRefId, [UserQuizAttempt.QuizAttemptStatus.PASSED], PageRequest.of(0, 1)).empty
     }
 
     private void updateGroupSubjectAndProjectPointsAndAchievements(SkillDef savedSkill) {

@@ -28,7 +28,10 @@ const { service, auth } = vi.hoisted(() => ({
   auth: { generation: 0 },
 }))
 vi.mock('@/skills-display/services/UseSkillsDisplayService.js', () => ({ useSkillsDisplayService: () => service }))
-vi.mock('vue-router', () => ({ useRoute: () => ({ name: 'badgeDetailsLocalTest' }) }))
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ name: 'badgeDetailsLocalTest' }),
+  useRouter: () => ({}),
+}))
 vi.mock('@/components/badges/global/GlobalBadgeService.js', () => ({ default: { getBadge: vi.fn() } }))
 vi.mock('@/skills-display/stores/UseSkillsDisplayParentFrameState.js', () => ({
   useSkillsDisplayParentFrameState: () => ({
