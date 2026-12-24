@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 <script setup>
-import {computed, onBeforeUnmount, onMounted, onUnmounted, ref} from 'vue'
+import {computed, onBeforeUnmount, onMounted, onUnmounted, ref, watch} from 'vue'
 import videojs from 'video.js';
 import WatchedSegmentsUtil from '@/common-components/video/WatchedSegmentsUtil';
 import {useStorage} from "@vueuse/core";
@@ -56,6 +56,36 @@ const watchProgress = ref({
 const videoPlayerSizeInStorage = props.storeAndRecoverSizeFromStorage ? useStorage(`${vidPlayerId}-playerSize`, {}) : null
 
 const playerContainer = { player: null }
+let captionsTrack = null
+let captionsTrackUrl = null
+let isDisposed = false
+
+const syncCaptionsTrack = (captionsUrl) => {
+  const player = playerContainer.player
+  const nextUrl = captionsUrl || null
+  if (isDisposed || !player || player.isDisposed?.() || nextUrl === captionsTrackUrl) {
+    return
+  }
+  if (captionsTrack) {
+    player.removeRemoteTextTrack(captionsTrack)
+    captionsTrack = null
+    captionsTrackUrl = null
+  }
+  if (nextUrl) {
+    captionsTrack = player.addRemoteTextTrack({
+      kind: 'captions',
+      srclang: 'en',
+      language: 'en',
+      label: 'English',
+      src: nextUrl,
+    }, true)
+    captionsTrackUrl = nextUrl
+  }
+}
+
+watch(() => props.options?.captionsUrl, (captionsUrl) => {
+  syncCaptionsTrack(captionsUrl)
+})
 const playerWidth = ref(null);
 const playerHeight = ref(null);
 const isConfiguredVideoSize = computed(() => playerWidth.value && playerHeight.value)
@@ -165,6 +195,7 @@ onMounted(() => {
       emit('video-ended', watchProgress.value);
     })
     playerContainer.player = player
+    syncCaptionsTrack(props.options?.captionsUrl)
   });
 
   player.on('resizeEnd', (e, data) => {
@@ -192,8 +223,12 @@ onMounted(() => {
   });
 })
 onBeforeUnmount(() => {
+  isDisposed = true
+  captionsTrack = null
+  captionsTrackUrl = null
   if (playerContainer.player) {
     playerContainer.player.dispose()
+    playerContainer.player = null
   }
 })
 onUnmounted(() => {
@@ -258,7 +293,6 @@ const resetProgress = () => {
                responsive
                controls>
           <source :src="options.url" :type="options.videoType">
-          <track v-if="props.options.captionsUrl" :src="props.options.captionsUrl" kind="captions" srclang="en" label="English">
         </video>
       </div>
     </div>
