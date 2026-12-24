@@ -39,6 +39,7 @@ import skills.auth.AutoLoginService
 import skills.auth.SecurityMode
 import skills.auth.UserAuthService
 import skills.auth.UserInfo
+import skills.auth.form.oauth2.OAuth2UserConverterService
 import skills.controller.PublicPropsBasedValidator
 import skills.controller.exceptions.ErrorCode
 import skills.controller.exceptions.SkillException
@@ -64,6 +65,9 @@ class CreateAccountController {
 
     @Autowired(required = false)  // only for SecurityMode.FormAuth
     AutoLoginService autoLoginService
+
+    @Autowired(required = false)  // only for SecurityMode.FormAuth
+    OAuth2UserConverterService oauth2UserConverterService
 
     @Autowired
     private ClientRegistrationRepository clientRegistrationRepository
@@ -92,14 +96,13 @@ class CreateAccountController {
         if (oAuthOnly || authMode == AuthMode.PKI) {
             throw new SkillException("Username/Password account creation is disabled for this installation of the SkillTree", null, null, ErrorCode.AccessDenied)
         }
-        String userId = signup.username ?: signup.email
-        if (userAuthService.userExists(userId)) {
+        UserInfo userInfo = toUserInfo(signup)
+        if (userAuthService.userExists(userInfo.username)) {
             log.info("ignoring account creation request for an existing user")
             return RequestResult.success()
         }
-        UserInfo userInfo
         try {
-            userInfo = createUser(toUserInfo(signup))
+            userInfo = createUser(userInfo)
         } catch (SkillException e) {
             if (e.errorCode == ErrorCode.UserAlreadyExists) {
                 log.info("ignoring concurrent account creation request for an existing user")
@@ -123,13 +126,13 @@ class CreateAccountController {
         autoLoginService.autologin(userInfo, signup.password, request, response)
     }
 
-    private static UserInfo toUserInfo(SignupRequest signup) {
+    private UserInfo toUserInfo(SignupRequest signup) {
         return new UserInfo(
                 firstName: signup.firstName,
                 lastName: signup.lastName,
                 nickname: signup.nickname,
                 email: signup.email,
-                username: signup.username,
+                username: signup.username ?: signup.email,
                 usernameForDisplay: signup.usernameForDisplay,
                 password: signup.password,
         )
@@ -141,14 +144,13 @@ class CreateAccountController {
     }
 
     private void prepareUser(UserInfo userInfo) {
+        SkillsValidator.isTrue(!oauth2UserConverterService?.hasReservedUserIdSuffix(userInfo.username),
+                'User ID ends with a suffix reserved for OAuth sign-in')
         String password = userInfo.password
         propsBasedValidator.validateMinStrLength(PublicProps.UiProp.minPasswordLength, "password", password)
         propsBasedValidator.validateMaxStrLength(PublicProps.UiProp.maxPasswordLength, "password", password)
 
         userInfo.password = passwordEncoder.encode(password)
-        if (!userInfo.username) {
-            userInfo.username = userInfo.email
-        }
         if (!userInfo.nickname) {
             userInfo.nickname = "${userInfo.firstName} ${userInfo.lastName}".toString()
         }

@@ -17,10 +17,13 @@ package skills.intTests
 
 import groovy.json.JsonSlurper
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
 import org.springframework.mock.web.MockHttpSession
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.core.context.SecurityContextImpl
+import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken
 import org.springframework.security.oauth2.core.oidc.OidcIdToken
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser
@@ -29,8 +32,10 @@ import org.springframework.security.web.FilterChainProxy
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
 import org.springframework.web.context.WebApplicationContext
+import skills.auth.UserAuthService
 import skills.auth.UserInfo
 import skills.intTests.utils.DefaultIntSpec
+import skills.intTests.utils.RestTemplateWrapper
 import skills.intTests.utils.SkillsService
 import skills.storage.model.auth.User
 import skills.storage.repos.UserRepo
@@ -54,10 +59,77 @@ class OAuthAccountSecuritySpecs extends DefaultIntSpec {
     @Autowired
     UserRepo userRepo
 
+    @Autowired
+    UserAuthService userAuthService
+
+    @Autowired
+    PasswordEncoder passwordEncoder
+
     MockMvc mvc
 
     def setup() {
         mvc = MockMvcBuilders.webAppContextSetup(webContext).addFilters(springSecurityFilterChain).build()
+    }
+
+    def '#endpoint rejects a local user ID with the reserved suffix #suffix'() {
+        String email = getRandomUsers(1).first()
+        String userId = "${email}-${suffix}"
+        Map<String, String> signup = [firstName: 'Local', lastName: 'Learner', password: 'local-password',
+                                      email: useUsername ? email : userId]
+        if (useUsername) {
+            signup.username = userId
+        }
+
+        when:
+        ResponseEntity<String> response = skillsService.wsHelper.restTemplateWrapper.putForEntity(
+                "http://localhost:${localPort}/${endpoint}", signup)
+
+        then:
+        response.statusCode == HttpStatus.BAD_REQUEST
+        response.body.contains('User ID ends with a suffix reserved for OAuth sign-in')
+        !userRepo.existsByUserIdIgnoreCase(userId)
+
+        where:
+        endpoint            | useUsername | suffix
+        'createAccount'     | true        | 'google'
+        'createAccount'     | true        | 'github'
+        'createAccount'     | true        | 'GITLAB'
+        'createAccount'     | false       | 'auth0'
+        'createAccount'     | false       | 'keycloak'
+        'createAccount'     | true        | 'azure'
+        'createAccount'     | true        | 'hydra'
+        'createRootAccount' | true        | 'gitlab'
+    }
+
+    def 'signup retry is a no-op for a legacy local account identified by #idField'() {
+        String email = getRandomUsers(1).first().toLowerCase(Locale.ROOT)
+        String userId = "${email}-gitlab"
+        String originalPassword = passwordEncoder.encode('local-password')
+        userAuthService.createUser(new UserInfo(username: userId, firstName: 'Local', lastName: 'Learner',
+                email: idField == 'username' ? email : userId, password: originalPassword))
+        String requestedUserId = userId.toUpperCase(Locale.ROOT)
+        Map<String, String> signup = [firstName: 'Changed', lastName: 'Name', password: 'changed-password',
+                                      email: requestedUserId]
+        if (idField == 'username') {
+            signup.email = email
+            signup.username = requestedUserId
+        }
+
+        when:
+        ResponseEntity<String> response = new RestTemplateWrapper().putForEntity(
+                "http://localhost:${localPort}/createAccount", signup)
+
+        then:
+        response.statusCode == HttpStatus.OK
+        userRepo.findByUserId(userId).password == originalPassword
+
+        and:
+        SkillsService localUser = createService(userId, 'local-password', 'Local', 'Learner')
+        localUser.getCurrentUser().userId == userId
+        localUser.getCurrentUser().first == 'Local'
+
+        where:
+        idField << ['username', 'email']
     }
 
     def 'an OIDC account keeps its ID when the provider updates profile claims'() {
@@ -109,6 +181,8 @@ class OAuthAccountSecuritySpecs extends DefaultIntSpec {
     def 'a #sessionKind GitLab session cannot access a password-backed account'() {
         String providerUsername = getRandomUsers(1, false).first().toLowerCase(Locale.ROOT)
         String localUserId = "${providerUsername}-gitlab"
+        userAuthService.createUser(new UserInfo(username: localUserId, firstName: 'Local', lastName: 'Learner',
+                email: "${providerUsername}@example.org", password: passwordEncoder.encode('local-password')))
         SkillsService localUser = createService(localUserId, 'local-password', 'Local', 'Learner')
         String originalPassword = userRepo.findByUserId(localUserId).password
         MockHttpSession session = gitLabSession(providerUsername.toUpperCase(Locale.ROOT))
