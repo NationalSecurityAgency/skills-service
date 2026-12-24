@@ -109,7 +109,7 @@ onMounted(() => {
   const playerPlugins = {}
 
   if(props.options.allowDownloads) {
-    playerPlugins.downloadButton = {}
+    playerPlugins.downloadButton = { filename: props.options.filename }
   }
   if(!props.options.isAudio) {
     playerPlugins.resizeButton = {};

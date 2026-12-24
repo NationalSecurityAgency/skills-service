@@ -32,6 +32,7 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.web.util.matcher.RequestMatcher
 import org.springframework.stereotype.Component
 import skills.auth.SecurityMode
+import skills.auth.UserAuthService
 import skills.auth.UserInfo
 
 @Component
@@ -43,7 +44,7 @@ class OAuthUtils {
     OAuth2UserConverterService userConverter
 
     @Autowired
-    skills.auth.UserAuthService userAuthService
+    UserAuthService userAuthService
 
     @Autowired
     OAuthRequestedMatcher oAuthRequestedMatcher
@@ -74,6 +75,9 @@ class OAuthUtils {
                 currentUser.authorities = []
             }
 
+            currentUser.learnerSessionToken = Boolean.TRUE.equals(claims.get(AuthorizationServerConfig.LEARNER_SESSION))
+            currentUser.projectSecretToken = Boolean.TRUE.equals(claims.get(AuthorizationServerConfig.PROJECT_SECRET))
+            currentUser.legacyProjectToken = !claims.containsKey(AuthorizationServerConfig.PROJECT_TOKEN_VERSION) && !currentUser.canUseLinkedQuizzes()
             skillsAuth = new UsernamePasswordAuthenticationToken(currentUser, null, currentUser.authorities)
         } else {
             OAuth2Error error = new OAuth2Error(
@@ -83,6 +87,18 @@ class OAuthUtils {
             throw new OAuth2AuthenticationException(error)
         }
         return skillsAuth
+    }
+
+    void verifyStoredOAuthAccount(OAuth2AuthenticationToken auth, String userId) {
+        String registrationId = auth.authorizedClientRegistrationId
+        if (OAuth2UserConverterService.usesOidcIdentity(registrationId)) {
+            String identity = OAuth2UserConverterService.oidcIdentity(registrationId, auth.principal)
+            if (!userAuthService.hasOidcBinding(userId, identity)) {
+                throw new OAuth2AuthenticationException('oidc_identity_mismatch')
+            }
+        } else if (!userAuthService.isPasswordlessUnboundAccount(userId)) {
+            throw new OAuth2AuthenticationException('oauth_account_conflict')
+        }
     }
 
     @Transactional
@@ -95,7 +111,7 @@ class OAuthUtils {
             UserInfo currentUser = userConverter.convert(clientId, oAuth2User)
 
             // also create/update the UserInfo in the database.
-            currentUser = userAuthService.createOrUpdateUser(currentUser, false)
+            currentUser = userAuthService.createOrUpdateOAuthUser(currentUser, OAuth2UserConverterService.usesOidcIdentity(clientId))
 
             // Create new Authentication using UserInfo
             skillsAuth = new UsernamePasswordAuthenticationToken(currentUser, auth, currentUser.authorities)

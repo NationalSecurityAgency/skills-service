@@ -14,7 +14,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 <script setup>
-import { computed, onMounted, defineAsyncComponent, ref } from 'vue'
+import { computed, onMounted, defineAsyncComponent, ref, watch } from 'vue'
+import { useObjectUrl } from '@vueuse/core'
+import axios from 'axios'
 import MarkdownText from '@/common-components/utilities/markdown/MarkdownText.vue';
 import SkillsRating from "@/components/utils/inputForm/SkillsRating.vue";
 import QuizRunAnswers from '@/skills-display/components/quiz/QuizRunAnswers.vue';
@@ -24,7 +26,9 @@ import MarkdownEditor from "@/common-components/utilities/markdown/MarkdownEdito
 import QuizStatus from "@/components/quiz/runsHistory/QuizStatus.js";
 import {useAppConfig} from "@/common-components/stores/UseAppConfig.js";
 import SkillsButton from "@/components/utils/inputForm/SkillsButton.vue";
+import SkillsSpinner from '@/components/utils/SkillsSpinner.vue';
 import QuizRunMatchingComponent from "@/skills-display/components/quiz/QuizRunMatchingComponent.vue";
+import { useHostedVideo } from '@/skills-display/services/UseHostedVideo.js';
 
 const VideoPlayer = defineAsyncComponent(() =>
     import('@/common-components/video/VideoPlayer.vue')
@@ -49,18 +53,49 @@ const answerOptions = ref([])
 const answerRating = ref(0)
 const answerText = ref(props.q.questionType === QuestionType.TextInput ? (props.q.answerOptions[0]?.answerText || '') : '')
 
+const videoConfig = computed(() => props.q.mediaAttributes?.videoConf)
+const { usesBearerAuth, playableVideoUrl, videoFilename, videoLoading, videoUnavailable } = useHostedVideo(
+    () => videoConfig.value?.videoUrl,
+)
+const captionsUrl = computed(() => videoConfig.value?.captions
+    ? `/api/quiz-definitions/${encodeURIComponent(props.quizId)}/questions/${props.q.id}/videoCaptions`
+    : null)
+const authenticatedCaptionsUrl = computed(() => usesBearerAuth.value ? captionsUrl.value : null)
+const captionsBlob = ref(null)
+const captionsObjectUrl = useObjectUrl(captionsBlob)
+const captionsLoading = ref(false)
+
+watch(authenticatedCaptionsUrl, async (url, _, onCleanup) => {
+  captionsBlob.value = null
+  captionsLoading.value = !!url
+  if (!url) return
+
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  try {
+    const { data } = await axios.get(url, {
+      responseType: 'text', timeout: 10000, signal: controller.signal, handleError: false,
+    })
+    if (!controller.signal.aborted && typeof data === 'string' && data.trim()) {
+      captionsBlob.value = new Blob([data], { type: 'text/vtt' })
+    }
+  } catch {
+    // Captions are optional; a failed request must not prevent video playback.
+  } finally {
+    if (!controller.signal.aborted) captionsLoading.value = false
+  }
+}, { immediate: true })
+
 const mediaAttributes = computed(() => {
-  const attr = props.q.mediaAttributes?.videoConf;
-  const captionsUrl = attr?.captions
-      ? `/api/quiz-definitions/${props.quizId}/questions/${props.q.id}/videoCaptions`
-      : null;
+  const attr = videoConfig.value;
   if(attr) {
     return {
       videoId: props.q.id,
-      url: attr.videoUrl,
+      url: playableVideoUrl.value,
+      filename: videoFilename.value,
       videoType: attr.videoType ? attr.videoType : null,
       isAudio: attr.videoType ? attr.videoType.includes('audio/') : null,
-      captionsUrl,
+      captionsUrl: usesBearerAuth.value ? captionsObjectUrl.value : captionsUrl.value,
       width: attr.width,
       height: attr.height,
       transcript: attr.transcript,
@@ -303,7 +338,12 @@ const updateAnswerOrder = (newOrder) => {
         <div class="flex flex-col w-full">
           <markdown-text :text="q.question" data-cy="questionsText" :instance-id="`${q.id}`" />
           <div v-if="mediaAttributes">
-            <video-player :video-player-id="`quizVideoFor-${q.id}`"
+            <Message v-if="videoUnavailable" severity="warn" :closable="false" data-cy="quizVideoUnavailable">
+              The {{ mediaAttributes.isAudio ? 'audio' : 'video' }} is unavailable.
+            </Message>
+            <skills-spinner v-else-if="videoLoading || captionsLoading" :is-loading="true" label="Loading media" />
+            <video-player v-else
+                          :video-player-id="`quizVideoFor-${q.id}`"
                           :options="mediaAttributes"
                           :storeAndRecoverSizeFromStorage="true"
                           :align-center="false" />

@@ -25,5 +25,12 @@ interface UserRepo extends CrudRepository<User, Integer> {
     @Nullable
     User findByUserId(String userId)
 
+    @Nullable
+    User findByOidcIdentity(String oidcIdentity)
+
+    boolean existsByUserIdAndOidcIdentity(String userId, String oidcIdentity)
+
+    boolean existsByUserIdAndOidcIdentityIsNullAndPasswordIsNull(String userId)
+
     boolean existsByUserIdIgnoreCase(String userId)
 }

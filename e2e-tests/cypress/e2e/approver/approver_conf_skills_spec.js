@@ -292,80 +292,78 @@ describe('Approver Config Skills Tests', () => {
 
     it('some skills in the subject already added', function () {
         cy.visit('/administrator/projects/proj1/self-report/configure');
-        const user1 = 'user1'
-        const tableSelector = `[data-cy="expandedChild_${user1}"] [data-cy="skillApprovalSkillConfTable"]`
-        cy.get(`[data-cy="workloadCell_${user1}"] [data-cy="editApprovalBtn"]`).click()
-        cy.get(`[data-cy="workloadCell_${user1}"]`).contains('Default Fallback - All Unmatched Requests')
+        const workload = '[data-cy="workloadCell_user1"]'
+        const editor = '[data-cy="expandedChild_user1"]'
+        const totalRows = `${editor} [data-cy="skillApprovalSkillConfTable"] [data-cy="skillsBTableTotalRows"]`
+        cy.get(`${workload} [data-cy="editApprovalBtn"]`).click()
+        cy.get(workload).contains('Default Fallback - All Unmatched Requests')
 
-        cy.get(`[data-cy="expandedChild_${user1}"] [data-cy="skillsSelector"]`).click();
+        cy.intercept('GET', '/admin/projects/proj1/approverConf/count').as('refreshApproverCount')
+        cy.get(`${editor} [data-cy="skillsSelector"]`).click()
         cy.get('[data-cy="skillsSelectionItem-proj1-skill3"]').click()
-        cy.get(`[data-cy="expandedChild_${user1}"] [data-cy="addSkillConfBtn"]`).click()
-        cy.get('[data-cy="skillCell-skill3"]')
-        cy.get(`[data-cy="expandedChild_${user1}"] [data-cy="skillsBTableTotalRows"]`).should('have.text', '1')
+        cy.get(`${editor} [data-cy="addSkillConfBtn"]`).click()
+        cy.wait('@refreshApproverCount')
+        cy.get(`${editor} [data-cy="skillCell-skill3"]`).should('be.visible')
+        cy.get(totalRows).should('have.text', '1')
 
-        cy.get(`[data-cy="expandedChild_${user1}"] [data-cy="subjectSelector"]`).click();
-        cy.get(`[data-pc-name="pcfilter"]`).type('s');
-        cy.get(`[data-cy="subjectSelectionItem-proj1-subj1"]`).click()
-        cy.get(`[data-cy="expandedChild_${user1}"] [data-cy="addSkillConfBtn"]`).click()
+        cy.get(`${editor} [data-cy="subjectSelector"]`).click()
+        cy.get('[data-cy="subjectSelectionItem-proj1-subj1"]').click()
+        cy.get(`${editor} [data-cy="addSkillConfBtn"]`).click()
 
-        cy.get(`[data-cy="expandedChild_${user1}"] [data-cy="skillsBTableTotalRows"]`).should('have.text', '5')
+        // Each newly added skill triggers an editor refresh.
+        cy.wait(Array(4).fill('@refreshApproverCount'))
+        cy.get(totalRows).should('have.text', '5')
 
-        // re-add again
-        cy.get(`[data-cy="expandedChild_${user1}"] [data-cy="subjectSelector"]`).click();
-        cy.get(`[data-pc-name="pcfilter"]`).type('s');
-        cy.get(`[data-cy="subjectSelectionItem-proj1-subj1"]`).click()
-        cy.get(`[data-cy="expandedChild_${user1}"] [data-cy="addSkillConfBtn"]`).click()
-
-        cy.get(`[data-cy="expandedChild_${user1}"] [data-cy="skillsBTableTotalRows"]`).should('have.text', '5')
+        // Re-adding the subject must leave the workload unchanged.
+        cy.intercept('GET', '/admin/projects/proj1/subjects/subj1/skills?*').as('loadSubjectSkills')
+        cy.get(`${editor} [data-cy="subjectSelector"]`).click()
+        cy.get('[data-cy="subjectSelectionItem-proj1-subj1"]').click()
+        cy.get(`${editor} [data-cy="addSkillConfBtn"]`).click()
+        cy.wait('@loadSubjectSkills')
+        cy.get(totalRows).should('have.text', '5')
     });
 
     it('added skills are not presented in the skills selector', function () {
         cy.visit('/administrator/projects/proj1/self-report/configure');
-        const user1 = 'user1'
-        const tableSelector = `[data-cy="expandedChild_${user1}"] [data-cy="skillApprovalSkillConfTable"]`
-        cy.get(`[data-cy="workloadCell_${user1}"] [data-cy="editApprovalBtn"]`).click()
-        cy.get(`[data-cy="workloadCell_${user1}"]`).contains('Default Fallback - All Unmatched Requests')
+        const workload = '[data-cy="workloadCell_user1"]'
+        const editor = '[data-cy="expandedChild_user1"]'
+        const tableSelector = `${editor} [data-cy="skillApprovalSkillConfTable"]`
+        cy.get(`${workload} [data-cy="editApprovalBtn"]`).click()
+        cy.get(workload).contains('Default Fallback - All Unmatched Requests')
 
-        cy.get(`[data-cy="expandedChild_${user1}"] [data-cy="skillsSelector"]`).click();
-        cy.get(`[data-cy="skillsSelectionItem-proj1-skill3"]`).click()
-        cy.get(`[data-cy="expandedChild_${user1}"] [data-cy="addSkillConfBtn"]`).click()
-        cy.get('[data-cy="skillCell-skill3"]')
-        cy.get(`[data-cy="expandedChild_${user1}"] [data-cy="skillsBTableTotalRows"]`).should('have.text', '1')
+        cy.intercept('GET', '/admin/projects/proj1/approverConf/count').as('refreshApproverCount')
+        cy.get(`${editor} [data-cy="skillsSelector"]`).click()
+        cy.get('[data-cy="skillsSelectionItem-proj1-skill3"]').click()
+        cy.get(`${editor} [data-cy="addSkillConfBtn"]`).click()
+        cy.wait('@refreshApproverCount')
+        cy.get(`${tableSelector} [data-cy="skillsBTableTotalRows"]`).should('have.text', '1')
 
-        cy.get(`[data-cy="expandedChild_${user1}"] [data-cy="skillsSelector"]`).click();
-        cy.wait(1000)
-        cy.get(`[data-cy="skillsSelectionItem-proj1-skill3"]`).should('not.exist')
+        cy.get(`${editor} [data-cy="skillsSelector"]`).click()
+        cy.get('[data-cy="skillsSelectionItem-proj1-skill4"]').should('be.visible')
+        cy.get('[data-cy="skillsSelectionItem-proj1-skill3"]').should('not.exist')
+        cy.get('[data-cy="skillsSelectionItem-proj1-skill4"]').click()
+        cy.get(`${editor} [data-cy="addSkillConfBtn"]`).click()
+        cy.wait('@refreshApproverCount')
 
-        cy.get(`[data-cy="skillsSelectionItem-proj1-skill4"]`).should('exist');
-        cy.get(`[data-cy="skillsSelectionItem-proj1-skill4"]`).click()
-        cy.get(`[data-cy="expandedChild_${user1}"] [data-cy="addSkillConfBtn"]`).click()
-
-        cy.get(`${tableSelector} [data-cy="skillCell-skill3"]`)
-        cy.get(`${tableSelector} [data-cy="skillCell-skill4"]`)
+        cy.get(`${tableSelector} [data-cy="skillCell-skill3"]`).should('be.visible')
+        cy.get(`${tableSelector} [data-cy="skillCell-skill4"]`).should('be.visible')
         cy.get(`${tableSelector} [data-cy="skillsBTableTotalRows"]`).should('have.text', '2')
 
-        cy.get(`[data-cy="expandedChild_${user1}"] [data-cy="subjectSelector"]`).click();
-        cy.get(`[data-pc-name="pcfilter"]`).type('s');
-        cy.get(`[data-cy="subjectSelectionItem-proj1-subj1"]`).click()
-        cy.get(`[data-cy="expandedChild_${user1}"] [data-cy="addSkillConfBtn"]`).click()
+        cy.get(`${editor} [data-cy="subjectSelector"]`).click()
+        cy.get('[data-cy="subjectSelectionItem-proj1-subj1"]').click()
+        cy.get(`${editor} [data-cy="addSkillConfBtn"]`).click()
 
-        cy.get(`[data-cy="expandedChild_${user1}"] [data-cy="skillsBTableTotalRows"]`).should('have.text', '5')
-
-        cy.get(`[data-cy="expandedChild_${user1}"] [data-cy="skillsSelector"]`).click();
-        cy.get(`[data-cy="expandedChild_${user1}"] [data-cy="skillsSelector"]`).type('ski');
-        cy.wait(1000)
-        cy.contains('No results found')
-        cy.get(`[data-cy="expandedChild_${user1}"] [data-cy="skillsSelectionItem-proj1-skill4"]`).should('not.exist');
+        cy.wait(Array(3).fill('@refreshApproverCount'))
+        cy.get(`${tableSelector} [data-cy="skillsBTableTotalRows"]`).should('have.text', '5')
+        cy.get(`${editor} [data-cy="skillsSelector"] input`).type('ski')
+        cy.contains('No results found').should('be.visible')
 
         // refresh and re-test
         cy.visit('/administrator/projects/proj1/self-report/configure');
-        cy.get(`[data-cy="workloadCell_${user1}"] [data-cy="editApprovalBtn"]`).click()
-        cy.get(`[data-cy="expandedChild_${user1}"] [data-cy="skillsBTableTotalRows"]`).should('have.text', '5')
-        cy.get(`[data-cy="expandedChild_${user1}"] [data-cy="skillsSelector"]`).click();
-        cy.get(`[data-cy="expandedChild_${user1}"] [data-cy="skillsSelector"]`).type('ski');
-        cy.wait(1000)
-        cy.contains('No results found')
-        cy.get(`[data-cy="skillsSelectionItem-proj1-skill4"]`).should('not.exist');
+        cy.get(`${workload} [data-cy="editApprovalBtn"]`).click()
+        cy.get(`${tableSelector} [data-cy="skillsBTableTotalRows"]`).should('have.text', '5')
+        cy.get(`${editor} [data-cy="skillsSelector"] input`).type('ski')
+        cy.contains('No results found').should('be.visible')
     });
 
     it('configure approver for single skill, then update skill search should reset selected skill', function () {

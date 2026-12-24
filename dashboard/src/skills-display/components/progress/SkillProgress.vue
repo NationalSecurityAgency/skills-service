@@ -28,7 +28,6 @@ import { useSkillsDisplayAttributesState } from '@/skills-display/stores/UseSkil
 import CatalogImportStatus from '@/skills-display/components/progress/CatalogImportStatus.vue'
 import PartialPointsAlert from '@/skills-display/components/skill/PartialPointsAlert.vue'
 import SkillVideo from '@/skills-display/components/progress/SkillVideo.vue';
-import dayjs from 'dayjs';
 import {useStorage} from "@vueuse/core";
 import {useSkillsAnnouncer} from "@/common-components/utilities/UseSkillsAnnouncer.js";
 import SkillSlides from "@/skills-display/components/progress/SkillSlides.vue";
@@ -147,10 +146,9 @@ const shouldDisplayLock = computed(() => {
     return isSkillLocked.value;
   }
 })
-const pointsEarned = (pts) => {
-  props.skill.mostRecentlyPerformedOn = dayjs()
-  skillOverviewFooter.value.updateEarnedPoints({pointsEarned: pts})
-  emit('points-earned', pts);
+const videoCreditApplied = (result) => {
+  skillOverviewFooter.value.updateEarnedPoints(result)
+  emit('points-earned', result.pointsEarned);
 }
 
 const isSkillComplete = computed(() => props.skill && props.skill.meta && props.skill.meta.complete)
@@ -268,7 +266,7 @@ const sourceSkillUrl = computed(() => {
 
         <achievement-date
           v-if="skill && skill.achievedOn && !$slots['achievement-row']"
-          :date="skill.achievedOn" class="mt-2" />
+          :date="skill.achievedOn" :most-recently-performed-on="skill.mostRecentlyPerformedOn" class="mt-2" />
 
         <partial-points-alert v-if="!enableDrillDown && skill.points != null" :skill="skill" :is-locked="isSkillLocked" />
         <skills-summary-cards v-if="!isSkillLocked && skill.points != null" :skill="skill" class="mt-4" />
@@ -277,7 +275,7 @@ const sourceSkillUrl = computed(() => {
                      :skill="skill"
                      :is-locked="isSkillLocked"
                      :video-collapsed-by-default="videoCollapsedByDefault"
-                     @points-earned="pointsEarned"
+                     @credit-applied="videoCreditApplied"
                      class="mt-2" />
         <skill-slides v-if="skill"
                       :skill="skill"

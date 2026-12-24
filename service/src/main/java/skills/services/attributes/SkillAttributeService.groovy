@@ -15,11 +15,13 @@
  */
 package skills.services.attributes
 
-import tools.jackson.databind.ObjectMapper
+import groovy.transform.PackageScope
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import skills.controller.exceptions.SkillsValidator
+import skills.services.LockingService
 import skills.services.userActions.DashboardAction
 import skills.services.userActions.DashboardItem
 import skills.services.userActions.UserActionInfo
@@ -32,6 +34,7 @@ import skills.storage.repos.AttachmentRepo
 import skills.storage.repos.SkillAttributesDefRepo
 import skills.storage.repos.SkillDefRepo
 import skills.utils.InputSanitizer
+import tools.jackson.databind.ObjectMapper
 
 @Service
 @Slf4j
@@ -52,7 +55,17 @@ class SkillAttributeService {
     @Autowired
     AttachmentRepo attachmentRepo
 
+    @Autowired
+    LockingService lockingService
+
     static final ObjectMapper mapper = new ObjectMapper()
+
+    SkillDef requireWritableSkill(String projectId, String skillId, String readOnlyMessage) {
+        SkillDef skill = skillDefRepo.findByProjectIdAndSkillIdAndType(projectId, skillId, SkillDef.ContainerType.Skill)
+        SkillsValidator.isTrue(skill != null, "Failed to find skillId [$skillId] for [$projectId] with type [Skill]", projectId, skillId)
+        SkillsValidator.isTrue(!skill.readOnly, readOnlyMessage, projectId, skillId)
+        return skill
+    }
 
     void saveVideoAttrs(String projectId, String skillId, SkillVideoAttrs videoAttrs) {
         saveAttrs(projectId, skillId, SkillAttributesDef.SkillAttributesType.Video, videoAttrs)
@@ -64,11 +77,17 @@ class SkillAttributeService {
 
     @Transactional
     boolean deleteVideoAttrs(String projectId, String skillId) {
-        int numRemoved = deleteAttrs(projectId, skillId, SkillAttributesDef.SkillAttributesType.Video)
+        int numRemoved = deleteAttrs(projectId, skillId, SkillAttributesType.Video)
         if (numRemoved > 1) {
             throw new IllegalStateException("There is more than 1 Video attributes for [${projectId}-${skillId}]")
         }
         skillDefRepo.unsetSelfReportTypeByProjectIdSkillIdAndSelfReportType(projectId, skillId, SkillDef.SelfReportingType.Video)
+        userActionsHistoryService.saveUserAction(new UserActionInfo(
+                action: DashboardAction.Delete,
+                item: DashboardItem.VideoSettings,
+                itemId: skillId,
+                projectId: projectId,
+        ))
         return numRemoved > 0
     }
 
@@ -85,12 +104,6 @@ class SkillAttributeService {
 
     @Transactional
     void deleteSlidesAttrs(String projectId, String skillId) {
-        SlidesAttrs existingVideoAttributes = getSlidesAttrs(projectId, skillId)
-
-        if (existingVideoAttributes?.internallyHostedAttachmentUuid) {
-            attachmentRepo.deleteByUuid(existingVideoAttributes.internallyHostedAttachmentUuid)
-        }
-
         int numRemoved = deleteAttrs(projectId, skillId, SkillAttributesType.Slides)
         if (numRemoved > 1) {
             throw new IllegalStateException("There is more than 1 Slides attributes for [${projectId}-${skillId}]")
@@ -174,8 +187,26 @@ class SkillAttributeService {
         return  res
     }
 
-    private int deleteAttrs(String projectId, String skillId, SkillAttributesDef.SkillAttributesType type) {
-        Integer skillDefId = skillDefAccessor.getSkillDefId(projectId, skillId, SkillDef.ContainerType.Skill)
-        return skillAttributesDefRepo.deleteBySkillRefIdAndType(skillDefId, type)
+    @PackageScope
+    int deleteAttrs(String projectId, String skillId, SkillAttributesType type) {
+        lockingService.lockProject(projectId)
+        SkillDef skill = requireWritableSkill(projectId, skillId, 'Cannot delete attributes of read-only skill')
+
+        String attachmentUuid = getOwnedMediaAttachmentUuid(skill.id, type)
+        if (attachmentUuid) {
+            attachmentRepo.deleteByUuidAndProjectIdAndSkillId(attachmentUuid, projectId, skillId)
+        }
+        return skillAttributesDefRepo.deleteBySkillRefIdAndType(skill.id, type)
+    }
+
+    private String getOwnedMediaAttachmentUuid(Integer skillRefId, SkillAttributesType type) {
+        switch (type) {
+            case SkillAttributesType.Video:
+                return convertAttrs(skillAttributesDefRepo.findBySkillRefIdAndType(skillRefId, type), SkillVideoAttrs.class).internallyHostedAttachmentUuid
+            case SkillAttributesType.Slides:
+                return convertAttrs(skillAttributesDefRepo.findBySkillRefIdAndType(skillRefId, type), SlidesAttrs.class).internallyHostedAttachmentUuid
+            default:
+                return null
+        }
     }
 }

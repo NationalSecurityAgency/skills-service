@@ -18,6 +18,7 @@ package skills.services
 import groovy.transform.CompileStatic
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
+import skills.auth.UserInfo
 import skills.auth.UserInfoService
 import skills.controller.exceptions.SkillException
 import skills.services.admin.InviteOnlyProjectService
@@ -55,15 +56,19 @@ class DependencyValidator {
         return projectId && userInfoService.currentUser?.proxied && userInfoService.canReadProjectProgress(projectId, userId)
     }
 
-    Set<Integer> readableSharedPrerequisiteIds(String projectId, String userId) {
+    Set<Integer> readableSharedPrerequisiteIds(String projectId, String userId, boolean allowLearnerSessionMembership = true) {
         if (!isScopedProxyForLearner(projectId, userId)) return Collections.emptySet()
 
-        boolean communityMember = userCommunityService.isUserCommunityMember(userInfoService.currentUserId)
+        UserInfo learner = userInfoService.currentUser
+        String learnerId = learner.username.toLowerCase()
+        boolean communityMember = userCommunityService.isUserCommunityMember(learnerId)
         Map<String, Boolean> visibleProjects = [:]
         return skillRelDefRepo.findExplicitlySharedPrerequisites(projectId).findAll { AccessNode skill ->
             visibleProjects.computeIfAbsent(skill.projectId) { String sourceProjectId ->
-                !inviteOnlyProjectService.isInviteOnlyProject(sourceProjectId) &&
-                        (communityMember || !userCommunityService.isUserCommunityOnlyProject(sourceProjectId))
+                (communityMember || !userCommunityService.isUserCommunityOnlyProject(sourceProjectId)) &&
+                        (!inviteOnlyProjectService.isInviteOnlyProject(sourceProjectId) ||
+                                (allowLearnerSessionMembership && learner.learnerSessionToken &&
+                                        inviteOnlyProjectService.canUserAccess(sourceProjectId, learnerId, false)))
             }
         }.collect { AccessNode skill -> skill.id }.toSet()
     }

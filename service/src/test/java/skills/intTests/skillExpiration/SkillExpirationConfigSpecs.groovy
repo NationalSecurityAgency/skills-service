@@ -24,6 +24,7 @@ import org.springframework.http.ResponseEntity
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsFactory
+import skills.services.admin.skillReuse.SkillReuseIdUtil
 import skills.services.attributes.ExpirationAttrs
 import skills.storage.model.SkillAttributesDef
 import skills.storage.repos.SkillAttributesDefRepo
@@ -92,6 +93,45 @@ class SkillExpirationConfigSpecs extends DefaultIntSpec {
         then:
         def e = thrown(Exception)
         e.getMessage().contains("Cannot configure expiration attribute on skills that are reused")
+    }
+
+    def "cannot delete skill expiration for skills imported from catalog"() {
+        Map sourceProject = createProject(1)
+        Map sourceSubject = createSubject(1, 1)
+        Map sourceSkill = createSkill(1, 1, 1, 1, 10)
+        skillsService.createProjectAndSubjectAndSkills(sourceProject, sourceSubject, [sourceSkill])
+        skillsService.exportSkillToCatalog(sourceProject.projectId, sourceSkill.skillId)
+
+        Map importingProject = createProject(2)
+        Map importingSubject = createSubject(2, 1)
+        skillsService.createProjectAndSubjectAndSkills(importingProject, importingSubject, [])
+        skillsService.importSkillFromCatalog(importingProject.projectId, importingSubject.subjectId, sourceProject.projectId, sourceSkill.skillId)
+
+        when:
+        skillsService.deleteSkillExpirationAttributes(importingProject.projectId, sourceSkill.skillId)
+
+        then:
+        SkillsClientException exception = thrown()
+        exception.message.contains("Cannot delete attributes of read-only skill")
+    }
+
+    def "cannot delete skill expiration for skills re-used in the same project"() {
+        Map project = createProject(1)
+        Map sourceSubject = createSubject(1, 1)
+        Map sourceSkill = createSkill(1, 1, 1, 1, 10)
+        skillsService.createProjectAndSubjectAndSkills(project, sourceSubject, [sourceSkill])
+
+        Map reuseSubject = createSubject(1, 2)
+        skillsService.createSubject(reuseSubject)
+        skillsService.reuseSkillInAnotherSubject(project.projectId, sourceSkill.skillId, reuseSubject.subjectId)
+        String reusedSkillId = SkillReuseIdUtil.addTag(sourceSkill.skillId, 0)
+
+        when:
+        skillsService.deleteSkillExpirationAttributes(project.projectId, reusedSkillId)
+
+        then:
+        SkillsClientException exception = thrown()
+        exception.message.contains("Cannot delete attributes of read-only skill")
     }
 
     def "save and get expiration settings" () {

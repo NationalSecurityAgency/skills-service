@@ -163,6 +163,43 @@ describe('Up Next learning path navigation', () => {
     cy.wrapIframe().find('[data-cy="claimPointsBtn"]').should('be.enabled')
   })
 
+  it('unlocks the next skill in the embedded display after passing an invite-only prerequisite quiz', () => {
+    cy.createQuizDef(1)
+    cy.createQuizQuestionDef(1, 1)
+    cy.createProject(2)
+    cy.createSubject(2, 1)
+    cy.createSkill(2, 1, 1, { numPerformToCompletion: 1, selfReportingType: 'Quiz', quizId: 'quiz1' })
+    cy.addCrossProjectLearningPathItem(2, 1, 1, 2)
+    cy.setProjToInviteOnly(2)
+
+    const learner = 'invite-only-quiz-learner@skills.org'
+    cy.inviteUser(2, learner)
+    cy.getLinkFromEmail().then((inviteLink) => {
+      cy.register(learner, 'password', false)
+      cy.logout()
+      cy.login(learner)
+      cy.visit(inviteLink)
+    })
+    cy.get('[data-cy="joinProject"]').click()
+    cy.get('[data-cy="joinProjectContainer"]').should('contain.text', 'Congratulations! You\'re now a member')
+
+    const skillPath = '/subjects/subj1/skills/skill2'
+    cy.visit(`/test-skills-client/proj1?skillsClientDisplayPath=${encodeURIComponent(skillPath)}`)
+    cy.wrapIframe().find('[data-cy="progressBarWithLock"]').should('be.visible')
+    cy.wrapIframe().find('[data-cy="claimPointsBtn"]').should('not.exist')
+    cy.wrapIframe().find('[data-cy="skillLink-proj2-skill1"]').click()
+    cy.wrapIframe().find('[data-cy="takeQuizBtn"]').should('be.enabled').click()
+    cy.wrapIframe().find('[data-cy="startQuizAttempt"]').should('be.enabled').click()
+    cy.wrapIframe().find('[data-cy="question_1"] [data-cy="answer_1"]').click()
+    cy.wrapIframe().find('[data-cy="completeQuizBtn"]').should('be.enabled').click()
+    cy.wrapIframe().find('[data-cy="quizPassed"]').should('be.visible')
+    cy.wrapIframe().find('[data-cy="quizCompletion"] [data-cy="closeQuizBtn"]').click()
+
+    cy.wrapIframe().find('[data-cy="nextLearningPathHintItem_skill2"]').should('be.visible').click()
+    cy.wrapIframe().find('[data-cy="skillProgressTitle"]').should('contain.text', 'Very Great Skill 2')
+    cy.wrapIframe().find('[data-cy="claimPointsBtn"]').should('be.enabled')
+  })
+
   ;['/test-skills-display/proj1', '/progress-and-rankings/projects/proj1'].forEach((projectPath) => {
     it(`returns from an achieved shared prerequisite to a local successor in ${projectPath}`, () => {
       cy.createProject(2)
@@ -383,7 +420,7 @@ describe('Up Next learning path navigation', () => {
     cy.get('[data-cy="nextLearningPathHint"]').should('not.exist')
   })
 
-  it('shows the source transcript and loads inherited captions in a bearer-token embed', () => {
+  it('plays the inherited hosted video and loads captions in a bearer-token embed', () => {
     cy.createProject(2)
     cy.createSubject(2, 1)
     cy.createSkill(2, 1, 1, { numPerformToCompletion: 1 })
@@ -416,6 +453,10 @@ describe('Up Next learning path navigation', () => {
       // Keep the dashboard session for token issuance, but make captions depend on the iframe token.
       delete request.headers.cookie
     }).as('embeddedCaptions')
+    cy.intercept('GET', '/api/download/*', (request) => {
+      // The hosted video must load with the iframe token alone, too.
+      delete request.headers.cookie
+    })
     const sharedSkillPath = '/subjects/subj1/skills/skill2/crossProject/proj3/skill3'
     cy.visit(`/test-skills-client/proj1?skillsClientDisplayPath=${encodeURIComponent(sharedSkillPath)}`)
     cy.wait('@embeddedCaptions').should(({ request, response }) => {
@@ -425,12 +466,19 @@ describe('Up Next learning path navigation', () => {
       expect(response.body).to.include(captionText)
     })
     const video = '[data-cy="skillVideo-skill3"]'
+    cy.wrapIframe().find(`${video} video`).should(($video) => {
+      expect($video[0].duration).to.be.greaterThan(0)
+    })
     cy.wrapIframe().find(`${video} .vjs-subs-caps-button > button`).should('be.visible').click()
     cy.wrapIframe().find(`${video} .vjs-subs-caps-button .vjs-menu-item`).contains('English').click()
     cy.wrapIframe().find(`${video} .video-js`).should(($player) => {
       const captions = Array.from($player[0].player.textTracks()).find((track) => track.kind === 'captions')
       expect(captions.mode).to.equal('showing')
       expect(Array.from(captions.cues ?? [], (cue) => cue.text)).to.include(captionText)
+    })
+    cy.wrapIframe().find(`${video} [data-cy="videoPlayer"] [title="Play Video"]`).click()
+    cy.wrapIframe().find(`${video} video`).should(($video) => {
+      expect($video[0].currentTime, 'video playback advances').to.be.greaterThan(0.25)
     })
   })
 

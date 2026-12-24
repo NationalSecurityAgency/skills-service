@@ -15,16 +15,25 @@
  */
 package skills.intTests.quiz
 
+import groovy.json.JsonSlurper
+import org.springframework.http.HttpMethod
+import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
 import skills.intTests.inviteOnly.InviteOnlyBaseSpec
 import skills.intTests.utils.EmailUtils
 import skills.intTests.utils.QuizDefFactory
 import skills.intTests.utils.SkillsFactory
 import skills.intTests.utils.SkillsService
 import skills.quizLoading.QuizSettings
+import skills.services.StartDateUtil
 import skills.services.settings.Settings
+import skills.storage.model.EventType
 import skills.storage.model.SkillDef
+import skills.storage.model.auth.RoleName
 import skills.utils.WaitFor
 import spock.lang.IgnoreIf
+
+import java.time.Instant
 
 import static skills.intTests.utils.SkillsFactory.*
 import static skills.storage.model.QuizDefParent.QuizType.Quiz
@@ -276,7 +285,7 @@ class QuizApi_CurrentUserQuizzesWithSkillsSpecs extends InviteOnlyBaseSpec {
 
     }
 
-    def "quiz completion and history hide invite-only project skills from unauthorized users"() {
+    def "quiz completion only awards invite-only project skills to authorized learners"() {
         SkillsService rootSkillsService = createRootSkillService()
 
         List<SkillsService> allUsers = getRandomUserServices(4)
@@ -352,6 +361,10 @@ class QuizApi_CurrentUserQuizzesWithSkillsSpecs extends InviteOnlyBaseSpec {
         invitedCompletion.associatedSkillResults*.projectId.toSet() == [proj1Skills[0].projectId, proj2Skills[0].projectId, proj4Skills[0].projectId].toSet()
         uninvitedCompletion.passed
         uninvitedCompletion.associatedSkillResults*.projectId.toSet() == [proj2Skills[0].projectId, proj4Skills[0].projectId].toSet()
+        invitedToOneProject.getSkillsSummaryForCurrentUser(proj1Skills[0].projectId).points == 300
+        admin.getSkillSummary(invitedToOneProject.userName, proj3Skills[0].projectId).points == 0
+        admin.getSkillSummary(otherUser.userName, proj1Skills[0].projectId).points == 0
+        otherUser.getSkillsSummaryForCurrentUser(proj2Skills[0].projectId).points == 300
 
         when:
         def invitedToAllRes = invitedToAllProjects.getCurrentUserQuizAttempts()
@@ -469,49 +482,240 @@ class QuizApi_CurrentUserQuizzesWithSkillsSpecs extends InviteOnlyBaseSpec {
     }
 
     @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
-    def "quiz completion and history respect invite-only project access for a #sessionType session"() {
+    def "a project-secret token can complete a linked quiz and view the result without a SkillTree session"() {
         List<SkillsService> users = getRandomUserServices(2)
         SkillsService admin = users[0]
         SkillsService learner = users[1]
         Map quiz = createSimpleQuiz(admin, 1)
         Map publicSkill = createSimpleProject(admin, 1)[0]
         Map privateSkill = createSimpleProject(admin, 2)[0]
-        admin.changeSetting(privateSkill.projectId, Settings.INVITE_ONLY_PROJECT.settingName,
-                [projectId: privateSkill.projectId, setting: Settings.INVITE_ONLY_PROJECT.settingName, value: 'true'])
-        admin.addProjectAdmin(privateSkill.projectId, learner.userName)
+        admin.configuredProjectAsInviteOnly(privateSkill.projectId)
         associate(admin, publicSkill, quiz)
         associate(admin, privateSkill, quiz)
-        Integer attemptId = runQuizOrSurvey(learner, 1, 0, false)
+        assert learner.wsHelper.rawRequest(HttpMethod.POST, 'logout').statusCode == HttpStatus.OK
+        assert learner.wsHelper.rawGet('app/userInfo', [:]).body == 'null'
 
         when:
+        admin.setProxyCredentials(publicSkill.projectId, admin.getClientSecret(publicSkill.projectId))
+        String token = admin.wsHelper.getTokenForUser(learner.userName)
+        Integer attemptId
         Map completion
-        Map history
         Map attemptDetails
-        if (proxied) {
-            admin.setProxyCredentials(publicSkill.projectId, admin.getClientSecret(publicSkill.projectId))
-            String token = admin.wsHelper.getTokenForUser(learner.userName)
-            completion = admin.wsHelper.proxyApiPost(token, "/quizzes/${quiz.quizId}/attempt/${attemptId}/complete", null).body
-            history = admin.wsHelper.proxyApiGet(token, '/quizAttempts', 'api',
-                    [quizNameQuery: '', limit: 10, page: 1, orderBy: 'started', ascending: true])
-            attemptDetails = admin.wsHelper.proxyApiGet(token, "/quizAttempts/${attemptId}")
-        } else {
+        learner.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${token}"
+        try {
+            attemptId = runQuizOrSurvey(learner, 1, 0, false)
             completion = learner.completeQuizAttempt(quiz.quizId, attemptId).body
-            history = learner.getCurrentUserQuizAttempts()
             attemptDetails = learner.getCurrentUserSingleQuizAttempt(attemptId)
+            assert learner.wsHelper.rawGet('api/quizAttempts',
+                    [quizNameQuery: '', limit: 10, page: 1, orderBy: 'started', ascending: true]).statusCode == HttpStatus.FORBIDDEN
+        } finally {
+            learner.wsHelper.restTemplateWrapper.authenticationToken = null
         }
+        SkillsService signedInLearner = createService(learner.userName)
+        Map history = signedInLearner.getCurrentUserQuizAttempts()
 
         then:
         completion.passed
-        completion.associatedSkillResults*.projectId.sort() == expectedProjects
-        completion.associatedSkillResults.find { it.projectId == publicSkill.projectId }.skillApplied
+        completion.associatedSkillResults*.projectId == [publicSkill.projectId]
+        signedInLearner.getSingleSkillSummaryForCurrentUser(publicSkill.projectId, publicSkill.skillId).points == 100
+        admin.getSingleSkillSummary(learner.userName, privateSkill.projectId, privateSkill.skillId).points == 0
         history.data*.attemptId == [attemptId]
-        history.data[0].associatedSkills*.projectId.sort() == expectedProjects
-        attemptDetails.associatedSkills*.projectId.sort() == expectedProjects
+        history.data[0].associatedSkills*.projectId == [publicSkill.projectId]
+        attemptDetails.associatedSkills*.projectId == [publicSkill.projectId]
+    }
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def "a project-secret quiz submission earns finalized import credit (manual grading: #manualGrading, source access: #sourceAccess)"() {
+        List<SkillsService> users = getRandomUserServices(2)
+        SkillsService admin = users[0]
+        SkillsService learner = users[1]
+        Map quiz = QuizDefFactory.createQuiz(1)
+        admin.createQuizDef(quiz)
+        admin.createQuizQuestionDef(manualGrading ? QuizDefFactory.createTextInputQuestion(1, 1) : QuizDefFactory.createChoiceQuestion(1))
+
+        List<Map> sourceSkills = createSimpleProject(admin, 1)
+        Map exportedSkill = sourceSkills[0]
+        Map unsharedSkill = sourceSkills[1]
+        String sourceProjectId = exportedSkill.projectId
+        Map importingProject = createProject(2)
+        Map importingSubject = createSubject(2, 1)
+        admin.createProjectAndSubjectAndSkills(importingProject, importingSubject, [])
+        associate(admin, exportedSkill, quiz)
+        associate(admin, unsharedSkill, quiz)
+        admin.exportSkillToCatalog(sourceProjectId, exportedSkill.skillId)
+        admin.importSkillFromCatalogAndFinalize(importingProject.projectId, importingSubject.subjectId, sourceProjectId, exportedSkill.skillId)
+        admin.configuredProjectAsInviteOnly(sourceProjectId)
+        if (sourceAccess != 'no') {
+            admin.addProjectAdmin(sourceProjectId, learner.userName)
+        }
+        learner.initializeProjectProgress(importingProject.projectId)
+        waitForAsyncTasksCompletion.waitForAllScheduleTasks()
+        assert learner.wsHelper.rawRequest(HttpMethod.POST, 'logout').statusCode == HttpStatus.OK
+        admin.setProxyCredentials(importingProject.projectId, admin.getClientSecret(importingProject.projectId))
+        String token = admin.wsHelper.getTokenForUser(learner.userName)
+
+        when:
+        Map attempt
+        Integer answerId
+        Map completion
+        learner.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${token}"
+        try {
+            attempt = learner.startQuizAttempt(quiz.quizId, null, [projectId: importingProject.projectId, skillId: exportedSkill.skillId]).body
+            answerId = attempt.questions[0].answerOptions[0].id
+            learner.reportQuizAnswer(quiz.quizId, attempt.id, answerId, manualGrading ? [answerText: 'Submitted answer'] : [isSelected: true])
+            completion = learner.completeQuizAttempt(quiz.quizId, attempt.id).body
+        } finally {
+            learner.wsHelper.restTemplateWrapper.authenticationToken = null
+        }
+        if (manualGrading) {
+            assert completion.needsGrading
+            if (sourceAccess == 'revoked') {
+                String userId = admin.getUsername(learner.userName).toLowerCase(Locale.ROOT)
+                admin.deleteUserRole(userId, sourceProjectId, RoleName.ROLE_PROJECT_ADMIN.toString())
+            }
+            admin.gradeAnswer(learner.userName, quiz.quizId, attempt.id, answerId, true, 'Accepted', false, false)
+        }
+        waitForAsyncTasksCompletion.waitForAllScheduleTasks()
+        SkillsService signedInLearner = createService(learner.userName)
+
+        then:
+        manualGrading || completion.passed
+        !completion.associatedSkillResults
+        signedInLearner.getCurrentUserSingleQuizAttempt(attempt.id).status == PASSED.toString()
+        signedInLearner.getSingleSkillSummaryForCurrentUser(importingProject.projectId, exportedSkill.skillId).points == 100
+        admin.getSingleSkillSummary(learner.userName, sourceProjectId, unsharedSkill.skillId).points == unsharedSkillPoints
+        admin.canAccessProject(sourceProjectId, learner.userName) == (sourceAccess == 'retained')
 
         where:
-        sessionType | proxied | expectedProjects
-        'direct'    | false   | [getDefaultProjId(1), getDefaultProjId(2)]
-        'proxied'   | true    | [getDefaultProjId(1)]
+        manualGrading | sourceAccess || unsharedSkillPoints
+        false         | 'no'         || 0
+        false         | 'retained'   || 0
+        true          | 'retained'   || 100
+        true          | 'revoked'    || 0
+    }
+
+    def "grading a quiz checks the learner's current access to invite-only projects"() {
+        List<SkillsService> users = getRandomUserServices(3)
+        SkillsService admin = users[0]
+        SkillsService learnerWithAccess = users[1]
+        SkillsService learnerWithRevokedAccess = users[2]
+        Map quiz = QuizDefFactory.createQuiz(1)
+        admin.createQuizDef(quiz)
+        admin.createQuizQuestionDef(QuizDefFactory.createTextInputQuestion(1, 1))
+        Map publicSkill = createSimpleProject(admin, 1)[0]
+        Map privateSkill = createSimpleProject(admin, 2)[0]
+        admin.configuredProjectAsInviteOnly(privateSkill.projectId)
+        admin.addProjectAdmin(privateSkill.projectId, learnerWithAccess.userName)
+        admin.addProjectAdmin(privateSkill.projectId, learnerWithRevokedAccess.userName)
+        associate(admin, publicSkill, quiz)
+        associate(admin, privateSkill, quiz)
+
+        List<Map> attempts = [learnerWithAccess, learnerWithRevokedAccess].collect { SkillsService learner ->
+            Map attempt = learner.startQuizAttempt(quiz.quizId).body
+            Integer answerId = attempt.questions[0].answerOptions[0].id
+            learner.reportQuizAnswer(quiz.quizId, attempt.id, answerId, [answerText: 'Submitted answer'])
+            assert learner.completeQuizAttempt(quiz.quizId, attempt.id).body.needsGrading
+            [userId: learner.userName, attemptId: attempt.id, answerId: answerId]
+        }
+        String revokedUserId = admin.getUsername(learnerWithRevokedAccess.userName).toLowerCase(Locale.ROOT)
+        admin.deleteUserRole(revokedUserId, privateSkill.projectId, RoleName.ROLE_PROJECT_ADMIN.toString())
+
+        when:
+        attempts.each { Map attempt ->
+            admin.gradeAnswer(attempt.userId, quiz.quizId, attempt.attemptId, attempt.answerId, true, 'Accepted', false, false)
+        }
+
+        then:
+        learnerWithAccess.getSkillsSummaryForCurrentUser(privateSkill.projectId).points == 100
+        admin.getSkillSummary(learnerWithRevokedAccess.userName, privateSkill.projectId).points == 0
+        learnerWithRevokedAccess.getSkillsSummaryForCurrentUser(publicSkill.projectId).points == 100
+        learnerWithRevokedAccess.getCurrentUserSingleQuizAttempt(attempts[1].attemptId).status == PASSED.toString()
+    }
+
+    def "linking a completed quiz only backfills invite-only credit for learners with project access"() {
+        List<SkillsService> users = getRandomUserServices(3)
+        SkillsService admin = users[0]
+        SkillsService learnerWithAccess = users[1]
+        SkillsService approver = users[2]
+        Map quiz = createSimpleQuiz(admin, 1)
+        Map publicSkill = createSimpleProject(admin, 1)[0]
+        Map privateSkill = createSimpleProject(admin, 2)[0]
+        admin.configuredProjectAsInviteOnly(privateSkill.projectId)
+        admin.addProjectAdmin(privateSkill.projectId, learnerWithAccess.userName)
+        admin.addUserRole(approver.userName, privateSkill.projectId, RoleName.ROLE_PROJECT_APPROVER.toString())
+        Integer authorizedAttemptId = runQuizOrSurvey(learnerWithAccess, 1, 0, false)
+        Integer approverAttemptId = runQuizOrSurvey(approver, 1, 0, false)
+        Map authorizedCompletion = learnerWithAccess.completeQuizAttempt(quiz.quizId, authorizedAttemptId).body
+        Map approverCompletion = approver.completeQuizAttempt(quiz.quizId, approverAttemptId).body
+        assert authorizedCompletion.passed && approverCompletion.passed
+
+        when:
+        associate(admin, publicSkill, quiz)
+        associate(admin, privateSkill, quiz)
+
+        then:
+        learnerWithAccess.getSkillsSummaryForCurrentUser(privateSkill.projectId).points == 100
+        admin.getSkillSummary(approver.userName, privateSkill.projectId).points == 0
+        approver.getSkillsSummaryForCurrentUser(publicSkill.projectId).points == 100
+
+        and:
+        Integer skillRefId = skillDefRepo.findByProjectIdAndSkillIdAndType(privateSkill.projectId, privateSkill.skillId, SkillDef.ContainerType.Skill).id
+        String approverId = admin.getUsername(approver.userName).toLowerCase(Locale.ROOT)
+        Date completionDay = StartDateUtil.computeStartDate(Date.from(Instant.parse(approverCompletion.completed)), EventType.DAILY)
+        userPerformedSkillRepo.findSkillEventIds(approverId, [skillRefId]).isEmpty()
+        userEventsRepo.findByUserIdAndSkillRefIdAndEventTimeAndEventType(approverId, skillRefId, completionDay, EventType.DAILY) == null
+        userAchievedRepo.findAllByUserIdAndProjectIdAndSkillId(approverId, privateSkill.projectId, privateSkill.skillId).isEmpty()
+    }
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def "a learner-session token awards shared quiz credit only in projects the learner can access"() {
+        List<SkillsService> users = getRandomUserServices(3)
+        SkillsService admin = users[0]
+        SkillsService member = users[1]
+        SkillsService nonMember = users[2]
+        Map quiz = createSimpleQuiz(admin, 1)
+        Map publicSkill = createSimpleProject(admin, 1)[0]
+        Map privateSkill = createSimpleProject(admin, 2)[0]
+        admin.configuredProjectAsInviteOnly(privateSkill.projectId)
+        String inviteEmail = 'shared-quiz-invite@email.foo'
+        admin.inviteUsersToProject(privateSkill.projectId, [validityDuration: 'PT5M', recipients: [inviteEmail]])
+        WaitFor.wait { EmailUtils.getEmails(greenMail).any { it.recipients.contains(inviteEmail) } }
+        EmailUtils.EmailRes invite = EmailUtils.getEmails(greenMail).find { it.recipients.contains(inviteEmail) }
+        member.joinProject(privateSkill.projectId, extractInviteFromEmail(invite.html))
+        associate(admin, publicSkill, quiz)
+        associate(admin, privateSkill, quiz)
+
+        when:
+        List<Map> runs = [member, nonMember].collect { SkillsService learner ->
+            ResponseEntity<String> tokenResponse = learner.wsHelper.rawGet("api/projects/${publicSkill.projectId}/token", [:])
+            assert tokenResponse.statusCode == HttpStatus.OK
+            String token = new JsonSlurper().parseText(tokenResponse.body).access_token
+            learner.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${token}"
+            try {
+                Integer attemptId = runQuizOrSurvey(learner, 1, 0, false)
+                Map completion = learner.completeQuizAttempt(quiz.quizId, attemptId).body
+                Map attemptDetails = learner.getCurrentUserSingleQuizAttempt(attemptId)
+                return [completion: completion, attemptDetails: attemptDetails]
+            } finally {
+                learner.wsHelper.restTemplateWrapper.authenticationToken = null
+            }
+        }
+
+        then:
+        Map memberRun = runs[0]
+        Map nonMemberRun = runs[1]
+        List<String> memberProjects = [publicSkill.projectId, privateSkill.projectId].sort()
+        List<String> nonMemberProjects = [publicSkill.projectId]
+        memberRun.completion.passed
+        nonMemberRun.completion.passed
+        memberRun.completion.associatedSkillResults*.projectId.sort() == memberProjects
+        nonMemberRun.completion.associatedSkillResults*.projectId == nonMemberProjects
+        memberRun.attemptDetails.associatedSkills*.projectId.sort() == memberProjects
+        nonMemberRun.attemptDetails.associatedSkills*.projectId == nonMemberProjects
+        member.getSingleSkillSummaryForCurrentUser(publicSkill.projectId, publicSkill.skillId).points == 100
+        member.getSingleSkillSummaryForCurrentUser(privateSkill.projectId, privateSkill.skillId).points == 100
+        nonMember.getSingleSkillSummaryForCurrentUser(publicSkill.projectId, publicSkill.skillId).points == 100
+        admin.getSingleSkillSummary(nonMember.userName, privateSkill.projectId, privateSkill.skillId).points == 0
     }
 
     def "get quiz attempts - invite-only project skills and community protected skills are not returned for unauthorized users"() {

@@ -98,6 +98,9 @@ class PortalWebSecurityHelper {
     @Autowired
     UserInfoService userInfoService
 
+    @Autowired
+    ProjectProxyAuthorizationManager projectProxyAuthorizationManager
+
     HttpSecurity configureHttpSecurity(HttpSecurity http) {
         // Wrap CORS, authentication, authorization, and MVC to log header-bearing rejections as well.
         http.addFilterBefore(new AdminAttributionLoggingFilter(adminAttributionProperties), CorsFilter.class)
@@ -144,6 +147,8 @@ class PortalWebSecurityHelper {
 
         http.authorizeHttpRequests((authorize) ->
             authorize
+                .requestMatchers(projectProxyAuthorizationManager).access(AuthorizationManagers.allOf(
+                        projectProxyAuthorizationManager, inviteOnlyProjectAuthorizationManager, userCommunityAuthorizationManager))
                 .requestMatchers(permitAllMatcher).permitAll()
                 .requestMatchers('/root/isRoot').hasAnyAuthority(RoleName.values().collect {it.name()}.toArray(new String[0]))
                 .requestMatchers('/root/**').access(hasAnyAuthorityPlus([inviteOnlyProjectAuthorizationManager, userCommunityAuthorizationManager], RoleName.ROLE_SUPER_DUPER_USER.name()))

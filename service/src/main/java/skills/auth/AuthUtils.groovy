@@ -66,6 +66,8 @@ class AuthUtils {
     private static final List<RequestMatcher> CROSS_PROJECT_REPORT_MATCHERS = [
             PathPatternRequestMatcher.pathPattern(HttpMethod.POST, CROSS_PROJECT_REPORT_PATH),
             PathPatternRequestMatcher.pathPattern(HttpMethod.PUT, CROSS_PROJECT_REPORT_PATH),
+            PathPatternRequestMatcher.pathPattern(HttpMethod.POST, CROSS_PROJECT_REPORT_PATH + '/validation/description'),
+            PathPatternRequestMatcher.pathPattern(HttpMethod.POST, CROSS_PROJECT_REPORT_PATH + '/validation/addPrefixToInvalidParagraphs'),
     ]
 
     private static final RequestMatcher RESOURCE_CREATION_MATCHER = new OrRequestMatcher([
@@ -75,8 +77,10 @@ class AuthUtils {
             '/app/badges/{id}',
     ].collect { String pattern -> (RequestMatcher) PathPatternRequestMatcher.pathPattern(pattern) })
 
+    static final String QUIZ_TOKEN_PROJECT = AuthUtils.name + '.quizTokenProject'
+
     static String getProjectIdForProtection(HttpServletRequest request) {
-        return getPathVariable(request, 'projectId', PROJECT_PROTECTION_MATCHERS)
+        return getPathVariable(request, 'projectId', PROJECT_PROTECTION_MATCHERS) ?: (String) request.getAttribute(QUIZ_TOKEN_PROJECT)
     }
 
     static String getCrossProjectReportDestination(HttpServletRequest request) {

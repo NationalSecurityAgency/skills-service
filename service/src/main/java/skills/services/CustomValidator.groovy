@@ -251,11 +251,12 @@ class CustomValidator {
         return new ValidationPattern(pattern: paragraphPatternToUse, message: paragraphValidationMsgToUse)
     }
 
-    ModifiedDescription addPrefixToInvalidParagraphs(String description, String prefix, String projectId=null, Boolean utilizeUserCommunityParagraphPatternByDefault = false, String quizId = null, String globalBadgeId = null) {
+    ModifiedDescription addPrefixToInvalidParagraphs(String description, String prefix, String projectId=null, Boolean utilizeUserCommunityParagraphPatternByDefault = false, String quizId = null, String globalBadgeId = null, Integer maxOutputLength = null) {
         assert prefix
         ParagraphValidator.InternalValidationResult result = new ParagraphValidator(new ParagraphValidator.InternalValidationRequest(
                 description: description,
                 prefix: prefix,
+                maxOutputLength: maxOutputLength,
                 validationPattern: getValidationPattern(projectId, quizId, globalBadgeId, utilizeUserCommunityParagraphPatternByDefault),
                 forceValidationPattern: forceValidationPattern,
         )).validateMarkdown()

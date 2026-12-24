@@ -312,60 +312,18 @@ class BatchOperationsTransactionalAccessor {
 
     @Transactional
     @Profile
-    void createSkillUserPointsFromPassedQuizzes(Integer quizRefId, Integer skillRefId) {
-        log.info("Creating UserPoints for users that passed the quiz: quizRefId=[{}], skillId=[{}]", quizRefId, skillRefId)
-        userPointsRepo.createSkillUserPointsFromPassedQuizzes(quizRefId, skillRefId, userCommunityService.userCommunityUserTagKey ?: '', userCommunityService.userCommunityUserTagValue ?: '')
-        log.info("Completed creating UserPoints for users that passed the quiz: quizRefId=[{}], skillId=[{}]", quizRefId, skillRefId)
+    void backfillQuizSkillCredit(Integer quizRefId, Integer skillRefId) {
+        log.info('Backfilling quiz credit: quizRefId=[{}], skillRefId=[{}]', quizRefId, skillRefId)
+        userPointsRepo.backfillQuizSkillCredit(quizRefId, skillRefId,
+                userCommunityService.userCommunityUserTagKey ?: '', userCommunityService.userCommunityUserTagValue ?: '')
     }
 
     @Transactional
     @Profile
-    void createSkillUserPointsFromPassedQuizzesForProject(String projectId) {
-        log.info("Creating UserPoints for users that passed the quiz: projectId=[{}]", projectId)
-        userPointsRepo.createSkillUserPointsFromPassedQuizzesForProject(projectId, userCommunityService.userCommunityUserTagKey ?: '', userCommunityService.userCommunityUserTagValue ?: '')
-        log.info("Completed creating UserPoints for users that passed the quiz: projectId=[{}]", projectId)
-    }
-
-
-    @Transactional
-    @Profile
-    void createUserPerformedEntriesFromPassedQuizzes(Integer quizRefId, Integer skillRefId) {
-        log.info("Creating UserPerformedSkills for users that passed the quiz: quizRefId=[{}], skillId=[{}]", quizRefId, skillRefId)
-        userPointsRepo.createUserPerformedEntriesFromPassedQuizzes(quizRefId, skillRefId, userCommunityService.userCommunityUserTagKey ?: '', userCommunityService.userCommunityUserTagValue ?: '')
-        log.info("Completed creating UserPerformedSkills for users that passed the quiz: quizRefId=[{}], skillId=[{}]", quizRefId, skillRefId)
-    }
-
-
-    @Transactional
-    @Profile
-    void createUserEventEntriesFromPassedQuizzes(Integer quizRefId, Integer skillRefId) {
-        log.info("Creating UserEvents for users that passed the quiz: quizRefId=[{}], skillId=[{}]", quizRefId, skillRefId)
-        userEventsRepo.createUserEventEntriesFromPassedQuizzes(quizRefId, skillRefId, userCommunityService.userCommunityUserTagKey ?: '', userCommunityService.userCommunityUserTagValue ?: '')
-        log.info("Completed creating UserEvents for users that passed the quiz: quizRefId=[{}], skillId=[{}]", quizRefId, skillRefId)
-    }
-
-    @Transactional
-    @Profile
-    void createUserPerformedEntriesFromPassedQuizzesForProject(String projectId) {
-        log.info("Creating UserPerformedSkills for users that passed the quiz: projectId=[{}]", projectId)
-        userPointsRepo.createUserPerformedEntriesFromPassedQuizzesForProject(projectId, userCommunityService.userCommunityUserTagKey ?: '', userCommunityService.userCommunityUserTagValue ?: '')
-        log.info("Completed creating UserPerformedSkills for users that passed the quiz: projectId=[{}]", projectId)
-    }
-
-    @Transactional
-    @Profile
-    void createUserAchievementsFromPassedQuizzes(Integer quizRefId, Integer skillRefId) {
-        log.info("Creating UserAchievements for users that passed the quiz: quizRefId=[{}], skillRefId=[{}]", quizRefId, skillRefId)
-        userPointsRepo.createUserAchievementsFromPassedQuizzes(quizRefId, skillRefId, userCommunityService.userCommunityUserTagKey ?: '', userCommunityService.userCommunityUserTagValue ?: '')
-        log.info("Completed creating UserAchievements for users that passed the quiz: quizRefId=[{}], skillRefId=[{}]", quizRefId, skillRefId)
-    }
-
-    @Transactional
-    @Profile
-    void createUserAchievementsFromPassedQuizzes(String projectId) {
-        log.info("Creating UserAchievements for users that passed the quiz: projectId=[{}]", projectId)
-        userPointsRepo.createUserAchievementsFromPassedQuizzesForProject(projectId, userCommunityService.userCommunityUserTagKey ?: '', userCommunityService.userCommunityUserTagValue ?: '')
-        log.info("Completed creating UserAchievements for users that passed the quiz: projectId=[{}]", projectId)
+    void backfillCopiedProjectQuizCredit(String projectId) {
+        log.info('Backfilling quiz credit for copied project [{}]', projectId)
+        userPointsRepo.backfillCopiedProjectQuizCredit(projectId,
+                userCommunityService.userCommunityUserTagKey ?: '', userCommunityService.userCommunityUserTagValue ?: '')
     }
 
     @Transactional

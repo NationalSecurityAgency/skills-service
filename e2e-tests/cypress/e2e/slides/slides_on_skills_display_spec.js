@@ -14,8 +14,68 @@
  * limitations under the License.
  */
 import './slides-commands';
+import { authenticateIframeWithProjectSecret, useIframeParentFixture } from '../../support/iframe-tests';
 
 describe('Slides Resize Tests', () => {
+
+    describe('slides in an embedded Skills Display', () => {
+        useIframeParentFixture();
+
+        it('renders and downloads the PDF from an explicitly shared prerequisite without a SkillTree session', () => {
+            cy.createProject(1);
+            cy.createSubject(1, 1);
+            cy.createSkill(1, 1, 1);
+            cy.createProject(2);
+            cy.createSubject(2, 1);
+            cy.createSkill(2, 1, 1);
+            cy.saveSlidesAttrs(2, 1, { file: 'test-slides-1.pdf' });
+            cy.addCrossProjectLearningPathItem(2, 1, 1, 1);
+
+            authenticateIframeWithProjectSecret('proj1', 'embedded-slides-learner');
+            cy.visit('/__e2e/skills-display-parent?delegatedAuth=true');
+            cy.wrapIframe().find('[data-cy="subjectTile-subj1"] [data-cy="subjectTileBtn"]').click();
+            cy.wrapIframe().find('[data-cy="skillProgress_index-0"] [data-cy="skillProgressTitle"]').click();
+            cy.wrapIframe().find('[data-cy="skillLink-proj2-skill1"]').click();
+            cy.wrapIframe().find('#text-layer').contains('Sample slides').should('be.visible');
+            cy.wrapIframe().find('[data-cy="currentSlideMsg"]').should('have.text', 'Slide 1 of 5');
+
+            cy.intercept({ method: 'GET', pathname: '/api/download/*', query: { alwaysReturnContentDispositionForPdf: 'true' } }).as('sharedPdfDownload');
+            cy.wrapIframe().find('[data-cy="slidesDownloadPdfBtn"]').should('be.enabled').click();
+            cy.wait('@sharedPdfDownload').then(({ response }) => {
+                expect(response.statusCode).to.eq(200);
+                expect(response.headers['content-disposition']).to.include('attachment; filename="test-slides-1.pdf"');
+            });
+        });
+
+        it('renders and downloads the PDF from a cross-project global badge requirement without a SkillTree session', () => {
+            cy.createProject(1);
+            cy.createSubject(1, 1);
+            cy.createSkill(1, 1, 1);
+            cy.createProject(2);
+            cy.createSubject(2, 1);
+            cy.createSkill(2, 1, 2);
+            cy.saveSlidesAttrs(2, 2, { file: 'test-slides-2.pdf' });
+
+            cy.loginAsRootUser();
+            cy.createGlobalBadge(1);
+            cy.assignSkillToGlobalBadge(1, 1, 1);
+            cy.assignSkillToGlobalBadge(1, 2, 2);
+            cy.enableGlobalBadge(1);
+
+            authenticateIframeWithProjectSecret('proj1', 'embedded-badge-slides-learner');
+            cy.visit('/__e2e/skills-display-parent?delegatedAuth=true');
+            cy.wrapIframe().find('[data-cy="myBadgesBtn"]').click();
+            cy.wrapIframe().find('[data-cy="badgeDetailsLink_globalBadge1"]').click();
+            cy.wrapIframe().find('[data-cy="skillProgressTitle-skill2=globalBadge1"] [data-cy="skillProgressTitle"]').click();
+            cy.wrapIframe().find('#text-layer').contains('Two Slides').should('be.visible');
+            cy.wrapIframe().find('[data-cy="currentSlideMsg"]').should('have.text', 'Slide 1 of 2');
+
+            cy.wrapIframe().find('[data-cy="slidesDownloadPdfBtn"]').should('be.enabled').click();
+            cy.fixture('test-slides-2.pdf', 'base64').then((expectedPdf) => {
+                cy.readFile('cypress/downloads/test-slides-2.pdf', 'base64').should('eq', expectedPdf);
+            });
+        });
+    });
 
     it('display slides on skill page', () => {
         cy.viewport(1500, 1600);

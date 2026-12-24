@@ -32,6 +32,7 @@ import skills.auth.UserInfoService
 import skills.controller.exceptions.ErrorCode
 import skills.controller.exceptions.SkillException
 import skills.controller.exceptions.SkillExceptionBuilder
+import skills.controller.exceptions.SkillsValidator
 import skills.quizLoading.QuizRunService
 import skills.services.LockingService
 import skills.services.CatalogParticipantBackfillService
@@ -39,12 +40,14 @@ import skills.services.SelfReportingService
 import skills.services.UserEventService
 import skills.services.admin.SkillCatalogService
 import skills.services.admin.SkillsGroupAdminService
+import skills.services.attributes.ExpirationAttrs
 import skills.services.attributes.SkillAttributeService
 import skills.services.events.pointsAndAchievements.PointsAndAchievementsHandler
 import skills.services.userActions.UserActionsHistoryService
 import skills.storage.model.*
 import skills.storage.repos.*
 import skills.tasks.TaskSchedulerService
+import skills.tasks.config.TaskConfig
 import skills.utils.InputSanitizer
 
 import static skills.services.events.CompletionItem.CompletionItemType
@@ -67,6 +70,9 @@ class SkillEventsTransactionalService {
 
     @Autowired
     SkillEventsSupportRepo skillEventsSupportRepo
+
+    @Autowired
+    ReportingSkillResolver reportingSkillResolver
 
     @Autowired
     UserAchievedLevelRepo achievedLevelRepo
@@ -121,6 +127,9 @@ class SkillEventsTransactionalService {
 
     @Autowired
     SkillAttributeService skillAttributeService
+
+    @Autowired
+    TaskConfig taskConfig
 
     @Autowired
     UserActionsHistoryService userActionsHistoryService
@@ -208,6 +217,9 @@ class SkillEventsTransactionalService {
         assert projectId
         assert skillId
 
+        String contextProjectId = approvalParams.contextProjectId ?: projectId
+        boolean crossProjectReport = contextProjectId != projectId
+
         if (authMode !== AuthMode.PKI && approvalParams.forAnotherUser) {
             if (!userId.equalsIgnoreCase(InputSanitizer.sanitizeNoSafeList(userId))) {
                 SkillException e = new SkillException("Provided userId [${userId}]is not the supported format.", projectId, skillId, ErrorCode.BadParam)
@@ -222,14 +234,6 @@ class SkillEventsTransactionalService {
         if (skillDefinition.enabled != null && !Boolean.valueOf(skillDefinition.enabled)) {
             throw new SkillException("Cannot report skill events for a skill that is disabled.", projectId, skillId, ErrorCode.ReadOnlySkill)
         }
-        if (Boolean.valueOf(skillDefinition.readOnly) && !skillDefinition.selfReportingType) {
-            throw new SkillException("Skills imported from the catalog can only be reported if the original skill is configured for Self Reporting", projectId, skillId, ErrorCode.ReadOnlySkill)
-        }
-        if (!approvalParams.isFromPassingQuiz && skillDefinition.selfReportingType == SkillDef.SelfReportingType.Quiz) {
-            SkillException e = new SkillException("Cannot report skill events directly to a quiz-based skill. Can only achieve by completing quiz/survey.", projectId, skillId, ErrorCode.SkillEventForQuizSkillIsNotAllowed)
-            e.doNotRetry = true
-            throw e;
-        }
         if (skillDefinition.selfReportingType && skillDefinition.copiedFrom != null) {
             if (approvalParams?.doNotRequireApproval) {
                 throw new SkillException("doNotRequireApproval property is not allowed for imported skills", projectId, skillId, ErrorCode.AccessDenied);
@@ -242,8 +246,31 @@ class SkillEventsTransactionalService {
             skillId = skillDefinition.skillId
         }
 
+        SkillDef.SelfReportingType reportingType = skillDefinition.selfReportingType
+        if (crossProjectReport && (!requestedSkill.selfReportingType || !reportingType)) {
+            throw new SkillException('Cross-project skill events can only be reported for self-reportable skills.',
+                    requestedSkill.projectId, requestedSkill.skillId, ErrorCode.ReadOnlySkill)
+        }
+        if (Boolean.valueOf(requestedSkill.readOnly) && (!requestedSkill.selfReportingType || !reportingType)) {
+            throw new SkillException('Skills imported from the catalog can only be reported if the original skill is configured for Self Reporting',
+                    requestedSkill.projectId, requestedSkill.skillId, ErrorCode.ReadOnlySkill)
+        }
+        if (!approvalParams.isFromPassingQuiz && (requestedSkill.selfReportingType == SkillDef.SelfReportingType.Quiz ||
+                reportingType == SkillDef.SelfReportingType.Quiz)) {
+            SkillException e = new SkillException("Cannot report skill events directly to a quiz-based skill. Can only achieve by completing quiz/survey.", projectId, skillId, ErrorCode.SkillEventForQuizSkillIsNotAllowed)
+            e.doNotRetry = true
+            throw e
+        }
+        if (crossProjectReport && skillDefRepo.readAndLockSelfReportingType(skillDefinition.id) != reportingType.name()) {
+            throw new SkillException('The skill self-reporting type changed. Please report the skill again.', projectId, skillId, ErrorCode.BadParam)
+        }
+
         boolean requiresApproval = !approvalParams.disableChecks && !approvalParams.doNotRequireApproval &&
                 skillDefinition.getSelfReportingType() == SkillDef.SelfReportingType.Approval
+        // A catalog export shares the skill even when its source project is invite-only.
+        // A learner may self-report through a finalized import, including with the importing
+        // project's token for that learner. The source skill's approval rules still apply.
+        // Source admin access is required to report for another learner or explicitly change a performance date.
         if ((approvalParams.forAnotherUser || approvalParams.bulkReportForAnotherUser || approvalParams.updatePerformedOn) &&
                 !requestedSkill.projectId.equalsIgnoreCase(projectId)) {
             UserInfo caller = userInfoService.currentUser
@@ -253,7 +280,8 @@ class SkillEventsTransactionalService {
                         'Only admins of the native skill project can report an imported skill for another user')
             }
         }
-        Boolean isMotivationalSkill = skillAttributeService.isMotivationalSkill(projectId, skillId)
+        ExpirationAttrs expirationAttrs = skillAttributeService.getExpirationAttrs(projectId, skillId)
+        boolean isMotivationalSkill = expirationAttrs.hasValidDailyExpiration()
         boolean allowRepeatPerformance = isMotivationalSkill || approvalParams.updatePerformedOn
         SkillEventResult res = new SkillEventResult(projectId: projectId, skillId: skillId, name: skillDefinition.name, selfReportType: skillDefinition.getSelfReportingType()?.toString(), userId: userId)
 
@@ -265,7 +293,9 @@ class SkillEventsTransactionalService {
             // record event should happen AFTER the lock OR if it does not need the lock;
             // otherwise there is a chance of a deadlock (although unlikely); this can happen because record event
             // mutates the row - so that row is locked in addition to the explicit lock
-            recordEvent(skillDefinition, requestedSkill, userId, skillDate)
+            if (approvalParams.recordUnappliedReport) {
+                recordEvent(skillDefinition, requestedSkill, userId, skillDate)
+            }
 
             res.skillApplied = checkRes.skillApplied
             res.explanation = checkRes.explanation
@@ -276,7 +306,7 @@ class SkillEventsTransactionalService {
          * Check if skill needs to be applied, if so then we'll need to db-lock to enforce cross-service lock;
          * once transaction is locked must redo all of the checks
          */
-        if (requiresApproval) {
+        if (requiresApproval && !crossProjectReport) {
             // Match the edit's definition-before-learner lock order.
             if (skillDefRepo.readAndLockSelfReportingType(skillDefinition.id) != SkillDef.SelfReportingType.Approval.name()) {
                 throw new SkillException('The skill self-reporting type changed. Please report the skill again.',
@@ -297,7 +327,7 @@ class SkillEventsTransactionalService {
             }
         }
         if (!checkRes.skillApplied) {
-            if (!requiresApproval) {
+            if (!requiresApproval && approvalParams.recordUnappliedReport) {
                 recordEvent(skillDefinition, requestedSkill, userId, skillDate)
             }
             res.skillApplied = checkRes.skillApplied
@@ -307,14 +337,21 @@ class SkillEventsTransactionalService {
 
         if (requiresApproval) {
             checkRes = selfReportingService.requestApproval(userId, skillDefinition, skillDate.date,
-                    approvalParams.approvalRequestedMsg, approvalParams.updatePerformedOn)
+                    approvalParams.approvalRequestedMsg, approvalParams.updatePerformedOn, contextProjectId.equalsIgnoreCase(projectId))
             res.skillApplied = checkRes.skillApplied
             res.explanation = checkRes.explanation
             return res
         }
 
         applySkill(skillDefinition, requestedSkill, skillId, userId, skillDate, numExistingSkills, atMaxPoints, isMotivationalSkill, res)
-        recordEvent(skillDefinition, requestedSkill, userId, skillDate)
+        if (isMotivationalSkill && res.mostRecentlyPerformedOn) {
+            res.daysOfInactivityBeforeExp = expirationAttrs.every
+            Date expirationDate = res.mostRecentlyPerformedOn + expirationAttrs.every
+            res.expirationDate = taskConfig.getExpireUserAchievementsTaskExecutionTime(expirationDate.toInstant())?.toDate()
+        }
+        if (res.skillApplied || approvalParams.recordUnappliedReport) {
+            recordEvent(skillDefinition, requestedSkill, userId, skillDate)
+        }
         return res
     }
 
@@ -329,6 +366,9 @@ class SkillEventsTransactionalService {
             if (userPerformedSkill.performedOn.before(skillDate.date)) {
                 userPerformedSkill.performedOn = skillDate.date
                 performedSkillRepository.save(userPerformedSkill)
+                UserPerformedSkillRepo.SkillCreditDates dates = performedSkillRepository.findSkillCreditDates(userId, [skillDefinition.id]).find()
+                res.achievedOn = dates?.achievedOn
+                res.mostRecentlyPerformedOn = dates?.performedOn
                 scheduleImportedSkills(skillDefinition, userId, skillDate, true, isMotivationalSkill)
                 if (isMotivationalSkill) {
                     expiredUserAchievementRepo.resetExpirationNotificationState(skillDefinition.id, userId)
@@ -349,6 +389,10 @@ class SkillEventsTransactionalService {
                 skillId: skillId, projectId: skillDefinition.projectId,
                 performedOn: skillDate.date, skillRefId: skillDefinition.id)
         savePerformedSkill(performedSkill, requestedSkill)
+        if (isMotivationalSkill) {
+            res.mostRecentlyPerformedOn = firstLocalAward ? skillDate.date :
+                    performedSkillRepository.findLatestPerformedOn(skillDefinition.id, userId).orElse(null)
+        }
 
         res.pointsEarned = skillDefinition.pointIncrement
         res.totalPointsEarned = ((int)numExistingSkills + 1) * skillDefinition.pointIncrement
@@ -488,13 +532,38 @@ class SkillEventsTransactionalService {
 
     @Profile
     SkillDefMin resolveReportingSkill(SkillDefMin skill) {
-        if (skill?.selfReportingType) {
-            // A reuse within the importing project points to the catalog copy first.
-            while (skill?.copiedFrom != null) {
-                skill = skillEventsSupportRepo.findBySkillRefId(skill.copiedFrom)
-            }
+        return reportingSkillResolver.resolve(skill)
+    }
+
+    @Transactional(readOnly = true)
+    String getApprovalReportingProjectId(String userId, String projectId, String skillId) {
+        SkillDefMin requestedSkill = getSkillDef(userId, projectId, skillId)
+        return resolveApprovalReportingSkill(userId, requestedSkill).projectId
+    }
+
+    @Transactional(readOnly = true)
+    SkillDefMin findApprovalAttachmentDestination(String userId, String projectId, String skillId) {
+        SkillDefMin requestedSkill = skillEventsSupportRepo.findByProjectIdAndSkillIdAndType(projectId, skillId, SkillDef.ContainerType.Skill)
+        if (requestedSkill?.copiedFrom != null && requestedSkill.selfReportingType == SkillDef.SelfReportingType.Approval) {
+            return resolveApprovalReportingSkill(userId, requestedSkill)
         }
-        return skill
+        return null
+    }
+
+    private SkillDefMin resolveApprovalReportingSkill(String userId, SkillDefMin requestedSkill) {
+        String projectId = requestedSkill.projectId
+        String skillId = requestedSkill.skillId
+        SkillsValidator.isTrue(requestedSkill.enabled == null || Boolean.valueOf(requestedSkill.enabled),
+                'Cannot validate justification for a disabled skill', projectId, skillId)
+        SkillsValidator.isTrue(requestedSkill.selfReportingType == SkillDef.SelfReportingType.Approval,
+                'The skill must be configured for approval', projectId, skillId)
+        SkillDefMin reportingSkill = resolveReportingSkill(requestedSkill)
+        if (!reportingSkill) {
+            throw skillNotFound(userId, projectId, skillId, 'Failed to validate justification because the source skill does not exist.')
+        }
+        SkillsValidator.isTrue(reportingSkill.selfReportingType == SkillDef.SelfReportingType.Approval,
+                'The source skill must be configured for approval', projectId, skillId)
+        return reportingSkill
     }
 
     private boolean hasReachedMaxPoints(long numSkills, SkillDefMin skillDefinition) {

@@ -29,6 +29,8 @@ import skills.storage.repos.UserQuizQuestionAttemptRepo
 import spock.lang.IgnoreIf
 
 import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.ZoneId
 
 class QuizRunsSpecs extends DefaultIntSpec {
 
@@ -294,11 +296,11 @@ class QuizRunsSpecs extends DefaultIntSpec {
 
         def quizInfo = skillsService.getQuizInfo(quiz.quizId)
 
-        List<Date> dates = (0..3).collect {
-            def date = new Date() - it
-            date.set(hours: 14, minutes: 0, seconds: 0)
-            return date
-        }.reverse()
+        LocalDate today = LocalDate.now()
+        ZoneId zone = ZoneId.systemDefault()
+        List<Date> dates = (3..0).collect { int daysAgo ->
+            Date.from(today.minusDays(daysAgo).atTime(14, 0).atZone(zone).toInstant())
+        }
 
         List<String> users = getRandomUsers(10, true)
 

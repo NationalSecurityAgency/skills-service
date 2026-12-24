@@ -16,26 +16,34 @@
 package skills.auth.form.oauth2
 
 import org.apache.commons.lang3.StringUtils
-import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.annotation.Conditional
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException
+import org.springframework.security.oauth2.core.OAuth2Error
+import org.springframework.security.oauth2.core.oidc.IdTokenClaimNames
+import org.springframework.security.oauth2.core.oidc.user.OidcUser
 import org.springframework.security.oauth2.core.user.OAuth2User
 import org.springframework.stereotype.Component
 import skills.auth.SecurityMode
 import skills.auth.SkillsAuthorizationException
-import skills.auth.UserAuthService
 import skills.auth.UserInfo
 
 import jakarta.annotation.Resource
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 
 @Component
 @Conditional(SecurityMode.FormAuth)
 class OAuth2UserConverterService {
 
-    @Autowired
-    UserAuthService userAuthService
-
     @Resource(name='oauth2UserConverters')
     Map<String, OAuth2UserConverter> lookup = [:]
+
+    boolean hasReservedUserIdSuffix(String userId) {
+        String normalizedUserId = userId?.toLowerCase(Locale.ROOT)
+        return normalizedUserId != null && lookup.keySet().any { String providerId ->
+            normalizedUserId.endsWith("-${providerId}")
+        }
+    }
 
     UserInfo convert(String providerId, OAuth2User oAuth2User) {
         UserInfo userInfo
@@ -49,6 +57,31 @@ class OAuth2UserConverterService {
             throw new SkillsAuthorizationException("No OAuth2UserConverter configured for providerId [${providerId}]")
         }
         return userInfo
+    }
+
+    static boolean usesOidcIdentity(String providerId) {
+        return 'azure'.equalsIgnoreCase(providerId) || 'hydra'.equalsIgnoreCase(providerId)
+    }
+
+    static String oidcIdentity(String providerId, OAuth2User user) {
+        // Use the validated ID token, since profile claims and the configured name attribute can change.
+        if (!(user instanceof OidcUser)) {
+            throw invalidOidcProfile("OpenID Connect sign-in is required for ${providerId}")
+        }
+        String issuer = user.idToken.getClaimAsString(IdTokenClaimNames.ISS)
+        String subject = user.idToken.subject
+        if (StringUtils.isAnyBlank(issuer, subject) || issuer.contains('\n')) {
+            throw invalidOidcProfile("The ${providerId} ID token must contain a valid issuer and subject")
+        }
+
+        // The issuer cannot contain a newline, making this encoding unambiguous.
+        byte[] identity = (issuer + '\n' + subject).getBytes(StandardCharsets.UTF_8)
+        String digest = MessageDigest.getInstance('SHA-256').digest(identity).encodeHex().toString()
+        return "oidc-${digest}-${providerId.toLowerCase(Locale.ROOT)}"
+    }
+
+    private static OAuth2AuthenticationException invalidOidcProfile(String message) {
+        return new OAuth2AuthenticationException(new OAuth2Error('invalid_user_info_response', message, null))
     }
 
     static interface OAuth2UserConverter {
@@ -192,18 +225,18 @@ class OAuth2UserConverterService {
         String providerId = 'hydra'
         @Override
         UserInfo convert(String providerId, OAuth2User oAuth2User) {
-            String email = oAuth2User.getName()
-            List tokens = email.tokenize('@')
-            String username = tokens.first()
-            String firstName = username;
-            String lastName = StringUtils.substringBeforeLast(tokens.last(), '.')
-            assert email, "Error getting email attribute of oAuth2User [${oAuth2User}] from providerId [$providerId]"
-            assert username, "Error getting username attribute of oAuth2User [${oAuth2User}] from providerId [$providerId]"
-            assert firstName, "Error getting firstName attribute of oAuth2User [${oAuth2User}] from providerId [$providerId]"
-            assert lastName, "Error getting lastName attribute of oAuth2User [${oAuth2User}] from providerId [$providerId]"
-
+            String identity = oidcIdentity(providerId, oAuth2User)
+            String email = oAuth2User.attributes.get('email')
+            // Some Hydra installations supply an email as the principal name rather than an email claim.
+            if (!email && oAuth2User.name.contains('@')) {
+                email = oAuth2User.name
+            }
+            String displayName = oAuth2User.attributes.get('preferred_username') ?: StringUtils.substringBefore(email, '@')
+            String firstName = oAuth2User.attributes.get('given_name') ?: displayName
+            String lastName = oAuth2User.attributes.get('family_name') ?: StringUtils.substringBeforeLast(StringUtils.substringAfter(email, '@'), '.')
             return new UserInfo(
-                    username: "${username}-${providerId}",
+                    username: identity,
+                    usernameForDisplay: displayName ?: identity,
                     email:email,
                     firstName: firstName,
                     lastName: lastName,
@@ -250,19 +283,17 @@ class OAuth2UserConverterService {
         String providerId = 'azure'
         @Override
         UserInfo convert(String providerId, OAuth2User oAuth2User) {
+            String identity = oidcIdentity(providerId, oAuth2User)
             String firstName =  oAuth2User.attributes.get(FIRST_NAME)
             String lastName =  oAuth2User.attributes.get(LAST_NAME)
             String email =  oAuth2User.attributes.get(EMAIL)
-            List tokens = email.tokenize('@')
-            String username = tokens.first()
-
-            assert email, "Error getting email attribute of oAuth2User [${oAuth2User}] from providerId [$providerId]"
-            assert username, "Error getting username attribute of oAuth2User [${oAuth2User}] from providerId [$providerId]"
-            assert firstName, "Error getting firstName attribute of oAuth2User [${oAuth2User}] from providerId [$providerId]"
-            assert lastName, "Error getting lastName attribute of oAuth2User [${oAuth2User}] from providerId [$providerId]"
+            if (StringUtils.isAnyBlank(firstName, lastName, email)) {
+                throw invalidOidcProfile('First name, last name, and email must be available in your Azure profile')
+            }
 
             return new UserInfo(
-                    username: "${username}-${providerId}",
+                    username: identity,
+                    usernameForDisplay: StringUtils.substringBefore(email, '@'),
                     email:email,
                     firstName: firstName,
                     lastName: lastName,

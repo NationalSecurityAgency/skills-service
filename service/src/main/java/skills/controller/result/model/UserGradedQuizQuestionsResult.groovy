@@ -15,7 +15,7 @@
  */
 package skills.controller.result.model
 
-
+import com.fasterxml.jackson.annotation.JsonInclude
 import skills.storage.model.QuizDefParent
 import skills.storage.model.UserQuizAttempt
 
@@ -33,6 +33,7 @@ class UserGradedQuizQuestionsResult {
     Integer numQuestionsPassed
     Date started
     Date completed
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     String userTag
     Boolean questionsHidden
 

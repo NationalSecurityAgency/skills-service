@@ -70,6 +70,8 @@ class UserCommunityGlobalBadgeAuthSpecs extends DefaultIntSpec {
         }
         protectedBadge.enabled = true
         skillsService.updateGlobalBadge(protectedBadge)
+        File iconFile = new ClassPathResource('/dot2.png').getFile()
+        skillsService.uploadGlobalIcon(protectedBadge, iconFile, true)
 
         Map ordinaryBadge = createBadge(2, 2)
         skillsService.createGlobalBadge(ordinaryBadge)
@@ -91,6 +93,7 @@ class UserCommunityGlobalBadgeAuthSpecs extends DefaultIntSpec {
             assert initialBadges[0].projectLevelsAndSkillsSummaries[0].projectLevel.requiredLevel == 1
         }
         learner.getBadgeSummary(null, protectedProject.projectId, protectedBadge.badgeId, -1, true).badge == protectedBadge.name
+        learner.getCustomIconCssForGlobalBadge(protectedBadge.badgeId, protectedProject.projectId).startsWith(".${protectedBadge.badgeId}-dot2png {")
 
         when: 'remove only membership, leaving the saved projects and session unchanged'
         userTagRepo.deleteAll(userTagRepo.findAllByUserIdAndKey(learner.userName, 'dragons'))
@@ -99,6 +102,7 @@ class UserCommunityGlobalBadgeAuthSpecs extends DefaultIntSpec {
         learner.getMyProgressBadges()*.badgeId == [ordinaryBadge.badgeId]
         learner.getBadgeSummary(null, ordinaryProject.projectId, ordinaryBadge.badgeId, -1, true).badge == ordinaryBadge.name
         validateForbidden { learner.getCustomIconCssForGlobalBadge(protectedBadge.badgeId) }
+        validateForbidden { learner.getCustomIconCssForGlobalBadge(protectedBadge.badgeId, protectedProject.projectId) }
         validateForbidden { learner.getBadgeSummary(null, protectedProject.projectId, protectedBadge.badgeId, -1, true) }
         validateForbidden { learner.getBadgeDescriptions(protectedProject.projectId, protectedBadge.badgeId, true) }
         validateForbidden { learner.getSingleSkillSummaryForCurrentUser(protectedProject.projectId, protectedSkill.skillId) }

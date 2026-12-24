@@ -1465,6 +1465,10 @@ Cypress.Commands.add('loginBySingleSignOn', (projId = 'proj1') => {
             } else {
                 cy.log('Received Skills token, already authenticated with OAuth provider.');
             }
+        }).then(() => {
+            cy.request('http://localhost:8080/app/userInfo').its('body.userId').should('be.a', 'string').then((userId) => {
+                Cypress.expose('proxyUser', userId)
+            });
         })
     });
 });
@@ -1954,7 +1958,7 @@ Cypress.Commands.add('validateMarkdownViewerText', (selector, expectedLinesArr) 
 
 Cypress.Commands.add('validateMarkdownEditorText', (selector, expectedLinesArr) => {
     cy.get(`${selector} .toastui-editor-ww-container .toastui-editor-contents`)
-        .then($el => {
+        .should($el => {
             const html = $el.html();
             const text = html.replace(/<\/p>/g, '\n').replace(/<[^>]*>/g, '').trim();
             const actualLines = text.split(/\n+/).filter(Boolean)

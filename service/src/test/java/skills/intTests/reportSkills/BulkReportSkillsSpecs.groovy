@@ -168,12 +168,13 @@ class BulkReportSkillsSpecs extends DefaultIntSpec {
         }
 
         when:
-        Map omitted = skillsService.bulkAddSkill(skill, [userId], repeatDate).body
-        Map disabled = skillsService.bulkAddSkill(skill, [userId], repeatDate, false).body
+        Map omitted = skillsService.bulkAddSkill(skill, [userId], repeatDate + 1).body
+        Map disabled = skillsService.bulkAddSkill(skill, [userId], repeatDate + 1, false).body
 
         then:
         omitted.userIdsNotAppliedCount == 1
         disabled.userIdsNotAppliedCount == 1
+        Instant.parse(learner.getSingleSkillSummaryForCurrentUser(projId, skill.skillId).mostRecentlyPerformedOn) == originalDates.last().toInstant()
         skillsService.getPerformedSkills(userId, projId).data.collect { Instant.parse(it.performedOn) }.sort() == originalDates*.toInstant()
 
         when:
@@ -181,6 +182,7 @@ class BulkReportSkillsSpecs extends DefaultIntSpec {
         Map duplicate = skillsService.bulkAddSkill(skill, [userId], repeatDate, true).body
         Map older = skillsService.bulkAddSkill(skill, [userId], firstDate + 1, true).body
         Map summary = learner.getSingleSkillSummaryForCurrentUser(projId, skill.skillId)
+        Map subjectSkill = learner.getSubjectSummaryForCurrentUser(projId, skill.subjectId).skills[0]
         Map performed = skillsService.getPerformedSkills(userId, projId)
 
         then:
@@ -191,6 +193,9 @@ class BulkReportSkillsSpecs extends DefaultIntSpec {
         older.userIdsNotAppliedCount == 1
         summary.points == occurrences * 100
         Instant.parse(summary.achievedOn) == originalDates.last().toInstant()
+        Instant.parse(summary.mostRecentlyPerformedOn) == repeatDate.toInstant()
+        Instant.parse(subjectSkill.achievedOn) == originalDates.last().toInstant()
+        Instant.parse(subjectSkill.mostRecentlyPerformedOn) == repeatDate.toInstant()
         performed.totalCount == occurrences
         performed.data.collect { Instant.parse(it.performedOn) }.sort() == (originalDates.drop(1) + repeatDate)*.toInstant()
         createService(users[1]).getSingleSkillSummaryForCurrentUser(projId, skill.skillId).points == 100
@@ -217,6 +222,7 @@ class BulkReportSkillsSpecs extends DefaultIntSpec {
         then:
         result.userIdsNotAppliedCount == 1
         pending.size() == 1
+        Instant.parse(learner.getSingleSkillSummaryForCurrentUser(projId, skill.skillId).mostRecentlyPerformedOn) == initialDate.toInstant()
         Instant.parse(skillsService.getPerformedSkills(userId, projId).data[0].performedOn) == initialDate.toInstant()
 
         when:
@@ -227,6 +233,7 @@ class BulkReportSkillsSpecs extends DefaultIntSpec {
         then:
         summary.points == 100
         Instant.parse(summary.achievedOn) == initialDate.toInstant()
+        Instant.parse(summary.mostRecentlyPerformedOn) == repeatDate.toInstant()
         performed.totalCount == 1
         Instant.parse(performed.data[0].performedOn) == repeatDate.toInstant()
     }

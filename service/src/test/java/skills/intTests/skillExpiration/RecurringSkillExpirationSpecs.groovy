@@ -209,6 +209,33 @@ class RecurringSkillExpirationSpecs extends DefaultIntSpec {
         interval << [300_000_000, Integer.MAX_VALUE]
     }
 
+    def "earning points for a daily skill reports the latest credit even when the final credit is backdated"() {
+        Map project = createProject()
+        Map subject = createSubject()
+        Map skill = createSkill(1, 1, 1, 0, 2, 0, 100)
+        SkillsService learner = createService(getRandomUsers(1).first())
+        skillsService.createProjectAndSubjectAndSkills(project, subject, [skill])
+        skillsService.saveSkillExpirationAttributes(project.projectId, skill.skillId,
+                [expirationType: ExpirationAttrs.DAILY, every: 30])
+        Date latestCredit = new Date() - 1
+        Date earlierCredit = latestCredit - 1
+        Instant expectedExpiration = taskConfig.getExpireUserAchievementsTaskExecutionTime((latestCredit + 30).toInstant())
+
+        when:
+        Map firstReport = skillsService.addSkill(skill, learner.userName, latestCredit).body
+        Map finalReport = skillsService.addSkill(skill, learner.userName, earlierCredit).body
+
+        then:
+        firstReport.pointsEarned == 100
+        firstReport.achievedOn == null
+        Instant.parse(firstReport.mostRecentlyPerformedOn) == latestCredit.toInstant()
+        finalReport.pointsEarned == 100
+        Instant.parse(finalReport.achievedOn) == latestCredit.toInstant()
+        Instant.parse(finalReport.mostRecentlyPerformedOn) == latestCredit.toInstant()
+        Instant.parse(finalReport.expirationDate) == expectedExpiration
+        finalReport.daysOfInactivityBeforeExp == 30
+    }
+
     def "stored daily interval #interval only affects learner summaries and credit renewal when valid"() {
         given:
         Map project = createProject()
@@ -246,7 +273,7 @@ class RecurringSkillExpirationSpecs extends DefaultIntSpec {
             Instant.parse(summary.achievedOn) == performedOn.toInstant()
             summary.isMotivationalSkill == active
             summary.daysOfInactivityBeforeExp == (active ? interval : 0)
-            (summary.mostRecentlyPerformedOn ? Instant.parse(summary.mostRecentlyPerformedOn) : null) == (active ? reportedOn.toInstant() : null)
+            Instant.parse(summary.mostRecentlyPerformedOn) == expectedPerformedOn.toInstant()
             (summary.expirationDate ? Instant.parse(summary.expirationDate) : null) == expectedExpiration
         }
 

@@ -22,6 +22,8 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
 import skills.controller.result.model.SkillTagRes
 import skills.services.DependencyValidator
+import skills.services.admin.SkillsDepsService
+import skills.services.admin.UserCommunityService
 import skills.services.admin.skillReuse.SkillReuseIdUtil
 import skills.services.settings.ClientPrefKey
 import skills.services.settings.ClientPrefService
@@ -35,7 +37,7 @@ import skills.storage.repos.QuizToSkillDefRepo
 import skills.storage.repos.SkillApprovalRepo
 import skills.storage.repos.SkillDefRepo
 import skills.storage.repos.SkillDefWithExtraRepo
-import skills.storage.repos.UserAchievedLevelRepo
+import skills.storage.repos.SkillRelDefRepo
 import skills.storage.repos.UserPerformedSkillRepo
 import skills.storage.repos.UserPointsRepo
 import skills.storage.repos.UserQuizAttemptRepo
@@ -83,7 +85,13 @@ class SubjectDataLoader {
     ExpiredUserAchievementRepo expiredUserAchievementRepo
 
     @Autowired
-    UserAchievedLevelRepo achievedLevelRepository
+    SkillsDepsService skillsDepsService
+
+    @Autowired
+    UserCommunityService userCommunityService
+
+    @Autowired
+    SkillRelDefRepo skillRelDefRepo
 
     static class SkillsAndPoints {
         SkillDef skillDef
@@ -109,6 +117,7 @@ class SubjectDataLoader {
         SkillAttributesDef attributes
         Date expiredOn
         Date achievedOn
+        Date mostRecentlyPerformedOn
         String approverUserIdForDisplay
     }
 
@@ -117,7 +126,8 @@ class SubjectDataLoader {
     }
 
     @Profile
-    SkillsData loadData(String userId,  String projectId, SkillDefParent skillDefWithExtra, Integer version = Integer.MAX_VALUE, List<SkillRelDef.RelationshipType> relationshipTypes) {
+    SkillsData loadData(String userId, String projectId, SkillDefParent skillDefWithExtra, Integer version = Integer.MAX_VALUE,
+                        List<SkillRelDef.RelationshipType> relationshipTypes, String originatingProject = null) {
         String skillId = skillDefWithExtra.skillId
         List<SkillDefAndUserPoints> childrenWithUserPoints = loadChildren(userId, projectId, skillId, relationshipTypes, version)
         childrenWithUserPoints = childrenWithUserPoints?.sort({ it.skillDef.displayOrder })
@@ -163,7 +173,7 @@ class SubjectDataLoader {
         skillsAndPoints = handleBadges(projectId, skillsAndPoints)
         skillsAndPoints = handleSkillTags(projectId, skillsAndPoints)
         skillsAndPoints = handleSkillQuizInfo(skillsAndPoints, userId)
-        skillsAndPoints = handleAchievements(projectId, userId, skillsAndPoints)
+        loadSkillCreditDates(projectId, userId, skillsAndPoints, skillDefWithExtra, originatingProject)
         skillsAndPoints = handleSkillExpirations(projectId, userId, skillsAndPoints)
 
         new SkillsData(childrenWithPoints: skillsAndPoints)
@@ -199,21 +209,34 @@ class SubjectDataLoader {
         return skillsAndPoints;
     }
 
-    private List<SkillsAndPoints> handleAchievements(String projectId, String userId, List<SkillsAndPoints> skillsAndPoints) {
-        if(projectId) {
-            List<String> skillIds = collectSkillIds(skillsAndPoints)
-            List<UserAchievement> achievedSkills = achievedLevelRepository.getAchievedDateByUserIdAndProjectIdAndSkillBatch(userId, projectId, skillIds)
-            if (achievedSkills) {
-                skillsAndPoints.each { it ->
-                    List<UserAchievement> achievements = achievedSkills.findAll{skill -> skill.skillId == it.skillDef.skillId}
-                    if(achievements) {
-                        achievements?.sort { skill -> skill.achievedOn }
-                        it.achievedOn = achievements.first()?.achievedOn
-                    }
+    private void loadSkillCreditDates(String projectId, String userId, List<SkillsAndPoints> skillsAndPoints,
+                                      SkillDefParent container, String originatingProject) {
+        List<SkillsAndPoints> skills = skillsAndPoints.findAll { it.skillDef.type == SkillDef.ContainerType.Skill } +
+                skillsAndPoints.collectMany { it.children }
+        if (!projectId && skills) {
+            // A scoped learner can read progress for accessible requirements of this published badge.
+            boolean canReadBadgeProgress = dependencyValidator.isScopedProxyForLearner(originatingProject, userId) &&
+                    skillRelDefRepo.isProjectInPublishedGlobalBadge(originatingProject, container.skillId) &&
+                    (!userCommunityService.isUserCommunityOnlyGlobalBadge(container.id) || userCommunityService.isUserCommunityMember(userId)) &&
+                    skillsDepsService.canAccessProject(originatingProject)
+            Map<String, Boolean> readableProgressByProject = [:]
+            skills = skills.findAll { SkillsAndPoints skill ->
+                readableProgressByProject.computeIfAbsent(skill.skillDef.projectId) { String owningProjectId ->
+                    skillsDepsService.canReadProjectProgress(owningProjectId, userId) ||
+                            (canReadBadgeProgress && skillsDepsService.canAccessProject(owningProjectId))
                 }
             }
         }
-        return skillsAndPoints
+        if (skills) {
+            List<Integer> skillRefIds = skills.collect { it.skillDef.id }.unique()
+            Map<Integer, UserPerformedSkillRepo.SkillCreditDates> datesBySkillRefId = userPerformedSkillRepo
+                    .findSkillCreditDates(userId, skillRefIds).collectEntries { [(it.skillRefId): it] }
+            skills.each { SkillsAndPoints skill ->
+                UserPerformedSkillRepo.SkillCreditDates dates = datesBySkillRefId[skill.skillDef.id]
+                skill.achievedOn = dates?.achievedOn
+                skill.mostRecentlyPerformedOn = dates?.performedOn
+            }
+        }
     }
 
     private List<SkillsAndPoints> handleSkillExpirations(String projectId, String userId, List<SkillsAndPoints> skillsAndPoints) {

@@ -43,7 +43,7 @@ class DownloadButton extends Button {
         // Trigger standard browser download
         const link = document.createElement('a');
         link.href = src;
-        link.download = filenameFromSrc || 'video.mp4';
+        link.download = this.options().filename || filenameFromSrc || 'video.mp4';
         link.target = '_blank';
         document.body.appendChild(link);
         link.click();

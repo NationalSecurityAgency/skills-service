@@ -16,8 +16,11 @@
 package skills.intTests.catalog
 
 import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsService
 import skills.storage.model.SkillApproval
@@ -25,6 +28,7 @@ import skills.storage.model.SkillDef
 import skills.storage.repos.SkillApprovalRepo
 import skills.storage.repos.SkillDefRepo
 import skills.storage.repos.UserPerformedSkillRepo
+import spock.lang.IgnoreIf
 
 import java.time.Instant
 
@@ -130,6 +134,37 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
     }
 
 
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def "a project token can claim imported Honor System credit without an invitation to the source project"() {
+        List<SkillsService> users = getRandomUserServices(3)
+        SkillsService sourceAdmin = users[0]
+        SkillsService importingAdmin = users[1]
+        SkillsService learner = users[2]
+        Map sourceProject = createProject(1)
+        Map importingProject = createProject(2)
+        Map importingSubject = createSubject(2, 1)
+        Map sourceSkill = createSkill(1, 1, 1, 0, 1, 0, 200) + [selfReportingType: SkillDef.SelfReportingType.HonorSystem]
+        sourceAdmin.createProjectAndSubjectAndSkills(sourceProject, createSubject(1, 1), [sourceSkill])
+        importingAdmin.createProjectAndSubjectAndSkills(importingProject, importingSubject, [createSkill(2, 1, 2, 0, 1, 0, 100)])
+        sourceAdmin.exportSkillToCatalog(sourceProject.projectId, sourceSkill.skillId)
+        importingAdmin.importSkillFromCatalogAndFinalize(importingProject.projectId, importingSubject.subjectId, sourceProject.projectId, sourceSkill.skillId)
+        sourceAdmin.configuredProjectAsInviteOnly(sourceProject.projectId)
+        assert sourceAdmin.canAccessProject(sourceProject.projectId, learner.userName) == false
+        participateInProject(importingProject.projectId, [learner.userName])
+        importingAdmin.setProxyCredentials(importingProject.projectId, importingAdmin.getClientSecret(importingProject.projectId))
+
+        when:
+        Map claim = importingAdmin.addSkillAsProxy([projectId: importingProject.projectId, skillId: sourceSkill.skillId], learner.userName).body
+        waitForAsyncTasksCompletion.waitForAllScheduleTasks()
+
+        then:
+        claim.skillApplied
+        claim.pointsEarned == 200
+        sourceAdmin.getUserStats(sourceProject.projectId, learner.userName).userTotalPoints == 200
+        learner.getSingleSkillSummaryForCurrentUser(importingProject.projectId, sourceSkill.skillId).points == 200
+        sourceAdmin.canAccessProject(sourceProject.projectId, learner.userName) == false
+    }
+
     def "#reportType reporting an imported Honor System skill for another learner requires native project admin access (invite only: #inviteOnly)"() {
         List<String> users = getRandomUsers(3)
         SkillsService sourceAdmin = createService(users[0])
@@ -194,11 +229,13 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
         importingAdmin.importSkillFromCatalogAndFinalize(importingProject.projectId, importingSubject.subjectId, sourceProject.projectId, sourceSkill.skillId)
 
         String reportingSkillId = sourceSkill.skillId
+        String reportingSubjectId = importingSubject.subjectId
         if (reused) {
             Map reuseSubject = createSubject(2, 2)
             importingAdmin.createSubject(reuseSubject)
             importingAdmin.reuseSkillInAnotherSubject(importingProject.projectId, sourceSkill.skillId, reuseSubject.subjectId)
             reportingSkillId = importingAdmin.getReusedSkills(importingProject.projectId, reuseSubject.subjectId).first().skillId
+            reportingSubjectId = reuseSubject.subjectId
         }
         participateInProject(importingProject.projectId, [importingAdmin.userName])
 
@@ -221,6 +258,11 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
         when:
         sourceAdmin.addProjectAdmin(sourceProject.projectId, importingAdmin.userName)
         Map result = importingAdmin.bulkAddSkill(requestedSkill, self, updatedDate, true).body
+        waitForAsyncTasksCompletion.waitForAllScheduleTasks()
+        Map summary = importingAdmin.getSingleSkillSummaryForCurrentUser(importingProject.projectId, reportingSkillId)
+        Map subjectSkill = importingAdmin.getSubjectSummaryForCurrentUser(importingProject.projectId, reportingSubjectId).skills.find {
+            it.skillId == reportingSkillId
+        }
 
         then:
         result.userIdsAppliedCount == 1
@@ -229,6 +271,10 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
         updated.totalCount == 1
         Instant.parse(updated.data.first().performedOn) == updatedDate.toInstant()
         importingAdmin.getSingleSkillSummaryForCurrentUser(sourceProject.projectId, sourceSkill.skillId).points == 200
+        Instant.parse(summary.achievedOn) == initialDate.toInstant()
+        Instant.parse(summary.mostRecentlyPerformedOn) == updatedDate.toInstant()
+        Instant.parse(subjectSkill.achievedOn) == initialDate.toInstant()
+        Instant.parse(subjectSkill.mostRecentlyPerformedOn) == updatedDate.toInstant()
 
         where:
         reused << [false, true]
@@ -408,6 +454,130 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
         true   | true            | 'InsufficientSubjectPoints'
     }
 
+    def "validate an imported skill's justification and prefix with the source rules"() {
+        List<SkillsService> users = getRandomUserServices(3)
+        SkillsService sourceAdmin = users[0]
+        SkillsService importingAdmin = users[1]
+        SkillsService learner = users[2]
+        SkillsService root = createRootSkillService()
+        root.saveUserTag(importingAdmin.userName, 'dragons', ['DivineDragon'])
+        root.saveUserTag(learner.userName, 'dragons', ['DivineDragon'])
+
+        Map sourceProject = createProject(1)
+        Map sourceSkill = createSkill(1, 1, 1, 0, 1, 0, 200) + [selfReportingType: SkillDef.SelfReportingType.Approval]
+        sourceAdmin.createProjectAndSubjectAndSkills(sourceProject, createSubject(1, 1), [sourceSkill])
+        sourceAdmin.exportSkillToCatalog(sourceProject.projectId, sourceSkill.skillId)
+
+        Map importingProject = createProject(2) + [enableProtectedUserCommunity: true]
+        Map importingSubject = createSubject(2, 1)
+        Map localSkill = createSkill(2, 1, 2, 0, 1, 0, 100) + [selfReportingType: SkillDef.SelfReportingType.Approval]
+        importingAdmin.createProjectAndSubjectAndSkills(importingProject, importingSubject, [localSkill])
+        importingAdmin.importSkillFromCatalogAndFinalize(importingProject.projectId, importingSubject.subjectId, sourceProject.projectId, sourceSkill.skillId)
+        sourceAdmin.configuredProjectAsInviteOnly(sourceProject.projectId)
+        assert !sourceAdmin.canAccessProject(sourceProject.projectId, learner.userName)
+
+        String reportPath = "api/projects/${importingProject.projectId}/skills/${sourceSkill.skillId}"
+        String validationPath = "${reportPath}/validation"
+        String validJustification = 'Training completed with divinedragon'
+        String mixedJustification = "jabberwocky\n\n${validJustification}"
+        Map protectedAttachment = importingAdmin.uploadAttachment('protected.pdf', 'Protected project content', importingProject.projectId, localSkill.skillId)
+        String justificationWithProtectedLink = "${validJustification}\n\n[protected.pdf](${protectedAttachment.href})"
+
+        when:
+        Map importedSkillSummary = learner.getSingleSkillSummaryForCurrentUser(importingProject.projectId, sourceSkill.skillId)
+        List<Map> subjectSkills = learner.getSkillSummary(null, importingProject.projectId, importingSubject.subjectId).skills
+
+        then:
+        importedSkillSummary.selfReporting.approvalProjectId == sourceProject.projectId
+        importedSkillSummary.selfReporting.justificationCommunityDescriptor == 'All Dragons'
+        subjectSkills.find { it.skillId == sourceSkill.skillId }.selfReporting.approvalProjectId == sourceProject.projectId
+        subjectSkills.find { it.skillId == localSkill.skillId }.selfReporting.approvalProjectId == importingProject.projectId
+        subjectSkills.find { it.skillId == sourceSkill.skillId }.selfReporting.justificationCommunityDescriptor == 'All Dragons'
+        subjectSkills.find { it.skillId == localSkill.skillId }.selfReporting.justificationCommunityDescriptor == 'Divine Dragon'
+
+        when:
+        ResponseEntity<String> invalid = learner.wsHelper.rawRequest(HttpMethod.POST, "${validationPath}/description", [value: 'jabberwocky'])
+        ResponseEntity<String> valid = learner.wsHelper.rawRequest(HttpMethod.POST, "${validationPath}/description", [value: validJustification])
+        ResponseEntity<String> protectedLink = learner.wsHelper.rawRequest(HttpMethod.POST, "${validationPath}/description",
+                [value: justificationWithProtectedLink])
+        ResponseEntity<String> prefixed = learner.wsHelper.rawRequest(HttpMethod.POST, "${validationPath}/addPrefixToInvalidParagraphs",
+                [value: mixedJustification, prefix: '(A) '])
+
+        then:
+        invalid.statusCode == HttpStatus.OK
+        !new JsonSlurper().parseText(invalid.body).valid
+        valid.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(valid.body).valid
+        protectedLink.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(protectedLink.body).msg == 'Attachment [protected.pdf] is not allowed to be copied'
+        prefixed.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(prefixed.body).newDescription.trim() == "(A) jabberwocky\n\n${validJustification}"
+        sourceAdmin.getApprovals(sourceProject.projectId, 5, 1, 'requestedOn', false).totalCount == 0
+
+        when:
+        ResponseEntity<String> submitted = learner.wsHelper.rawRequest(HttpMethod.POST, reportPath, [approvalRequestedMsg: validJustification])
+
+        then:
+        submitted.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(submitted.body).explanation == 'Skill was submitted for approval'
+        sourceAdmin.getApprovals(sourceProject.projectId, 5, 1, 'requestedOn', false).data*.requestMsg == [validJustification]
+    }
+
+    def "catalog imports cannot upload attachments but can submit justifications with links (reused: #reused)"() {
+        List<SkillsService> users = getRandomUserServices(3)
+        SkillsService sourceAdmin = users[0]
+        SkillsService importingAdmin = users[1]
+        SkillsService learner = users[2]
+        Map sourceProject = createProject(1)
+        Map importingProject = createProject(2)
+        Map importingSubject = createSubject(2, 1)
+        Map sourceSkill = createSkill(1, 1, 1, 0, 1, 0, 200) + [selfReportingType: SkillDef.SelfReportingType.Approval]
+        Map localSkill = createSkill(2, 1, 2, 0, 1, 0, 100) + [selfReportingType: SkillDef.SelfReportingType.Approval]
+        sourceAdmin.createProjectAndSubjectAndSkills(sourceProject, createSubject(1, 1), [sourceSkill])
+        importingAdmin.createProjectAndSubjectAndSkills(importingProject, importingSubject, [localSkill])
+        sourceAdmin.exportSkillToCatalog(sourceProject.projectId, sourceSkill.skillId)
+        importingAdmin.importSkillFromCatalogAndFinalize(importingProject.projectId, importingSubject.subjectId, sourceProject.projectId, sourceSkill.skillId)
+
+        String reportingSkillId = sourceSkill.skillId
+        if (reused) {
+            Map reuseSubject = createSubject(2, 2)
+            importingAdmin.createSubject(reuseSubject)
+            importingAdmin.reuseSkillInAnotherSubject(importingProject.projectId, sourceSkill.skillId, reuseSubject.subjectId)
+            reportingSkillId = importingAdmin.getReusedSkills(importingProject.projectId, reuseSubject.subjectId).first().skillId
+        }
+        sourceAdmin.configuredProjectAsInviteOnly(sourceProject.projectId)
+        assert !sourceAdmin.canAccessProject(sourceProject.projectId, learner.userName)
+
+        String filename = 'evidence.pdf'
+        String contents = 'Training completion evidence'
+        String reportPath = "api/projects/${importingProject.projectId}/skills/${reportingSkillId}"
+
+        when:
+        Map importUpload = learner.uploadApprovalAttachment(importingProject.projectId, reportingSkillId, filename, contents)
+        Map localUpload = learner.uploadApprovalAttachment(importingProject.projectId, localSkill.skillId, filename, contents)
+
+        then:
+        !importUpload.success
+        importUpload.errorCode == 'BadParam'
+        importUpload.explanation.contains('Attachment uploads are not available for cross-project approval requests.')
+        localUpload.success
+        localUpload.projectId == importingProject.projectId
+        localUpload.skillId == localSkill.skillId
+        learner.getSingleSkillSummaryForCurrentUser(importingProject.projectId, reportingSkillId).selfReporting.approvalProjectId == sourceProject.projectId
+
+        when:
+        String justification = "Training completed using the [course material](https://example.com/course).\n\n[${filename}](${localUpload.href})"
+        ResponseEntity<String> submitted = learner.wsHelper.rawRequest(HttpMethod.POST, reportPath, [approvalRequestedMsg: justification])
+
+        then:
+        submitted.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(submitted.body).explanation == 'Skill was submitted for approval'
+        sourceAdmin.getApprovals(sourceProject.projectId, 5, 1, 'requestedOn', false).data*.requestMsg == [justification]
+
+        where:
+        reused << [false, true]
+    }
+
     def "report self-report approval request on skill imported from catalog"() {
         def project1 = createProject(1)
         def project2 = createProject(2)
@@ -558,6 +728,54 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
         approvals4.each { assert it.getApproverActionTakenOn() != null }
     }
 
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def "a project token sees only its learner's approval history for a finalized catalog import"() {
+        List<SkillsService> users = getRandomUserServices(4)
+        SkillsService sourceAdmin = users[0]
+        SkillsService importingAdmin = users[1]
+        SkillsService learner = users[2]
+        SkillsService otherLearner = users[3]
+        Map sourceProject = createProject(1)
+        Map importingProject = createProject(2)
+        Map importingSubject = createSubject(2, 1)
+        Map sourceSkill = createSkill(1, 1, 1, 0, 1, 0, 200) + [selfReportingType: SkillDef.SelfReportingType.Approval]
+        sourceAdmin.createProjectAndSubjectAndSkills(sourceProject, createSubject(1, 1), [sourceSkill])
+        importingAdmin.createProjectAndSubjectAndSkills(importingProject, importingSubject, [createSkill(2, 1, 2, 0, 1, 0, 100)])
+        sourceAdmin.exportSkillToCatalog(sourceProject.projectId, sourceSkill.skillId)
+        importingAdmin.importSkillFromCatalogAndFinalize(importingProject.projectId, importingSubject.subjectId, sourceProject.projectId, sourceSkill.skillId)
+
+        String learnerRequest = 'Learner training completed'
+        String learnerFeedback = 'Please include the completion date'
+        String otherRequest = 'Other learner training completed'
+        String otherFeedback = 'Please attach the certificate'
+        sourceAdmin.addSkill(sourceSkill, learner.userName, new Date(), learnerRequest)
+        sourceAdmin.addSkill(sourceSkill, otherLearner.userName, new Date(), otherRequest)
+        List<Map> approvals = sourceAdmin.getApprovals(sourceProject.projectId, 5, 1, 'requestedOn', false).data
+        Integer learnerApprovalId = approvals.find { it.userId == learner.userName }.id
+        Integer otherApprovalId = approvals.find { it.userId == otherLearner.userName }.id
+        sourceAdmin.rejectSkillApprovals(sourceProject.projectId, [learnerApprovalId], learnerFeedback)
+        sourceAdmin.rejectSkillApprovals(sourceProject.projectId, [otherApprovalId], otherFeedback)
+        sourceAdmin.configuredProjectAsInviteOnly(sourceProject.projectId)
+        assert sourceAdmin.canAccessProject(sourceProject.projectId, learner.userName) == false
+        importingAdmin.setProxyCredentials(importingProject.projectId, importingAdmin.getClientSecret(importingProject.projectId))
+        String token = importingAdmin.wsHelper.getTokenForUser(learner.userName)
+
+        when:
+        Map subject = importingAdmin.wsHelper.proxyApiGet(token, "/projects/${importingProject.projectId}/subjects/${importingSubject.subjectId}/summary")
+        Map skill = importingAdmin.wsHelper.proxyApiGet(token, "/projects/${importingProject.projectId}/skills/${sourceSkill.skillId}/summary")
+
+        then:
+        Map status = subject.skills.find { it.skillId == sourceSkill.skillId }.selfReporting
+        status.type == 'Approval'
+        status.approvalId == learnerApprovalId
+        status.rejectedOn
+        status.message == learnerFeedback
+        skill.selfReporting.approvalId == learnerApprovalId
+        skill.approvalHistory*.eventStatus == ['Rejected', 'Approval Requested']
+        skill.approvalHistory*.userId == [learner.userName, learner.userName]
+        skill.approvalHistory*.description == [learnerFeedback, learnerRequest]
+    }
 
     def "skills display summary endpoints must return self-report approval status for imported skills"() {
         def project1 = createProject(1)

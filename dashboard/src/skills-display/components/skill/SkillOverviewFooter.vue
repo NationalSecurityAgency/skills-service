@@ -113,7 +113,7 @@ const removeRejection = () => {
   })
 }
 const firstReport = ref(skillInternal?.value?.points === 0);
-const isRetention = ref(false);
+const isRetention = computed(() => selfReport.value.res?.explanation.includes('Skill Achievement retained'))
 const errNotification = ref({
   enable: false,
   msg: ''
@@ -125,9 +125,7 @@ const reportSkill = (approvalRequestedMsg) => {
   requestApprovalLoading.value = true
 
   firstReport.value = skillInternal.value.points === 0;
-  isRetention.value = skillInternal.value.points === skillInternal.value.totalPoints
-  const crossProjId = skillInternal.value.crossProject ? skillInternal.value.projectId : null
-  skillsDisplayService.reportSkill(skillInternal.value.skillId, approvalRequestedMsg, crossProjId)
+  skillsDisplayService.reportSkill(skillInternal.value, approvalRequestedMsg)
     .then((res) => {
       if (res.explanation.includes('This skill was already submitted for approval and is still pending approval')
         || res.explanation.includes('This skill reached its maximum points')) {
@@ -154,7 +152,7 @@ const reportSkill = (approvalRequestedMsg) => {
           }
         }
         updateEarnedPoints(res)
-        if (res.explanation.includes('Skill Achievement retained')) {
+        if (isRetention.value) {
           // do not show skill expiration warnings after points were just earned
           skillState.nullifyExpirationDate(skillInternal.value.skillId)
         }
@@ -177,9 +175,9 @@ const reportSkill = (approvalRequestedMsg) => {
   })
 }
 const updateEarnedPoints = (res) => {
+  skillState.applySkillReport(skillInternal.value, res)
   if (res.pointsEarned > 0 || isMotivationalSkill.value) {
     log.trace(`Skill ${skillInternal.value.skillId} earned ${res.pointsEarned} points`)
-    skillState.addPoints(skillInternal.value.skillId, res.pointsEarned)
     if (skillsDisplayInfo.isSubjectPage?.value) {
       pointHistoryState.loadPointHistory(route.params.subjectId)
     }
@@ -306,8 +304,11 @@ const skillLabelLower = computed(() => attributes.skillDisplayNameLower)
               <i class="fas fa-traffic-light text-2xl" aria-hidden="true"></i>
             </div>
             <div class="flex-1" data-cy="requestApprovalAlert">
-              This {{ attributes.skillDisplayNameLower }}'s achievement expires <span class="font-semibold">{{ timeUtils.relativeTime(skillInternal.expirationDate) }}</span>, but your <span class="font-size-1">
-              <Tag severity="info">{{ numFormat.pretty(skillInternal.totalPoints) }}</Tag></span> {{ pluralize.plural(attributes.pointDisplayNameLower,  skillInternal.totalPoints) }} can be retained by submitting another <span class="font-size-1">approval</span> request.
+              <template v-if="skillInternal.expirationDate">
+                This {{ attributes.skillDisplayNameLower }}'s achievement expires <span class="font-semibold">{{ timeUtils.relativeTime(skillInternal.expirationDate) }}</span>, but your <span class="font-size-1">
+                <Tag severity="info">{{ numFormat.pretty(skillInternal.totalPoints) }}</Tag></span> {{ pluralize.plural(attributes.pointDisplayNameLower,  skillInternal.totalPoints) }} can be retained by submitting another <span class="font-size-1">approval</span> request.
+              </template>
+              <template v-else>You can submit another approval request.</template>
             </div>
             <div class="">
               <SkillsButton
@@ -392,7 +393,7 @@ const skillLabelLower = computed(() => attributes.skillDisplayNameLower)
             {{ pluralize.plural(attributes.pointDisplayName, selfReport.res.pointsEarned).toLowerCase() }}<span
             v-if="isCompleted"> and <b>completed</b> the {{ skillLabelLower }}</span>!
           </Message>
-          <Message v-if="isPointsEarned && isMotivationalSkill && !firstReport && isRetention" severity="success" icon="fas fa-birthday-cake">
+          <Message v-if="isPointsEarned && isMotivationalSkill && isRetention" severity="success" icon="fas fa-birthday-cake">
             Congratulations! You just retained your <Tag>{{ skillInternal.totalPoints }}</Tag> {{ pluralize.plural(attributes.pointDisplayNameLower, skillInternal.totalPoints) }}!
           </Message>
           <Message

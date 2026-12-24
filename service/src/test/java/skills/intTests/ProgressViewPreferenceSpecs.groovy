@@ -15,6 +15,7 @@
  */
 package skills.intTests
 
+import groovy.json.JsonSlurper
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
@@ -156,25 +157,58 @@ class ProgressViewPreferenceSpecs extends DefaultIntSpec {
     }
 
     @IgnoreIf({ env.SPRING_PROFILES_ACTIVE == 'pki' })
-    def "embedded configuration reads the bearer learner preference not the project owner's"() {
+    def "project-secret tokens do not receive the account progress view preference"() {
         Map project = SkillsFactory.createProject(1)
         skillsService.createProject(project)
+        skillsService.changeSetting(project.projectId, 'skills-display-compact-view-default',
+                [projectId: project.projectId, setting: 'skills-display-compact-view-default', value: 'true'])
         List<String> users = getRandomUsers(2)
         SkillsService learner = createService(users[0])
         learner.changeUserSettings([preference('compact')])
         skillsService.changeUserSettings([preference('expanded')])
-        skillsService.setProxyCredentials(project.projectId, skillsService.getClientSecret(project.projectId))
+        SkillsService projectClient = createService(skillsService.userName)
+        projectClient.setProxyCredentials(project.projectId, skillsService.getClientSecret(project.projectId))
 
         expect:
-        skillsService.getPublicClientDisplayConfigsAsProxy(project.projectId, users[0]).compactViewPreference == true
+        learner.getPublicClientDisplayConfigs().compactViewPreference == true
+        Map proxyConfig = projectClient.getPublicClientDisplayConfigsAsProxy(project.projectId, learner.userName)
+        proxyConfig.compactViewPreference == null
+        proxyConfig.compactViewDefault == true
         !userRepo.existsByUserIdIgnoreCase(users[1])
 
         when:
-        Map config = skillsService.getPublicClientDisplayConfigsAsProxy(project.projectId, users[1])
+        Map config = projectClient.getPublicClientDisplayConfigsAsProxy(project.projectId, users[1])
 
         then:
         config.compactViewPreference == null
         !userRepo.existsByUserIdIgnoreCase(users[1])
         skillsService.getPublicClientDisplayConfigs(project.projectId).compactViewPreference == false
+    }
+
+    @IgnoreIf({ env.SPRING_PROFILES_ACTIVE == 'pki' })
+    def "#tokenType tokens do not receive the account progress view preference without a project parameter"() {
+        Map project = SkillsFactory.createProject(1)
+        skillsService.createProject(project)
+        SkillsService learner = createService(getRandomUsers(1)[0])
+        learner.changeUserSettings([preference('compact')])
+        ResponseEntity<String> tokenResponse = tokenType == 'learner-session' ?
+                learner.wsHelper.rawGet("api/projects/${project.projectId}/token", [:]) :
+                skillsService.wsHelper.rawGet("admin/projects/${project.projectId}/token/${learner.userName}", [:])
+        assert tokenResponse.statusCode == HttpStatus.OK
+        String token = new JsonSlurper().parseText(tokenResponse.body).access_token
+        assert token
+        HttpHeaders headers = new HttpHeaders()
+        headers.setBearerAuth(token)
+
+        when:
+        ResponseEntity<Map> config = learner.requestWithHeaders('/public/clientDisplay/config', HttpMethod.GET, null, headers)
+
+        then:
+        config.statusCode == HttpStatus.OK
+        config.body.compactViewPreference == null
+        learner.getPublicClientDisplayConfigs().compactViewPreference == true
+
+        where:
+        tokenType << ['learner-session', 'admin-preview']
     }
 }

@@ -18,6 +18,7 @@ limitations under the License.
 import { ref, computed, nextTick, defineAsyncComponent, watch } from 'vue';
 import { useObjectUrl } from '@vueuse/core';
 import { useSkillsAnnouncer } from '@/common-components/utilities/UseSkillsAnnouncer.js';
+import { useHostedVideo } from '@/skills-display/services/UseHostedVideo.js';
 import { useSkillsDisplayService } from '@/skills-display/services/UseSkillsDisplayService.js'
 import { useSkillsDisplayAttributesState } from '@/skills-display/stores/UseSkillsDisplayAttributesState.js';
 import SkillsButton from '@/components/utils/inputForm/SkillsButton.vue';
@@ -44,7 +45,7 @@ const props = defineProps({
 const numFormat = useNumberFormat()
 const timeUtils = useTimeUtils()
 
-const emit = defineEmits(['points-earned'])
+const emit = defineEmits(['credit-applied'])
 const announcer = useSkillsAnnouncer()
 const pluralize = usePluralize()
 const attributes = useSkillsDisplayAttributesState()
@@ -84,8 +85,12 @@ const videoPlayerId = computed(() => `skillVideoFor-${props.skill.projectId}-${p
 const captionsBlob = ref(null)
 const captionsUrl = useObjectUrl(captionsBlob)
 const captionsLoading = ref(false)
-const shouldLoadCaptions = computed(() => !videoCollapsed.value && !props.isLocked &&
-  !!props.skill.videoSummary?.videoUrl && props.skill.videoSummary.hasCaptions)
+const videoVisible = computed(() => !videoCollapsed.value && !props.isLocked && !!props.skill.videoSummary?.videoUrl)
+const shouldLoadCaptions = computed(() => videoVisible.value && props.skill.videoSummary.hasCaptions)
+
+const { playableVideoUrl, videoFilename, videoLoading, videoUnavailable } = useHostedVideo(
+    () => videoVisible.value ? props.skill.videoSummary.videoUrl : null,
+)
 
 watch([shouldLoadCaptions, () => attributes.projectId, () => props.skill.skillId, sourceProjectId],
   async ([loadCaptions, , skillId, crossProjectId], _, onCleanup) => {
@@ -110,7 +115,8 @@ watch([shouldLoadCaptions, () => attributes.projectId, () => props.skill.skillId
 const videoConf = computed(() => {
   return {
     videoId: props.skill.skillId,
-    url: props.skill.videoSummary.videoUrl,
+    url: playableVideoUrl.value,
+    filename: videoFilename.value,
     videoType: props.skill.videoSummary.videoType ? props.skill.videoSummary.videoType : null,
     isAudio: props.skill.videoSummary.videoType ? props.skill.videoSummary.videoType.includes('audio/') : null,
     captionsUrl: captionsUrl.value,
@@ -165,7 +171,7 @@ const doReportSkill = (source = 'playback') => {
   }
   isReporting.value = true;
   nextTick(() => announcer.polite(`Saving your ${attributes.pointDisplayNameLower} credit.`));
-  return skillsDisplayService.reportSkill(props.skill.skillId, null, sourceProjectId.value, {
+  return skillsDisplayService.reportSkill(props.skill, null, {
     handleError: false,
     timeout: 30000,
   })
@@ -178,7 +184,7 @@ const doReportSkill = (source = 'playback') => {
         if (res.skillApplied) {
           justAchieved.value = true;
           reportedPoints.value = res.pointsEarned;
-          emit('points-earned', res.pointsEarned);
+          emit('credit-applied', res);
           nextTick(() => announcer.polite(reportedPoints.value > 0
               ? `Congratulations! You just earned ${reportedPoints.value} ${attributes.pointDisplayNamePlural} for ${props.skill.skill} ${attributes.skillDisplayNameLower}.`
               : 'Your completion has been saved successfully.'));
@@ -274,7 +280,11 @@ const pointsLbl = computed(() => pluralize.plural(attributes.pointDisplayNameLow
     <div v-if="!videoCollapsed && !isLocked">
       <div class="flex justify-center" :inert="pendingReport !== null">
         <div :class="{ 'flex-1' : !isConfiguredVideoSize }">
-          <skills-spinner v-if="captionsLoading" :is-loading="true" label="Loading video captions" />
+          <Message v-if="videoUnavailable" severity="warn" :closable="false" data-cy="skillVideoUnavailable">
+            The {{ videoConf.isAudio ? 'audio' : 'video' }} is unavailable.
+          </Message>
+           <skills-spinner v-else-if="videoLoading" :is-loading="true" label="Loading media" />
+          <skills-spinner v-else-if="captionsLoading" :is-loading="true" label="Loading video captions" />
           <video-player v-else
                         :key="videoPlayerId"
                         :video-player-id="videoPlayerId"

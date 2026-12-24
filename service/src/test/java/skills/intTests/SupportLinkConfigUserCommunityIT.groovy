@@ -18,9 +18,15 @@ package skills.intTests
 
 import groovy.util.logging.Slf4j
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpMethod
+import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
 import skills.SpringBootApp
 import skills.intTests.utils.DefaultIntSpec
+import skills.intTests.utils.SkillsFactory
 import skills.intTests.utils.SkillsService
+import spock.lang.IgnoreIf
 
 @Slf4j
 @SpringBootTest(properties = ['skills.config.ui.supportLink1=https://skilltreesupport.com',
@@ -74,5 +80,43 @@ class SupportLinkConfigUserCommunityIT extends DefaultIntSpec {
         pristineDragonsSupportLinks["supportLink3"] == "https://otherLink.com"
         pristineDragonsSupportLinks["supportLink3Label"] == "other link"
         pristineDragonsSupportLinks["supportLink3Icon"] == "fas fa-other"
+    }
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def "proxy config uses public community defaults while preserving the protected project's descriptor"() {
+        List<SkillsService> users = getRandomUserServices(2)
+        SkillsService owner = users[0]
+        SkillsService learner = users[1]
+        SkillsService rootUser = createRootSkillService()
+        rootUser.saveUserTag(owner.userName, 'dragons', ['DivineDragon'])
+        rootUser.saveUserTag(learner.userName, 'dragons', ['DivineDragon'])
+        Map project = SkillsFactory.createProject() + [enableProtectedUserCommunity: true]
+        owner.createProject(project)
+        owner.setProxyCredentials(project.projectId, owner.getClientSecret(project.projectId))
+        String token = owner.wsHelper.getTokenForUser(learner.userName)
+        assert token
+        HttpHeaders headers = new HttpHeaders()
+        headers.setBearerAuth(token)
+
+        when:
+        ResponseEntity<Map> publicConfig = learner.requestWithHeaders('/public/config', HttpMethod.GET, null, headers)
+        ResponseEntity<Map> displayConfig = learner.requestWithHeaders(
+                "/public/clientDisplay/config?projectId=${project.projectId}", HttpMethod.GET, null, headers)
+
+        then:
+        publicConfig.statusCode == HttpStatus.OK
+        publicConfig.body.currentUsersCommunityDescriptor == 'All Dragons'
+        !publicConfig.body.containsKey('userCommunityRestrictedDescriptor')
+        !publicConfig.body.keySet().any { String key -> key.startsWith('supportLink2') }
+        publicConfig.body.supportLink1 == 'https://skilltreesupport.com'
+        displayConfig.statusCode == HttpStatus.OK
+        displayConfig.body.currentUsersCommunityDescriptor == 'All Dragons'
+        displayConfig.body.projectUserCommunityDescriptor == 'Divine Dragon'
+
+        and:
+        Map directConfig = learner.getPublicConfigs()
+        directConfig.currentUsersCommunityDescriptor == 'Divine Dragon'
+        directConfig.supportLink2 == 'https://coollink.com'
+        learner.getPublicClientDisplayConfigs(project.projectId).currentUsersCommunityDescriptor == 'Divine Dragon'
     }
 }

@@ -16,8 +16,10 @@
 package skills.services
 
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.context.annotation.Lazy
 import org.springframework.stereotype.Service
 import skills.controller.result.model.ProjectProgressInitializationResult
+import skills.quizLoading.QuizRunService
 import skills.storage.accessors.ProjDefAccessor
 import skills.storage.model.ProjDef
 import skills.storage.model.ProjectParticipation.BackfillStatus
@@ -30,6 +32,7 @@ class ProjectParticipationService {
     @Autowired UserPerformedSkillRepo userPerformedSkillRepo
     @Autowired ProjDefAccessor projDefAccessor
     @Autowired CatalogParticipantBackfillService backfillService
+    @Autowired @Lazy QuizRunService quizRunService
 
     boolean isEligible(String projectId, String userId) {
         projectParticipationRepo.existsByProjectIdAndUserId(projectId, userId) ||
@@ -40,6 +43,9 @@ class ProjectParticipationService {
         ProjDef project = projDefAccessor.getProjDef(projectId)
         String canonicalProjectId = project.projectId
         String canonicalUserId = userId.toLowerCase(Locale.ROOT)
+        RetryUtil.retryPostgresDeadlockOnce("project quiz credit for project [${canonicalProjectId}]") {
+            quizRunService.backfillQuizCreditOnVisit(canonicalProjectId, canonicalUserId)
+        }
         BackfillStatus status = backfillService.touchEvaluatedVisit(canonicalProjectId, canonicalUserId)
         if (!status || status == BackfillStatus.NOT_REQUESTED) {
             status = RetryUtil.retryPostgresDeadlockOnce("project progress qualification for project [${canonicalProjectId}]") {

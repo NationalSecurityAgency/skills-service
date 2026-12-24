@@ -97,7 +97,7 @@ const activePointsColor = computed(() => {
                  :class="{ 'hover:bg-surface-50 focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-4 motion-safe:transition-colors dark:hover:bg-surface-800': !attributes.isSummaryOnly }">
         <div class="flex items-start gap-3">
           <span class="flex h-10 w-10 shrink-0 items-center justify-center" aria-hidden="true">
-            <i :class="[subject.iconClass, compactIconColor]" class="text-2xl sd-theme-subject-tile-icon" />
+            <i :class="[subject.iconClass, compactIconColor]" class="max-h-full max-w-full text-2xl sd-theme-subject-tile-icon" />
           </span>
           <div class="min-w-0 flex-1">
             <h3 class="line-clamp-2 text-xl leading-7 font-medium sd-theme-primary-color" :title="subject.subject">{{ subject.subject }}</h3>

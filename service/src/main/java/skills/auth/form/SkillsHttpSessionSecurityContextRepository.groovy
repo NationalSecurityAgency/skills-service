@@ -27,6 +27,7 @@ import org.springframework.security.core.context.DeferredSecurityContext
 import org.springframework.security.core.context.SecurityContext
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException
 import org.springframework.security.oauth2.core.user.OAuth2User
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken
 import org.springframework.security.web.context.HttpRequestResponseHolder
@@ -65,7 +66,7 @@ class SkillsHttpSessionSecurityContextRepository extends HttpSessionSecurityCont
             // Let the parent class actually get the SecurityContext from the HTTPSession first.
             Authentication auth = super.loadContext(requestResponseHolder)?.getAuthentication()
             if (auth) {
-                auth = convertAuthentication(auth)
+                auth = convertAuthentication(auth, requestResponseHolder.request)
                 context = SecurityContextHolder.createEmptyContext();
                 context.setAuthentication(auth)
             }
@@ -80,7 +81,7 @@ class SkillsHttpSessionSecurityContextRepository extends HttpSessionSecurityCont
                 SecurityContext context = super.loadDeferredContext(request).get()
                 Authentication auth = context?.getAuthentication()
                 if (auth) {
-                    auth = convertAuthentication(auth)
+                    auth = convertAuthentication(auth, request)
                     context = SecurityContextHolder.createEmptyContext();
                     context.setAuthentication(auth)
                 }
@@ -88,6 +89,19 @@ class SkillsHttpSessionSecurityContextRepository extends HttpSessionSecurityCont
             }
         }
         return new SupplierDeferredSecurityContext(supplier, SecurityContextHolder.getContextHolderStrategy());
+    }
+
+    private Authentication convertAuthentication(Authentication auth, HttpServletRequest request) {
+        try {
+            return convertAuthentication(auth)
+        } catch (OAuth2AuthenticationException e) {
+            if (auth instanceof JwtAuthenticationToken) {
+                throw e
+            }
+            log.debug('Rejected stored OAuth authentication: {}', e.error.errorCode)
+            request.getSession(false)?.invalidate()
+            return null
+        }
     }
 
     private Authentication convertAuthentication(Authentication auth) {
@@ -99,8 +113,13 @@ class SkillsHttpSessionSecurityContextRepository extends HttpSessionSecurityCont
         } else if (auth && auth instanceof OAuth2AuthenticationToken && auth.principal instanceof OAuth2User) {
             auth = oAuthUtils.convertToSkillsAuth(auth)
         } else if (auth && auth.principal instanceof UserInfo) {
-            // reload the granted_authorities for this skills user if loaded from the HTTP Session)
             UserInfo userInfo = auth.principal.clone()
+            // A profile update can persist the converted authentication. Recheck the account
+            // before accepting a session saved by an earlier version.
+            if (auth.credentials instanceof OAuth2AuthenticationToken) {
+                oAuthUtils.verifyStoredOAuthAccount((OAuth2AuthenticationToken) auth.credentials, userInfo.username)
+            }
+            // reload the granted_authorities for this skills user if loaded from the HTTP Session)
             auth = new UsernamePasswordAuthenticationToken(userInfo, auth.credentials, userInfo.authorities)
         }
         return auth
@@ -112,6 +131,10 @@ class SkillsHttpSessionSecurityContextRepository extends HttpSessionSecurityCont
             // do not store proxied authentication on the HttpSession
             nullSecurityContextRepository.saveContext(context, request, response)
         } else {
+            if (context.authentication instanceof OAuth2AuthenticationToken) {
+                // Let the OAuth login filter handle account conflicts before saving the session.
+                oAuthUtils.convertToSkillsAuth((OAuth2AuthenticationToken) context.authentication)
+            }
             super.saveContext(context, request, response)
         }
     }

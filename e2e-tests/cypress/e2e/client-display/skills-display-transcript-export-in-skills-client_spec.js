@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 const { rmdirSync } = require('fs');
+import { authenticateIframeWithProjectSecret, useIframeParentFixture } from '../../support/iframe-tests';
 
 describe('Transcript export in skills-client tests', () => {
 
@@ -27,26 +28,20 @@ describe('Transcript export in skills-client tests', () => {
     }
   };
 
-  let user
-  beforeEach(() => {
-    deleteDownloadDir()
-    const userInfo = {
-      'first': 'Joe',
-      'last': 'Doe',
-      'nickname': 'Joe Doe'
-    }
-    cy.request('POST', '/app/userInfo', userInfo)
-    user = Cypress.expose('proxyUser')
-    const userIdInFileName = Cypress.expose('oauthMode') ? 'foo' : user
-    const buildPath = (projName) => {
-      const cleanUpRegex = /[^a-zA-Z0-9@.()\s]/g
-      return `cypress/downloads/${projName.replace(cleanUpRegex, '')} - ${userInfo.nickname} (${userIdInFileName}) - Transcript.pdf`
-    }
-    Cypress.Commands.add("readTranscript", (projName) => {
-      const pathToPdf = buildPath(projName)
-      return cy.readPdf(pathToPdf)
-    });
-  })
+  beforeEach(deleteDownloadDir)
+
+  const readTranscriptWithDisplayId = (projName, displayId) => {
+    const cleanUpRegex = /[^a-zA-Z0-9@.()\s]/g
+    const pathToPdf = `cypress/downloads/${projName.replace(cleanUpRegex, '')} - ${displayId.replace(cleanUpRegex, '')} - Transcript.pdf`
+    return cy.readPdf(pathToPdf)
+  }
+
+  const readTranscript = (projName) => {
+    return cy.request('/app/userInfo').then(({ body: userInfo }) => {
+      const displayId = userInfo.userIdForDisplay?.trim() || userInfo.userId
+      return readTranscriptWithDisplayId(projName, displayId)
+    })
+  }
 
   const expectedHeaderAndFooter = 'For All Dragons enjoyment'
   const expectedHeaderAndFooterCommunityProtected = 'For Divine Dragon enjoyment'
@@ -55,15 +50,26 @@ describe('Transcript export in skills-client tests', () => {
     return text.replace(/\n/g, '')
   }
 
-  it('ability to export transcript', () => {
+  it('exports a transcript using the learner’s display ID', () => {
+    const oauthMode = Cypress.expose('oauthMode')
+    const learnerId = oauthMode ? Cypress.expose('proxyUser') : 'transcript-learner@skills.org'
+    const displayId = 'Transcript Learner'
     const projName = 'Has Subject and Skills'
+    if (!oauthMode) {
+      cy.register(learnerId, 'password', false, displayId)
+      cy.loginAsAdminUser()
+    }
     cy.createProject(1, { name: projName })
     cy.createSubject(1)
     cy.createSkill(1, 1, 1)
     cy.createSkill(1, 1, 2)
     cy.createSkill(1, 1, 3)
 
-    cy.reportSkill(1, 1, user, 'now')
+    cy.reportSkill(1, 1, learnerId, 'now')
+    if (!oauthMode) {
+      cy.logout()
+      cy.login(learnerId)
+    }
 
     cy.ignoreSkillsClientError()
     cy.intercept('/api/projects/proj1/pointHistory*').as('getProjPointsHistory')
@@ -71,7 +77,7 @@ describe('Transcript export in skills-client tests', () => {
     cy.wait('@getProjPointsHistory')
     cy.wrapIframe().find('[data-cy="downloadTranscriptBtn"]').click()
 
-    cy.readTranscript(projName).then((doc) => {
+    readTranscript(projName).then((doc) => {
       expect(doc.numpages).to.equal(2)
       expect(clean(doc.text)).to.include('SkillTree Transcript')
       expect(clean(doc.text)).to.include(projName)
@@ -79,6 +85,10 @@ describe('Transcript export in skills-client tests', () => {
       expect(clean(doc.text)).to.include('Points: 100 / 600 ')
       expect(clean(doc.text)).to.include('Skills: 0 / 3 ')
       expect(clean(doc.text)).to.not.include('Badges')
+      if (!oauthMode) {
+        expect(clean(doc.text)).to.include(displayId)
+        expect(clean(doc.text)).to.not.include(learnerId)
+      }
 
       // should be a title on the 2nd page
       expect(clean(doc.text)).to.include('Subject: Subject 1'.toUpperCase())
@@ -99,11 +109,6 @@ describe('Transcript export in skills-client tests', () => {
     })
     const projName = `Footer and Header`
     cy.createProject(1, { name: projName })
-    cy.request('POST', '/app/userInfo', {
-      'first': 'Joe',
-      'last': 'Doe',
-      'nickname': 'Joe Doe'
-    })
     cy.createSubject(1)
     cy.createSkill(1, 1, 1)
     cy.createSkill(1, 1, 2)
@@ -112,7 +117,7 @@ describe('Transcript export in skills-client tests', () => {
     cy.visit('/test-skills-client/proj1')
     cy.wrapIframe().find('[data-cy="downloadTranscriptBtn"]').click()
     const numExpectedPages = 2
-    cy.readTranscript(projName).then((doc) => {
+    readTranscript(projName).then((doc) => {
       expect(doc.numpages).to.equal(numExpectedPages)
       expect(clean(doc.text)).to.include('SkillTree Transcript')
       expect(clean(doc.text)).to.include(projName)
@@ -124,6 +129,30 @@ describe('Transcript export in skills-client tests', () => {
   })
 
   if (!Cypress.expose('oauthMode')) {
+    describe('third-party embedded display', () => {
+      useIframeParentFixture()
+
+      it('exports a transcript with the learner’s display ID using a project-secret token', () => {
+        const learnerId = 'delegated-transcript-learner@skills.org'
+        const displayId = 'Delegated Transcript Learner'
+        const projName = 'Embedded Transcript Project'
+        cy.register(learnerId, 'password', false, displayId)
+        cy.loginAsAdminUser()
+        cy.createProject(1, { name: projName })
+        cy.createSubject(1)
+        cy.createSkill(1, 1, 1)
+
+        authenticateIframeWithProjectSecret('proj1', learnerId)
+        cy.visit('/__e2e/skills-display-parent?delegatedAuth=true')
+        cy.wrapIframe().find('[data-cy="downloadTranscriptBtn"]').click()
+
+        readTranscriptWithDisplayId(projName, displayId).then((doc) => {
+          expect(clean(doc.text)).to.include(displayId)
+          expect(clean(doc.text)).to.not.include(learnerId)
+        })
+      })
+    })
+
     it('ability to configure footer and header text - community protected', () => {
       cy.intercept('GET', '/public/config', (req) => {
         req.reply((res) => {
@@ -148,11 +177,6 @@ describe('Transcript export in skills-client tests', () => {
 
       const projName = `Footer and Header for User Community`
       cy.createProject(1, { name: projName, enableProtectedUserCommunity: true })
-      cy.request('POST', '/app/userInfo', {
-        'first': 'Joe',
-        'last': 'Doe',
-        'nickname': 'Joe Doe'
-      })
       cy.createSubject(1)
       cy.createSkill(1, 1, 1)
       cy.createSkill(1, 1, 2)
@@ -161,7 +185,7 @@ describe('Transcript export in skills-client tests', () => {
       cy.visit('/test-skills-client/proj1')
       cy.wrapIframe().find('[data-cy="downloadTranscriptBtn"]').click()
       const numExpectedPages = 2
-      cy.readTranscript(projName).then((doc) => {
+      readTranscript(projName).then((doc) => {
         expect(doc.numpages).to.equal(numExpectedPages)
         expect(clean(doc.text)).to.include('SkillTree Transcript')
         expect(clean(doc.text)).to.include(projName)
