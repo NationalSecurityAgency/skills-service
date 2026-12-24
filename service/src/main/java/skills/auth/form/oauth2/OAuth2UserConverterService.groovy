@@ -38,6 +38,13 @@ class OAuth2UserConverterService {
     @Resource(name='oauth2UserConverters')
     Map<String, OAuth2UserConverter> lookup = [:]
 
+    boolean hasReservedUserIdSuffix(String userId) {
+        String normalizedUserId = userId?.toLowerCase(Locale.ROOT)
+        return normalizedUserId != null && lookup.keySet().any { String providerId ->
+            normalizedUserId.endsWith("-${providerId}")
+        }
+    }
+
     UserInfo convert(String providerId, OAuth2User oAuth2User) {
         UserInfo userInfo
         OAuth2UserConverter converter = lookup.get(providerId.toLowerCase())

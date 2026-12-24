@@ -23,6 +23,7 @@ import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
 import org.springframework.mock.web.MockHttpSession
+import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.security.web.FilterChainProxy
 import org.springframework.test.context.DynamicPropertyRegistrar
 import org.springframework.test.context.DynamicPropertyRegistry
@@ -33,6 +34,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders
 import org.springframework.web.context.WebApplicationContext
 import org.springframework.web.util.UriComponentsBuilder
 import org.springframework.web.util.UriUtils
+import skills.auth.UserAuthService
+import skills.auth.UserInfo
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.SkillsService
 import spock.lang.IgnoreIf
@@ -72,9 +75,17 @@ class OAuthLoginCallbackIT extends DefaultIntSpec {
     @Autowired
     WireMockServer oauthProvider
 
+    @Autowired
+    UserAuthService userAuthService
+
+    @Autowired
+    PasswordEncoder passwordEncoder
+
     def 'a conflicting OAuth callback rejects sign-in before saving an authenticated session'() {
         String providerUsername = getRandomUsers(1, false).first().toLowerCase(Locale.ROOT)
         String localUserId = "${providerUsername}-gitlab"
+        userAuthService.createUser(new UserInfo(username: localUserId, firstName: 'Local', lastName: 'Learner',
+                email: "${providerUsername}@example.org", password: passwordEncoder.encode('local-password')))
         SkillsService localUser = createService(localUserId, 'local-password', 'Local', 'Learner')
         oauthProvider.stubFor(post(urlEqualTo('/token')).willReturn(okJson('''
             {"access_token":"provider-access-token","token_type":"Bearer","expires_in":300}
