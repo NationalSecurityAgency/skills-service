@@ -786,6 +786,77 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         bearerGet(learner, token, resultPath).statusCode == forbidden
     }
 
+    def "a local quiz link does not enable self-reporting on an ineligible shared skill"() {
+        List<SkillsService> users = getRandomUserServices(2)
+        SkillsService owner = users[0]
+        SkillsService learner = users[1]
+        Map source = SkillsFactory.createProject(1)
+        Map viewing = SkillsFactory.createProject(2)
+        String sourceProjectId = source.projectId
+        String viewingProjectId = viewing.projectId
+        Map quiz = QuizDefFactory.createQuiz()
+        owner.createQuizDef(quiz)
+        owner.createQuizQuestionDefs([QuizDefFactory.createChoiceQuestion()])
+        Map sourceSkill = quizSkill(quiz.quizId)
+        Map dependentSkill = SkillsFactory.createSkill(2, 1, 1)
+        Map localSkill = SkillsFactory.createSkill(2, 1, 2, 0, 1, 0, 100) +
+                [selfReportingType: SkillDef.SelfReportingType.Quiz, quizId: quiz.quizId]
+        owner.createProjectAndSubjectAndSkills(source, SkillsFactory.createSubject(1, 1), [sourceSkill])
+        owner.createProjectAndSubjectAndSkills(viewing, SkillsFactory.createSubject(2, 1), [dependentSkill, localSkill])
+        owner.shareSkill(sourceProjectId, sourceSkill.skillId, viewingProjectId)
+        owner.addLearningPathPrerequisite(viewingProjectId, dependentSkill.skillId, sourceProjectId, sourceSkill.skillId)
+        owner.configuredProjectAsInviteOnly(sourceProjectId)
+        owner.addUserRole(learner.userName, sourceProjectId, RoleName.ROLE_PROJECT_APPROVER.toString())
+
+        String token = learnerToken(learner, viewingProjectId)
+        String sharedSummaryPath = "api/projects/${viewingProjectId}/projects/${sourceProjectId}/skills/${sourceSkill.skillId}/summary"
+        String localSummaryPath = "api/projects/${viewingProjectId}/skills/${localSkill.skillId}/summary"
+        String startPath = "api/quizzes/${quiz.quizId}/attempt"
+        Map localContext = [projectId: viewingProjectId, skillId: localSkill.skillId]
+
+        when: 'the approver opens the shared and local skill summaries'
+        ResponseEntity<String> sharedSummary = bearerGet(learner, token, sharedSummaryPath)
+        ResponseEntity<String> localSummary = bearerGet(learner, token, localSummaryPath)
+
+        then:
+        sharedSummary.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(sharedSummary.body).selfReporting.enabled == false
+        localSummary.statusCode == HttpStatus.OK
+        with(new JsonSlurper().parseText(localSummary.body).selfReporting) {
+            enabled
+            quizId == quiz.quizId
+        }
+
+        when: 'the learner passes the quiz from the local skill'
+        ResponseEntity<String> start = bearerRequest(learner, token, HttpMethod.POST, startPath, localContext)
+        assert start.statusCode == HttpStatus.OK
+        Map attempt = new JsonSlurper().parseText(start.body)
+        Integer answerId = attempt.questions[0].answerOptions.find { it.answerOption == 'Answer #1' }.id
+        String attemptPath = "${startPath}/${attempt.id}"
+        ResponseEntity<String> answer = bearerRequest(learner, token, HttpMethod.POST, "${attemptPath}/answers/${answerId}", [isSelected: true])
+        ResponseEntity<String> completion = bearerRequest(learner, token, HttpMethod.POST, "${attemptPath}/complete")
+
+        then: 'only the local skill receives credit'
+        answer.statusCode == HttpStatus.OK
+        completion.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(completion.body).passed
+        new JsonSlurper().parseText(bearerGet(learner, token, localSummaryPath).body).points == 100
+        new JsonSlurper().parseText(bearerGet(learner, token, sharedSummaryPath).body).points == 0
+
+        when: 'the learner gains membership in the source project'
+        String userId = learner.getUsername(learner.userName).toLowerCase()
+        userRoleRepo.save(new UserRole(userId: userId, userRefId: userRepo.findByUserId(userId).id,
+                projectId: sourceProjectId, roleName: RoleName.ROLE_PRIVATE_PROJECT_USER))
+        ResponseEntity<String> memberSummary = bearerGet(learner, token, sharedSummaryPath)
+
+        then:
+        memberSummary.statusCode == HttpStatus.OK
+        with(new JsonSlurper().parseText(memberSummary.body).selfReporting) {
+            enabled
+            quizId == quiz.quizId
+        }
+    }
+
     def "linked quiz results omit the global user tag for a #tokenType token"() {
         List<SkillsService> users = getRandomUserServices(3)
         SkillsService sourceAdmin = users[0]

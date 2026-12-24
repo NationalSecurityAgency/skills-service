@@ -66,7 +66,7 @@ class ProjectQuizAccess {
     boolean canOpenSharedQuiz(String userId, String quizId, String projectId, String skillId) {
         UserInfo caller = userInfoService.currentUser
         return caller?.proxied && (caller.canUseLinkedQuizzes() || caller.legacyProjectToken) &&
-                (isSharedQuizContext(caller, userId, quizId, projectId, skillId) || isLinkedLocally(caller, quizId))
+                isSharedQuizContext(caller, userId, quizId, projectId, skillId)
     }
 
     private boolean isSharedQuizContext(UserInfo caller, String userId, String quizId, String projectId, String skillId) {
