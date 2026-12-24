@@ -15,6 +15,7 @@
  */
 package skills.auth.form
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
@@ -38,6 +39,7 @@ import skills.auth.AutoLoginService
 import skills.auth.SecurityMode
 import skills.auth.UserAuthService
 import skills.auth.UserInfo
+import skills.auth.form.oauth2.OAuth2UserConverterService
 import skills.controller.PublicPropsBasedValidator
 import skills.controller.exceptions.ErrorCode
 import skills.controller.exceptions.SkillException
@@ -64,6 +66,9 @@ class CreateAccountController {
     @Autowired(required = false)  // only for SecurityMode.FormAuth
     AutoLoginService autoLoginService
 
+    @Autowired(required = false)  // only for SecurityMode.FormAuth
+    OAuth2UserConverterService oauth2UserConverterService
+
     @Autowired
     private ClientRegistrationRepository clientRegistrationRepository
 
@@ -87,15 +92,12 @@ class CreateAccountController {
 
     @Conditional(SecurityMode.FormAuth)
     @PutMapping("createAccount")
-    RequestResult createAppUser(@RequestBody UserInfo userInfo, HttpServletRequest request, HttpServletResponse response) {
+    RequestResult createAppUser(@RequestBody SignupRequest signup) {
         if (oAuthOnly || authMode == AuthMode.PKI) {
             throw new SkillException("Username/Password account creation is disabled for this installation of the SkillTree", null, null, ErrorCode.AccessDenied)
         }
-        if (verifyEmailAddresses) {
-            userInfo.emailVerified = false
-        }
-        String userId = userInfo.username ?: userInfo.email
-        if (userAuthService.userExists(userId)) {
+        UserInfo userInfo = toUserInfo(signup)
+        if (userAuthService.userExists(userInfo.username)) {
             log.info("ignoring account creation request for an existing user")
             return RequestResult.success()
         }
@@ -117,11 +119,23 @@ class CreateAccountController {
 
     @Conditional(SecurityMode.FormAuth)
     @PutMapping("createRootAccount")
-    void createRootUser(@RequestBody UserInfo userInfo, HttpServletRequest request, HttpServletResponse response) {
-        String password = userInfo.password
+    void createRootUser(@RequestBody SignupRequest signup, HttpServletRequest request, HttpServletResponse response) {
+        UserInfo userInfo = toUserInfo(signup)
         prepareUser(userInfo)
         userInfo = userAuthService.createFirstRoot(userInfo)
-        autoLoginService.autologin(userInfo, password, request, response)
+        autoLoginService.autologin(userInfo, signup.password, request, response)
+    }
+
+    private UserInfo toUserInfo(SignupRequest signup) {
+        return new UserInfo(
+                firstName: signup.firstName,
+                lastName: signup.lastName,
+                nickname: signup.nickname,
+                email: signup.email,
+                username: signup.username ?: signup.email,
+                usernameForDisplay: signup.usernameForDisplay,
+                password: signup.password,
+        )
     }
 
     private UserInfo createUser(UserInfo userInfo) {
@@ -130,14 +144,13 @@ class CreateAccountController {
     }
 
     private void prepareUser(UserInfo userInfo) {
+        SkillsValidator.isTrue(!oauth2UserConverterService?.hasReservedUserIdSuffix(userInfo.username),
+                'User ID ends with a suffix reserved for OAuth sign-in')
         String password = userInfo.password
         propsBasedValidator.validateMinStrLength(PublicProps.UiProp.minPasswordLength, "password", password)
         propsBasedValidator.validateMaxStrLength(PublicProps.UiProp.maxPasswordLength, "password", password)
 
         userInfo.password = passwordEncoder.encode(password)
-        if (!userInfo.username) {
-            userInfo.username = userInfo.email
-        }
         if (!userInfo.nickname) {
             userInfo.nickname = "${userInfo.firstName} ${userInfo.lastName}".toString()
         }
@@ -166,6 +179,17 @@ class CreateAccountController {
             }
         }
         return providers
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    static class SignupRequest {
+        String firstName
+        String lastName
+        String nickname
+        String email
+        String username
+        String usernameForDisplay
+        String password
     }
 
     @Component

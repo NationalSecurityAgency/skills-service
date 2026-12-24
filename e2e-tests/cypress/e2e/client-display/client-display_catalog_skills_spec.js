@@ -242,7 +242,7 @@ describe('Client Display Skills Imported from Catalog Tests', () => {
         });
     });
 
-    it('catalog imported skill has self-report approval request', () => {
+    it('Requests approval for a catalog import without attachments', () => {
         cy.createProject(2);
         cy.createSubject(2, 1);
         cy.createSkill(2, 1, 1, { selfReportingType: 'Approval', });
@@ -268,6 +268,9 @@ describe('Client Display Skills Imported from Catalog Tests', () => {
         cy.cdClickSkill(0);
         cy.get('[data-cy="requestApprovalBtn"]')
             .click();
+        cy.get('[data-cy="selfReportSkillMsg"]')
+            .should('contain.text', 'Attachment uploads are not available for cross-project approval requests.');
+        cy.get('[data-cy="selfReportMsgInput"] button.attachment-button').should('not.exist');
         cy.get('[data-cy="selfReportSubmitBtn"]')
             .click();
         cy.get('[data-cy="selfReportAlert"]')

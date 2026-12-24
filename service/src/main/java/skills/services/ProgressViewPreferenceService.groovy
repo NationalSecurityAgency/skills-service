@@ -17,6 +17,7 @@ package skills.services
 
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
+import skills.auth.UserInfo
 import skills.auth.UserInfoService
 import skills.controller.exceptions.SkillsValidator
 import skills.controller.request.model.UserSettingsRequest
@@ -51,9 +52,10 @@ class ProgressViewPreferenceService {
     }
 
     Boolean getCompactViewPreference() {
-        String userId = userInfoService.currentUserId
-        // Anonymous and new embedded learners have no saved preference; reads never create users.
-        if (!userId || !userRepo.existsByUserIdIgnoreCase(userId)) {
+        UserInfo caller = userInfoService.currentUser
+        String userId = caller?.username
+        // Embedded displays use a browser-local preference, so proxy tokens do not need the account setting.
+        if (!userId || caller.proxied || !userRepo.existsByUserIdIgnoreCase(userId)) {
             return null
         }
         String value = settingsService.getUserSetting(userId, Settings.USER_PROGRESS_VIEW.settingName, PREFERENCE_GROUP, false)?.value

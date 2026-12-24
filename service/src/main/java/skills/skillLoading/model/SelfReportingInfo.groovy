@@ -24,6 +24,8 @@ class SelfReportingInfo {
     String type
 
     // only applicable to when selfReportingType == SelfReportingType.Approval
+    String approvalProjectId
+    String justificationCommunityDescriptor
     Long requestedOn
     Long rejectedOn
     String message

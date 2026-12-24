@@ -138,6 +138,42 @@ class SkillVideoAndSlidesClientDisplaySpecs extends DefaultIntSpec {
         SkillAttributesType.Slides | 'url'
     }
 
+    def "source and importing project admins can download the original media"() {
+        List<String> users = getRandomUsers(3)
+        SkillsService sourceAdmin = createService(users[0])
+        List<SkillsService> importingAdmins = users.tail().collect { String user -> createService(user) }
+
+        Map sourceProject = createProject(1)
+        Map sourceSubject = createSubject(1, 1)
+        Map sourceSkill = createSkill(1, 1, 1, 1, 10)
+        sourceAdmin.createProjectAndSubjectAndSkills(sourceProject, sourceSubject, [sourceSkill])
+        Resource video = new ClassPathResource('/testVideos/create-project.webm')
+        Resource slides = new ClassPathResource('/testSlides/test-slides-1.pdf')
+        sourceAdmin.saveSkillVideoAttributes(sourceProject.projectId, sourceSkill.skillId, [file: video])
+        sourceAdmin.saveSlidesAttributes(sourceProject.projectId, sourceSkill.skillId, [file: slides])
+        sourceAdmin.exportSkillToCatalog(sourceProject.projectId, sourceSkill.skillId)
+
+        List<Map> importingProjects = [createProject(2), createProject(3)]
+        importingAdmins.eachWithIndex { SkillsService admin, int index ->
+            Map project = importingProjects[index]
+            Map subject = createSubject(index + 2, 1)
+            admin.createProjectAndSubjectAndSkills(project, subject, [])
+            admin.importSkillFromCatalog(project.projectId, subject.subjectId, sourceProject.projectId, sourceSkill.skillId)
+        }
+        List<Map> projects = [sourceProject, *importingProjects]
+        byte[] originalVideo = Files.readAllBytes(video.getFile().toPath())
+        byte[] originalSlides = Files.readAllBytes(slides.getFile().toPath())
+
+        expect:
+        [sourceAdmin, *importingAdmins].eachWithIndex { SkillsService admin, int index ->
+            Map project = projects[index]
+            String videoUrl = admin.getSkillVideoAttributes(project.projectId, sourceSkill.skillId).videoUrl
+            String slidesUrl = admin.getSlidesAttributes(project.projectId, sourceSkill.skillId).url
+            assert admin.downloadAttachment(videoUrl).file.bytes == originalVideo
+            assert admin.downloadAttachment(slidesUrl).file.bytes == originalSlides
+        }
+    }
+
     @Unroll
     def "#endpoint summary lists a skill with video and PDF slides once (grouped=#grouped)"() {
         given:

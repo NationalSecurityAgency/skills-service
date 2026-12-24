@@ -13,6 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { authenticateIframeWithProjectSecret, useIframeParentFixture } from '../../support/iframe-tests';
+
 describe('Global Badge on P&R pages', () => {
 
 
@@ -67,7 +69,16 @@ describe('Global Badge on P&R pages', () => {
         cy.assignSkillToGlobalBadge(1, 2, 1, )
         cy.enableGlobalBadge(1);
 
-        cy.reportSkill(1, 1, Cypress.expose('proxyUser'))
+        const userId = Cypress.expose('proxyUser');
+        cy.request('POST', '/api/projects/proj1/skills/skill1', {
+            userId,
+            timestamp: Date.now() - 2 * 86_400_000,
+        });
+        cy.request('POST', '/admin/projects/proj1/skills/skill1', {
+            userIds: [userId],
+            timestamp: Date.now() - 86_400_000,
+            updatePerformedOn: true,
+        });
 
         cy.addToMyProjects(1);
         cy.visit('/progress-and-rankings/my-badges');
@@ -93,6 +104,11 @@ describe('Global Badge on P&R pages', () => {
         cy.get('[data-cy="skillProgress_index-1"] [data-cy="skillProjectName"]').contains('This is project 1');
         cy.get('[data-cy="skillProgress_index-1"] [data-cy="skillProgress-ptsOverProgressBard"]').contains('0 / 100 Points');
         cy.get('[data-cy="skillProgress_index-1"] [data-cy="skillProgress-ptsOverProgressBard"] [data-cy="skillPoints"]').should('have.text', '0');
+
+        cy.get('[data-cy="toggleSkillDetails"]').click();
+        cy.get('[data-cy="skillProgress_index-0"] [data-cy="achievementDate"]')
+            .should('contain.text', 'Initially Achieved on');
+        cy.get('[data-cy="skillProgress_index-0"] [data-cy="retainedOn"]').should('be.visible');
     })
 
     it('achieved global badge with only levels', function () {
@@ -362,6 +378,35 @@ describe('Global Badge on P&R pages', () => {
         cy.get('[data-cy="questionDisplayCard-1"] [data-cy="answerDisplay-0"] [data-cy="selectCorrectAnswer"]')
     })
 
+    describe('project-secret embeds', () => {
+        useIframeParentFixture();
+
+        it('claims Honor System points for a cross-project Global Badge requirement without a SkillTree session', () => {
+            cy.createProject(1);
+            cy.createSubject(1, 1);
+            cy.createSkill(1, 1, 1);
+            cy.createProject(2);
+            cy.createSubject(2, 1);
+            cy.createSkill(2, 1, 2, { numPerformToCompletion: 1, selfReportingType: 'HonorSystem' });
+
+            cy.loginAsRootUser();
+            cy.createGlobalBadge(1);
+            cy.assignSkillToGlobalBadge(1, 1, 1);
+            cy.assignSkillToGlobalBadge(1, 2, 2);
+            cy.enableGlobalBadge(1);
+
+            authenticateIframeWithProjectSecret('proj1', 'embedded-global-badge-learner');
+            cy.visit('/__e2e/skills-display-parent?delegatedAuth=true');
+            cy.wrapIframe().find('[data-cy="myBadgesBtn"]').click();
+            cy.wrapIframe().find('[data-cy="badgeDetailsLink_globalBadge1"]').click();
+            cy.wrapIframe().find('[data-cy="skillProgressTitle-skill2=globalBadge1"] [data-cy="skillProgressTitle"]').click();
+
+            cy.wrapIframe().find('[data-cy="claimPointsBtn"]').should('be.enabled').click();
+            cy.wrapIframe().find('[data-cy="selfReportAlert"]').should('contain.text', 'You just earned 100 points and completed the skill');
+            cy.wrapIframe().find('[data-cy="skillCompletedCheck-skill2=globalBadge1"]').should('be.visible');
+        });
+    });
+
     it('skills-client: Ability to claim points for Global Badge Honor skill from another project', function () {
         cy.createProject(1)
         cy.createSubject(1, 1)
@@ -501,9 +546,20 @@ describe('Global Badge on P&R pages', () => {
         cy.wrapIframe().find('[data-cy="skillProgressTitle-skill3=globalBadge1"]').contains('Very Great Skill 3')
         cy.wrapIframe().find('[data-cy="skillProgressTitle-skill3=globalBadge1"] [data-cy="skillProjectName"]').contains('This is project 2')
 
+        cy.intercept('POST', '/api/projects/proj1/crossProject/proj2/skills/skill3/validation/description', (req) => {
+            if (req.body.value?.trim() === 'jabberwocky') {
+                req.alias = 'validateCrossProjectJustification'
+            }
+        })
         cy.wrapIframe().find('[data-cy="requestApprovalBtn"]').should('be.enabled')
         cy.wrapIframe().find('[data-cy="requestApprovalBtn"]').click()
-        cy.wrapIframe().find('[data-cy="selfReportSubmitBtn"]').click()
+        const input = '[data-cy="markdownEditorInput"] .toastui-editor-ww-container [contenteditable="true"]'
+        cy.wrapIframe().find(input).type('jabberwocky')
+        cy.wait('@validateCrossProjectJustification')
+        cy.wrapIframe().find('[data-cy="descriptionError"]').should('contain.text', 'paragraphs may not contain jabberwocky')
+        cy.wrapIframe().find('[data-cy="selfReportSubmitBtn"]').should('be.disabled')
+        cy.wrapIframe().find(input).type('{selectall}{backspace}Training completed')
+        cy.wrapIframe().find('[data-cy="selfReportSubmitBtn"]').should('be.enabled').click()
 
         cy.wrapIframe().find('[data-cy="selfReportAlert"]').contains('This skill requires approval from a project administrator')
         cy.wrapIframe().find('[data-cy="skillProgress-ptsOverProgressBard"] [data-cy="approvalPending"]')
@@ -708,7 +764,7 @@ describe('Global Badge on P&R pages', () => {
         cy.wrapIframe().find('[data-cy="skillProgressTitle-skill1=globalBadge1"] [data-cy="skillProjectName"]').contains('This is project 1')
 
         cy.wrapIframe().find('[data-cy="quizCompletedMsg"]').contains('You have passed')
-        cy.wrapIframe().find('[data-cy="viewQuizAttemptInfo"]').click()
+        cy.wrapIframe().find('[data-cy="viewQuizAttemptInfo"]').click({ scrollBehavior: 'center' })
         cy.wrapIframe().find('[data-cy="questionDisplayCard-1"] [data-cy="answerDisplay-0"] [data-cy="selectCorrectAnswer"]')
 
         // refresh and validate
@@ -717,7 +773,7 @@ describe('Global Badge on P&R pages', () => {
         cy.wrapIframe().find('[data-cy="skillProgressTitle-skill1=globalBadge1"] [data-cy="skillProjectName"]').contains('This is project 1')
 
         cy.wrapIframe().find('[data-cy="quizCompletedMsg"]').contains('You have passed')
-        cy.wrapIframe().find('[data-cy="viewQuizAttemptInfo"]').click()
+        cy.wrapIframe().find('[data-cy="viewQuizAttemptInfo"]').click({ scrollBehavior: 'center' })
         cy.wrapIframe().find('[data-cy="questionDisplayCard-1"] [data-cy="answerDisplay-0"] [data-cy="selectCorrectAnswer"]')
     })
 })

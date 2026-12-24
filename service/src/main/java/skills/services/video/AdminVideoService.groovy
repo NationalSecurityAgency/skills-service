@@ -38,7 +38,6 @@ import skills.services.userActions.UserActionInfo
 import skills.services.userActions.UserActionsHistoryService
 import skills.storage.model.Attachment
 import skills.storage.repos.AttachmentRepo
-import skills.storage.repos.SkillDefRepo
 import skills.utils.InputSanitizer
 
 @Service
@@ -53,9 +52,6 @@ class AdminVideoService {
 
     @Autowired
     SkillAttributeService skillAttributeService
-
-    @Autowired
-    SkillDefRepo skillDefRepo
 
     @Autowired
     UserActionsHistoryService userActionsHistoryService
@@ -76,6 +72,8 @@ class AdminVideoService {
                               MultipartFile file, String videoUrl, String captions, String transcript,
                               Double width, Double height, Boolean allowDownloads) {
         lockingService.lockProject(projectId)
+        skillAttributeService.requireWritableSkill(projectId, skillId, "Cannot set video attributes of read-only skill")
+
         SkillVideoAttrs existingVideoAttributes = skillAttributeService.getVideoAttrs(projectId, skillId)
         final boolean isEdit = existingVideoAttributes?.videoUrl
 
@@ -89,7 +87,7 @@ class AdminVideoService {
             }
 
             if (existingVideoAttributes?.internallyHostedAttachmentUuid) {
-                attachmentRepo.deleteByUuid(existingVideoAttributes.internallyHostedAttachmentUuid)
+                attachmentRepo.deleteByUuidAndProjectIdAndSkillId(existingVideoAttributes.internallyHostedAttachmentUuid, projectId, skillId)
             }
 
             videoAttrs = videoHelperService.validateAndSave(videoUrl, projectId, skillId, file, videoAttrs)
@@ -99,9 +97,6 @@ class AdminVideoService {
         videoAttrs = videoHelperService.verifyCaptionsAndTranscript(videoAttrs, captions, transcript)
         videoAttrs = videoHelperService.setDimensions(videoAttrs, width, height)
         videoAttrs.allowDownloads = allowDownloads
-
-        boolean isReadOnly = skillDefRepo.isImportedFromCatalog(projectId, skillId)
-        SkillsValidator.isTrue(!isReadOnly, "Cannot set video attributes of read-only skill", projectId, skillId)
 
         skillAttributeService.saveVideoAttrs(projectId, skillId, videoAttrs)
 
@@ -114,23 +109,5 @@ class AdminVideoService {
         ))
 
         return videoAttrs
-    }
-
-    @Transactional
-    boolean deleteVideoAttrs(String projectId, String skillId) {
-        SkillVideoAttrs existingVideoAttributes = skillAttributeService.getVideoAttrs(projectId, skillId)
-
-        if (existingVideoAttributes?.internallyHostedAttachmentUuid) {
-            attachmentRepo.deleteByUuid(existingVideoAttributes.internallyHostedAttachmentUuid)
-        }
-
-        skillAttributeService.deleteVideoAttrs(projectId, skillId)
-
-        userActionsHistoryService.saveUserAction(new UserActionInfo(
-                action: DashboardAction.Delete,
-                item: DashboardItem.VideoSettings,
-                itemId: skillId,
-                projectId: projectId,
-        ))
     }
 }

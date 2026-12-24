@@ -128,11 +128,13 @@ describe('Import Skills under a Group Tests', () => {
             }],
         ], 5, true, null, false);
 
-        cy.get('[data-cy="editSkillButton_skill2"]')
-            .click();
+        cy.openDialog('[data-cy="editSkillButton_skill2"]', true);
         cy.contains('This skill was imported from This is project 2 and can only be modified in that project.');
-        cy.get('[data-cy="pointIncrement"] [data-pc-name="pcinputtext"]').clear()
-        cy.get('[data-cy="pointIncrement"] [data-pc-name="pcinputtext"]').type('33');
+        cy.get('[data-cy="pointIncrement"] [data-pc-name="pcinputtext"]')
+            .type('{selectall}33')
+            .blur();
+        cy.get('[data-cy="pointIncrement"] [data-pc-name="pcinputtext"]')
+            .should('have.value', '33');
 
         cy.clickSaveDialogBtn()
         cy.validateTable('[data-cy="ChildRowSkillGroupDisplay_group5"] [data-cy="skillsTable"]', [

@@ -86,6 +86,7 @@ class PointsAndAchievementsHandler {
         UserAchievement skillAchieved = new UserAchievement(userId: userId.toLowerCase(), projectId: skillDefinition.projectId, skillId: skillDefinition.skillId, skillRefId: skillDefinition?.id,
                 pointsWhenAchieved: skillDefinition.totalPoints, achievedOn: achievedOn)
         achievedLevelRepo.save(skillAchieved)
+        res.achievedOn = achievedOn
         res.completed.add(new CompletionItem(type: CompletionItem.CompletionItemType.Skill, id: skillDefinition.skillId, name: skillDefinition.name))
     }
 

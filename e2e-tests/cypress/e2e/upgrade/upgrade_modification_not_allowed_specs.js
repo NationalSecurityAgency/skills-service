@@ -190,10 +190,13 @@ describe('Modifications not permitted when upgrade in progress is configured', (
     cy.exportSkillToCatalog(1, 1, 1);
 
     cy.ignoreUpgradeError()
+    cy.intercept('GET', '/admin/projects/proj1/skills/skill1/expiration').as('loadExpirationSettings')
     cy.intercept('POST', '/admin/projects/proj1/skills/skill1/expiration', upgradeInProgressResponse).as('saveEndpoint')
 
     cy.visit('/administrator/projects/proj1/subjects/subj1/skills/skill1/config-expiration')
     cy.wait('@loadConfigWithDbInProgressUpgrade')
+    cy.wait('@loadExpirationSettings')
+    cy.get('[aria-label="Loading"]').should('not.exist')
 
     cy.get('[data-cy="yearlyRadio"]').click()
     cy.get('[data-cy="saveSettingsBtn"]').click()

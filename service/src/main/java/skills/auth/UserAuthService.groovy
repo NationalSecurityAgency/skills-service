@@ -147,15 +147,41 @@ class UserAuthService {
     }
 
     @Transactional
+    UserInfo createOrUpdateOAuthUser(UserInfo userInfo, boolean useOidcIdentity) {
+        AccessSettingsStorageService.UserAndUserAttrsHolder saved = accessSettingsStorageService.createOrUpdateOAuthUser(userInfo, useOidcIdentity)
+        return createUserInfo(saved.user, saved.userAttrs, AuthUtils.getRequestAttributes())
+    }
+
+    @Transactional(readOnly = true)
+    boolean hasOidcBinding(String userId, String oidcIdentity) {
+        return userRepository.existsByUserIdAndOidcIdentity(userId, oidcIdentity)
+    }
+
+    @Transactional(readOnly = true)
+    boolean isPasswordlessUnboundAccount(String userId) {
+        return userRepository.existsByUserIdAndOidcIdentityIsNullAndPasswordIsNull(userId)
+    }
+
+    @Transactional
     @Profile
     UserInfo createOrUpdateUser(UserInfo userInfo, boolean refreshSecurityContext=true) {
         RequestAttributes requestAttributes = AuthUtils.getRequestAttributes()
         AccessSettingsStorageService.UserAndUserAttrsHolder userAndUserAttrs = accessSettingsStorageService.createAppUser(userInfo, true)
         UserInfo updatedUserInfo = createUserInfo(userAndUserAttrs.user, userAndUserAttrs.userAttrs, requestAttributes)
+        if (userInfo.proxied) {
+            updatedUserInfo.proxied = true
+            updatedUserInfo.learnerSessionToken = userInfo.learnerSessionToken
+            updatedUserInfo.projectSecretToken = userInfo.projectSecretToken
+            updatedUserInfo.proxyingSystemId = userInfo.proxyingSystemId
+            updatedUserInfo.authorities = []
+        }
         if (authMode == AuthMode.FORM && refreshSecurityContext) {
             SecurityContext securityContext = SecurityContextHolder.getContext()
             Authentication authentication = securityContext?.getAuthentication()
-            if (authentication && authentication instanceof UsernamePasswordAuthenticationToken && authentication.getPrincipal() instanceof UserInfo) {
+            // A user update must never replace project-scoped authentication with
+            // the user's unrestricted persisted identity (or a different user).
+            if (authentication instanceof UsernamePasswordAuthenticationToken && authentication.principal instanceof UserInfo &&
+                    !((UserInfo) authentication.principal).proxied) {
                 Authentication updatedAuth = new UsernamePasswordAuthenticationToken(updatedUserInfo, authentication.getCredentials(), updatedUserInfo.getAuthorities())
                 securityContext.setAuthentication(updatedAuth)
                 securityContextRepository.saveContext(securityContext, AuthUtils.getServletRequest(), AuthUtils.getServletResponse())

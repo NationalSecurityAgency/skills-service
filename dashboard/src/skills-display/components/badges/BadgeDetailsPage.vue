@@ -23,7 +23,6 @@ import { useSkillsDisplaySubjectState } from '@/skills-display/stores/UseSkillsD
 import { useSkillsDisplayInfo } from '@/skills-display/UseSkillsDisplayInfo.js'
 import GlobalBadgeProjectLevels from '@/skills-display/components/badges/GlobalBadgeProjectLevels.vue'
 const Prerequisites = defineAsyncComponent(() => import('@/skills-display/components/skill/prerequisites/Prerequisites.vue'))
-import IconManagerService from '@/components/utils/iconPicker/IconManagerService.js'
 import AchievementAndNextStep from '@/skills-display/components/progress/AchievementAndNextStep.vue'
 import { useSkillsDisplayService } from '@/skills-display/services/UseSkillsDisplayService.js'
 
@@ -66,12 +65,6 @@ watch(() => [route.params.projectId, route.params.badgeId, skillsDisplayInfo.isG
 const loadBadgeInfo = (background = false) => {
   const isGlobalBadge = skillsDisplayInfo.isGlobalBadgePage.value
   summaryAndSkillsState.loadBadgeSummary(route.params.badgeId, isGlobalBadge, true, { background })
-    .then((badgeSummary) => {
-      if (isGlobalBadge && badgeSummary?.iconClass) {
-        IconManagerService.refreshCustomIconCss(null, route.params.badgeId)
-      }
-    })
-
 }
 
 const locked = computed(() => {

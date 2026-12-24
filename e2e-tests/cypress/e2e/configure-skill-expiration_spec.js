@@ -20,12 +20,10 @@ describe('Configure Skill Expiration Tests', () => {
     beforeEach(() => {
         cy.intercept('GET', '/admin/projects/proj1/skills/skill1/expiration').as('getExpirationProps')
         cy.intercept('GET', '/admin/projects/proj1/subjects/subj1/skills/skill1').as('getSkillInfo')
-        Cypress.Commands.add("visitExpirationConfPage", (projNum) => {
-            cy.visit('/administrator/projects/proj1/subjects/subj1/skills/skill1/config-expiration');
-            cy.wait(2000)
-            cy.wait('@getExpirationProps')
-            cy.wait('@getSkillInfo')
-            cy.get('.spinner-border').should('not.exist')
+        Cypress.Commands.add("visitExpirationConfPage", (options = {}) => {
+            cy.visit('/administrator/projects/proj1/subjects/subj1/skills/skill1/config-expiration', options);
+            cy.wait(['@getExpirationProps', '@getSkillInfo'])
+            cy.get('[aria-label="Loading"]').should('not.exist')
         });
         cy.intercept('POST', '/admin/projects/proj1/skills/skill1/expiration').as('saveExpirationSettings')
         cy.intercept('DELETE', '/admin/projects/proj1/skills/skill1/expiration').as('deleteExpirationSettings')
@@ -186,7 +184,7 @@ describe('Configure Skill Expiration Tests', () => {
             command: 'Emulation.setTimezoneOverride',
             params: { timezoneId: 'America/New_York' },
         }))
-        cy.visit('/administrator/projects/proj1/subjects/subj1/skills/skill1/config-expiration', {
+        cy.visitExpirationConfPage({
             onBeforeLoad(win) {
                 const RealDate = win.Date
                 const fixedTime = RealDate.parse('2026-11-01T00:30:00Z')

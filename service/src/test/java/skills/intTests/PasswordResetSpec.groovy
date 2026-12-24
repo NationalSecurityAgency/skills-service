@@ -34,6 +34,10 @@ import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.EmailUtils
 import skills.intTests.utils.RestTemplateWrapper
 import skills.intTests.utils.SkillsService
+import skills.services.PasswordManagementService
+import skills.storage.model.auth.User
+import skills.storage.model.auth.UserToken
+import skills.storage.repos.PasswordResetTokenRepo
 import skills.storage.repos.UserAttrsRepo
 import skills.storage.repos.UserRepo
 import skills.utils.WaitFor
@@ -41,6 +45,7 @@ import spock.lang.IgnoreIf
 
 import jakarta.mail.internet.MimeMessage
 import java.time.Duration
+import java.time.Instant
 
 
 class PasswordResetSpec extends DefaultIntSpec {
@@ -54,6 +59,9 @@ class PasswordResetSpec extends DefaultIntSpec {
 
     @Autowired
     UserAttrsRepo userAttrsRepo
+
+    @Autowired
+    PasswordResetTokenRepo passwordResetTokenRepo
 
     def setup() {
         greenMail.start()
@@ -123,6 +131,51 @@ class PasswordResetSpec extends DefaultIntSpec {
         waitForAsyncTasksCompletion.waitForAllScheduleTasks()
         greenMail.getReceivedMessages().length == 1
         EmailUtils.getEmail(greenMail).recipients == ["existing@skills.org"]
+    }
+
+    @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
+    def "password reset request for a passwordless legacy OAuth account returns generic success without issuing a token"() {
+        User user = userRepo.save(new User(userId: getRandomUsers(1).first(), password: storedPassword))
+
+        when:
+        Map missingResult = rootSkillsService.requestPasswordReset("missing@skills.org")
+        Map legacyResult = rootSkillsService.requestPasswordReset(user.userId)
+        waitForAsyncTasksCompletion.waitForAllScheduleTasks()
+
+        then:
+        missingResult.success
+        legacyResult == missingResult
+        greenMail.getReceivedMessages().length == 0
+        passwordResetTokenRepo.findByUserIdAndType(user.userId, PasswordManagementService.RESET_PW_TOKEN_TYPE) == null
+
+        where:
+        storedPassword << [null, '', '   ']
+    }
+
+    @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
+    def "pre-upgrade reset token cannot set a password for a passwordless legacy OAuth account"() {
+        User user = userRepo.save(new User(userId: getRandomUsers(1).first(), password: storedPassword))
+        UserToken oldToken = passwordResetTokenRepo.save(new UserToken(
+                user: user,
+                token: UUID.randomUUID().toString(),
+                type: PasswordManagementService.RESET_PW_TOKEN_TYPE,
+                expires: Date.from(Instant.now().plus(Duration.ofHours(1))),
+        ))
+        HttpHeaders headers = new HttpHeaders()
+        headers.contentType = MediaType.APPLICATION_JSON
+        HttpEntity<Map> request = new HttpEntity<>([userId: user.userId, password: 'newpassword', resetToken: oldToken.token], headers)
+
+        when:
+        template.postForEntity("http://localhost:${localPort}/performPasswordReset", request, String.class)
+
+        then:
+        HttpClientErrorException e = thrown()
+        e.statusCode == HttpStatus.BAD_REQUEST
+        e.responseBodyAsString.contains('Supplied reset token is not for the specified user')
+        userRepo.findByUserId(user.userId).password == storedPassword
+
+        where:
+        storedPassword << [null, '', '   ']
     }
 
     @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })

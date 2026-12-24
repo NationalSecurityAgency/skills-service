@@ -52,6 +52,9 @@ class ApprovalHistoryLoader {
     List<ApprovalEvent> loadApprovalHistory(SkillDefWithExtra skillDef, String userId, QuizToSkillDefRepo.QuizNameAndId quizNameAndId) {
         List<ApprovalEvent> approvalHistory = []
         if (skillDef.selfReportingType == SelfReportingType.Approval) {
+            // A finalized catalog import shares the linked skill's learner-visible approval history,
+            // even with an importing-project token if the source project is invite-only. Read-only
+            // prerequisites do not reach this lookup, and the query is scoped to the selected learner.
             String queryProjId = skillDef.copiedFrom ? skillDef.copiedFromProjectId : skillDef.projectId
             Integer querySkillRefId = skillDef.copiedFrom ? skillDef.copiedFrom : skillDef.id
             List<SimpleSkillApproval> skillApprovals = skillApprovalRepo.findApprovalHistoryForSkillsDisplay(userId, queryProjId, querySkillRefId)

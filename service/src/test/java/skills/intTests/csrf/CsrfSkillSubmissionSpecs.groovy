@@ -66,6 +66,8 @@ class CsrfSkillSubmissionSpecs extends DefaultIntSpec {
             [HttpMethod.PUT, '/api/projects/{projectId}/crossProject/{crossProjectId}/skills/{skillId}'],
             [HttpMethod.POST, '/api/pageVisit'],
             [HttpMethod.PUT, '/api/pageVisit'],
+            [HttpMethod.POST, '/api/projects/{projectId}/pageVisit'],
+            [HttpMethod.PUT, '/api/projects/{projectId}/pageVisit'],
             [HttpMethod.POST, '/api/projects/{projectId}/skills/visited/{skillId}'],
             [HttpMethod.PUT, '/api/projects/{projectId}/skills/visited/{skillId}'],
             [HttpMethod.POST, '/api/myprojects/{projectId}'],
@@ -73,6 +75,12 @@ class CsrfSkillSubmissionSpecs extends DefaultIntSpec {
             [HttpMethod.POST, '/api/projects/{projectId}/newInviteRequest'],
             [HttpMethod.POST, '/api/validation/description'],
             [HttpMethod.POST, '/api/validation/addPrefixToInvalidParagraphs'],
+            [HttpMethod.POST, '/api/projects/{projectId}/validation/description'],
+            [HttpMethod.POST, '/api/projects/{projectId}/validation/addPrefixToInvalidParagraphs'],
+            [HttpMethod.POST, '/api/projects/{projectId}/skills/{skillId}/validation/description'],
+            [HttpMethod.POST, '/api/projects/{projectId}/skills/{skillId}/validation/addPrefixToInvalidParagraphs'],
+            [HttpMethod.POST, '/api/projects/{projectId}/crossProject/{crossProjectId}/skills/{skillId}/validation/description'],
+            [HttpMethod.POST, '/api/projects/{projectId}/crossProject/{crossProjectId}/skills/{skillId}/validation/addPrefixToInvalidParagraphs'],
             [HttpMethod.POST, '/api/validation/name'],
             [HttpMethod.POST, '/api/validation/url'],
             [HttpMethod.POST, '/api/webNotifications/{notificationId}/dismiss'],
@@ -280,6 +288,12 @@ class CsrfSkillSubmissionSpecs extends DefaultIntSpec {
         }
         if (path.endsWith('/contact')) {
             return '{"message":"Hello project owner"}'
+        }
+        if (path.endsWith('/pageVisit')) {
+            return '{"path":"/","fullPath":"/","hostname":"localhost","protocol":"http:"}'
+        }
+        if (path.endsWith('/validation/description')) {
+            return '{"value":"Hello world"}'
         }
         if (path.endsWith('/addPrefixToInvalidParagraphs')) {
             return '{"value":"Hello world","prefix":"Note: "}'

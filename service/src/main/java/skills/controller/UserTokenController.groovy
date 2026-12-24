@@ -29,11 +29,11 @@ import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.context.annotation.Conditional
 import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
+import org.springframework.security.access.AccessDeniedException
+import org.springframework.security.core.Authentication
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.security.oauth2.client.InMemoryOAuth2AuthorizedClientService
-import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken
 import org.springframework.security.oauth2.core.AuthorizationGrantType
-import org.springframework.security.oauth2.core.ClientAuthenticationMethod
 import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientAuthenticationToken
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient
@@ -41,9 +41,12 @@ import org.springframework.security.oauth2.server.authorization.client.Registere
 import org.springframework.security.oauth2.server.authorization.web.OAuth2TokenEndpointFilter
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.web.bind.annotation.*
+import org.springframework.web.cors.CorsUtils
 import skills.auth.SecurityMode
+import skills.auth.UserInfo
 import skills.auth.UserInfoService
 import skills.auth.form.oauth2.AuthorizationServerConfig
+import skills.auth.form.oauth2.AuthorizationServerConfig.InternalClientAuthentication
 import skills.services.inception.InceptionProjectService
 
 import java.security.Principal
@@ -67,7 +70,7 @@ class UserTokenController {
     @Autowired
     private UserInfoService userInfoService
 
-    private Map<String, TokenFilterChain> tokenFilterChainMap = [:]
+    private Map<String, List<Filter>> tokenEndpointFilters = [:]
 
     public static final String CURRENT_USER_TOKEN_ENDPOINT = '/api/projects/{projectId}/token'
     public static final String PROJECT_USER_TOKEN_ENDPOINT = '/admin/projects/{projectId}/token/{userId}'
@@ -76,21 +79,21 @@ class UserTokenController {
     void init() {
         List<String> tokenEndpoints = [CURRENT_USER_TOKEN_ENDPOINT, PROJECT_USER_TOKEN_ENDPOINT]
         tokenEndpoints.each { endpoint ->
-            tokenFilterChainMap.put(endpoint, getTokenEndpointFilterChain(endpoint))
+            tokenEndpointFilters.put(endpoint, getTokenEndpointFilters(endpoint))
         }
     }
 
-    private TokenFilterChain getTokenEndpointFilterChain(String endpoint) {
+    private List<Filter> getTokenEndpointFilters(String endpoint) {
         def authServerContextFilter = authServerSecurityFilterChain.getFilters().find { it.class.simpleName == 'AuthorizationServerContextFilter' }
         OAuth2TokenEndpointFilter existingTokenEndpointFilter = authServerSecurityFilterChain.getFilters().find { it.class == OAuth2TokenEndpointFilter }
         OAuth2TokenEndpointFilter currentTokenEndpointFilter = new OAuth2TokenEndpointFilter(existingTokenEndpointFilter.authenticationManager, endpoint)
-        return new TokenFilterChain([authServerContextFilter, currentTokenEndpointFilter])
+        return [authServerContextFilter, currentTokenEndpointFilter]
     }
 
-    private void setOAuth2ClientAuthenticationToken(String clientId) {
+    private void setOAuth2ClientAuthenticationToken(String clientId, boolean learnerSession = false) {
         RegisteredClient registeredClient = registeredClientRepository.findByClientId(clientId)
         assert registeredClient
-        OAuth2ClientAuthenticationToken clientAuth = new OAuth2ClientAuthenticationToken(registeredClient, ClientAuthenticationMethod.CLIENT_SECRET_BASIC, registeredClient.clientSecret)
+        OAuth2ClientAuthenticationToken clientAuth = new InternalClientAuthentication(registeredClient, learnerSession)
         clientAuth.authenticated = true
         SecurityContextHolder.clearContext()
         SecurityContextHolder.getContext().setAuthentication(clientAuth)
@@ -105,19 +108,15 @@ class UserTokenController {
     @RequestMapping(value = CURRENT_USER_TOKEN_ENDPOINT, method = RequestMethod.GET, produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     void getSelfUserToken(HttpServletRequest request, HttpServletResponse response, @PathVariable("projectId") String projectId) {
-        Object authentication = SecurityContextHolder.getContext().getAuthentication();
-        String userId
-        if (authentication.credentials instanceof OAuth2AuthenticationToken && authentication.isAuthenticated()) {
-            OAuth2AuthenticationToken oAuth2AuthenticationToken = authentication.credentials
-            String oauthProvider = oAuth2AuthenticationToken.authorizedClientRegistrationId
-            userId = authentication.name
-            log.debug("Creating self-proxy OAuth Token for current user [{}] and project [{}], authenticated via [{}] OAuth provider", userId, projectId, oauthProvider)
-        } else {
-            userId = userInfoService.currentUserId
-            log.debug("Creating self-proxy OAuth Token for current user [{}] and project [{}]", userId, projectId)
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication()
+        UserInfo learner = userInfoService.currentUser
+        if (!authentication?.authenticated || !learner?.username || learner.proxied) {
+            throw new AccessDeniedException('A signed-in learner is required')
         }
-        setOAuth2ClientAuthenticationToken(projectId)
-        tokenFilterChainMap.get(CURRENT_USER_TOKEN_ENDPOINT).init().doFilter(new TokenServletRequestWrapper(request, userId), response)
+        log.debug('Creating self-proxy OAuth token for current user [{}] and project [{}]', learner.username, projectId)
+        // Keep cross-origin token exchanges project-only, even when API CORS allows credentials.
+        setOAuth2ClientAuthenticationToken(projectId, !CorsUtils.isCorsRequest(request))
+        new TokenFilterChain(tokenEndpointFilters.get(CURRENT_USER_TOKEN_ENDPOINT)).doFilter(new TokenServletRequestWrapper(request, learner.username), response)
     }
 
     /**
@@ -130,20 +129,15 @@ class UserTokenController {
     @ResponseBody
     void getUserToken(HttpServletRequest request, HttpServletResponse response, @PathVariable("projectId") String projectId, @PathVariable("userId") String userId) {
         setOAuth2ClientAuthenticationToken(projectId)
-        tokenFilterChainMap.get(PROJECT_USER_TOKEN_ENDPOINT).init().doFilter(new TokenServletRequestWrapper(request, userId), response)
+        new TokenFilterChain(tokenEndpointFilters.get(PROJECT_USER_TOKEN_ENDPOINT)).doFilter(new TokenServletRequestWrapper(request, userId), response)
     }
 
     static class TokenFilterChain implements FilterChain {
         private int currentPosition = 0
-        List<Filter> filters
+        private final List<Filter> filters
 
         TokenFilterChain(List<Filter> filters) {
             this.filters = filters
-        }
-
-        TokenFilterChain init() {
-            this.currentPosition = 0
-            return this
         }
 
         @Override

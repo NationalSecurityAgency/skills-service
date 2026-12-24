@@ -17,6 +17,8 @@ import axios from 'axios'
 
 import CustomIconService from '@/components/icons/CustomIconService.js'
 
+const defaultBadgeIconClass = 'fas fa-award'
+
 const createCustomIconStyleElementIfNotExist = (projectId) => {
   const head = document.getElementsByTagName('head')[0]
 
@@ -59,12 +61,23 @@ export default {
     existingStyles.innerText += css
   },
   refreshCustomIconCss(projectId, globalBadgeId, requestConfig = {}) {
-    const existingStyles = createCustomIconStyleElementIfNotExist(projectId || globalBadgeId)
+    const existingStyles = createCustomIconStyleElementIfNotExist(globalBadgeId ? `global-badge-${globalBadgeId}` : projectId)
     return CustomIconService.getCustomIconCss(projectId, globalBadgeId, requestConfig).then((response) => {
       if (response) {
         existingStyles.innerText = response
       }
+      return response
     })
+  },
+  async loadGlobalBadgeIcon(projectId, badge, serviceUrl) {
+    // Uploaded icons use a badge ID followed by the alphanumeric filename (IconCssNameUtil).
+    const prefix = `${badge.badgeId}-`
+    if (!badge.iconClass?.startsWith(prefix) || !/^[a-z0-9]+$/i.test(badge.iconClass.slice(prefix.length))) {
+      return badge
+    }
+
+    const css = await this.refreshCustomIconCss(projectId, badge.badgeId, { baseURL: serviceUrl, handleError: false }).catch(() => null)
+    return css?.includes(`.${badge.iconClass} {`) ? badge : { ...badge, iconClass: defaultBadgeIconClass }
   },
   findUsages(projectId, iconClass) {
     if (projectId) {

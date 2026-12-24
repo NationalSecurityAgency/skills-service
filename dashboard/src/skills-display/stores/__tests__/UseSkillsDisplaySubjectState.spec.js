@@ -28,7 +28,10 @@ const { service, auth } = vi.hoisted(() => ({
   auth: { generation: 0 },
 }))
 vi.mock('@/skills-display/services/UseSkillsDisplayService.js', () => ({ useSkillsDisplayService: () => service }))
-vi.mock('vue-router', () => ({ useRoute: () => ({ name: 'badgeDetailsLocalTest' }) }))
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ name: 'badgeDetailsLocalTest' }),
+  useRouter: () => ({}),
+}))
 vi.mock('@/components/badges/global/GlobalBadgeService.js', () => ({ default: { getBadge: vi.fn() } }))
 vi.mock('@/skills-display/stores/UseSkillsDisplayParentFrameState.js', () => ({
   useSkillsDisplayParentFrameState: () => ({
@@ -45,7 +48,7 @@ const deferred = () => {
   return { promise, resolve }
 }
 
-describe('skills display summary request ordering', () => {
+describe('skills display summaries', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.resetAllMocks()
@@ -131,5 +134,68 @@ describe('skills display summary request ordering', () => {
     expect(await request).toBeNull()
     expect(store.skillSummary).toEqual({})
     expect(store.loadingSkillSummary).toBe(true)
+  })
+
+  it.each([
+    { name: 'a stale source skill', projectId: 'source', awardIsCurrent: false, showLatestCredit: true },
+    { name: 'a synced catalog copy', projectId: 'catalog', awardIsCurrent: true, showLatestCredit: true },
+    { name: 'a stale catalog copy', projectId: 'catalog', awardIsCurrent: false, showLatestCredit: false },
+  ])('applies renewal dates to $name', async ({ projectId, awardIsCurrent, showLatestCredit }) => {
+    const expiredAward = '2026-11-01T12:00:00Z'
+    const currentAward = '2026-12-02T12:00:00Z'
+    const renewalDate = '2026-12-03T12:00:00Z'
+    const expirationDate = projectId === 'source' ? null : '2027-01-02T01:00:00Z'
+    const cachedAward = awardIsCurrent ? currentAward : expiredAward
+    const skill = {
+      skillId: 'skill1', projectId, isMotivationalSkill: true, achievedOn: cachedAward,
+      mostRecentlyPerformedOn: cachedAward, expirationDate: '2027-01-01T12:00:00Z',
+    }
+    service.getSkillSummary.mockResolvedValueOnce({ ...skill })
+    service.loadSubjectSummary.mockResolvedValueOnce({ subjectId: 'subject1', skills: [{ ...skill }] })
+    const store = useSkillsDisplaySubjectState()
+    await store.loadSubjectSummary('subject1')
+    await store.loadSkillSummary('skill1')
+
+    store.applySkillReport(skill, {
+      skillId: 'skill1', projectId: 'source', pointsEarned: 0, achievedOn: currentAward,
+      mostRecentlyPerformedOn: renewalDate, expirationDate, daysOfInactivityBeforeExp: 30,
+    })
+
+    for (const summary of [store.skillSummary, store.subjectSummary.skills[0]]) {
+      expect(summary.achievedOn).toBe(showLatestCredit ? currentAward : expiredAward)
+      expect(summary.mostRecentlyPerformedOn).toBe(showLatestCredit ? renewalDate : null)
+      expect(summary.expirationDate).toBe(showLatestCredit ? expirationDate : null)
+    }
+  })
+
+  it('replaces expired catalog progress with the current points and dates from a report', async () => {
+    const expiredAward = '2026-11-01T12:00:00Z'
+    const latestCredit = '2026-12-03T12:00:00Z'
+    const skill = {
+      skillId: 'skill1', projectId: 'catalog', isMotivationalSkill: true,
+      points: 200, totalPoints: 200, todaysPoints: 0, meta: { complete: true },
+      achievedOn: expiredAward, mostRecentlyPerformedOn: expiredAward,
+    }
+    service.getSkillSummary.mockResolvedValueOnce({ ...skill, meta: { ...skill.meta } })
+    service.getBadgeSkills.mockResolvedValueOnce({
+      badgeId: 'badge1', points: 200, todaysPoints: 0, numSkillsAchieved: 1, skills: [skill],
+    })
+    const store = useSkillsDisplaySubjectState()
+    await store.loadBadgeSummary('badge1')
+    await store.loadSkillSummary('skill1')
+
+    store.applySkillReport(skill, {
+      skillId: 'skill1', projectId: 'source', pointsEarned: 100, totalPointsEarned: 100,
+      achievedOn: null, mostRecentlyPerformedOn: latestCredit,
+    })
+
+    for (const summary of [store.skillSummary, store.subjectSummary.skills[0]]) {
+      expect(summary.points).toBe(100)
+      expect(summary.meta).toMatchObject({ complete: false, inProgress: true })
+      expect(summary.achievedOn).toBeNull()
+      expect(summary.mostRecentlyPerformedOn).toBe(latestCredit)
+    }
+    expect(store.subjectSummary.points).toBe(100)
+    expect(store.subjectSummary.numSkillsAchieved).toBe(0)
   })
 })

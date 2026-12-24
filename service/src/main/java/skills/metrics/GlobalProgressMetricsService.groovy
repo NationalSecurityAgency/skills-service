@@ -463,6 +463,7 @@ class GlobalProgressMetricsService {
     }
 
     private ProjectsAndQuizzes getCurrentUserAdminProjectsAndQuizzes() {
+        userInfoService.requireNonProxiedUser()
         String userId = userInfoService.currentUser.username
         boolean isRoot = userInfoService.isCurrentUserASuperDuperUser()
 

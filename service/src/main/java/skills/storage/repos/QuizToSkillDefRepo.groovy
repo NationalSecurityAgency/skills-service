@@ -117,6 +117,33 @@ interface QuizToSkillDefRepo extends JpaRepository<QuizToSkillDef, Long> {
             where assignment.quizRefId = quiz.id and assignment.skillRefId in ?1''')
     List<String> findQuizIdsBySkillRefIds(List<Integer> skillRefIds)
 
+    // Displayed imports and reuses inherit the quiz from the same skill reference used by SkillsLoader.
+    @Query('''select count(skill.id) > 0
+            from SkillDef skill, QuizToSkillDef assignment, QuizDef quiz
+            where skill.projectId = ?2 and skill.type = 'Skill' and skill.enabled = 'true'
+                and assignment.skillRefId = coalesce(skill.copiedFrom, skill.id)
+                and quiz.id = assignment.quizRefId and lower(quiz.quizId) = lower(?1)''')
+    boolean isQuizLinkedToEnabledSkillInProject(String quizId, String projectId)
+
+    @Query('''select distinct skill
+            from SkillDef skill, QuizToSkillDef assignment, QuizDef quiz
+            where skill.projectId <> ?2 and skill.type = 'Skill' and skill.enabled = 'true'
+                and assignment.skillRefId = coalesce(skill.copiedFrom, skill.id)
+                and quiz.id = assignment.quizRefId and lower(quiz.quizId) = lower(?1)
+                and exists (select rel.id from SkillRelDef rel where rel.type = 'Dependence'
+                    and rel.child = skill and rel.parent.projectId = ?2 and rel.parent.enabled = 'true')
+                and exists (select share.id from SkillShareDef share left join share.sharedToProject destination
+                    where share.skill = skill and (share.sharedToProject is null or destination.projectId = ?2))''')
+    List<SkillDef> findEnabledSharedPrerequisitesForQuiz(String quizId, String projectId)
+
+    @Query('''select distinct rel.child
+            from SkillRelDef rel, QuizToSkillDef assignment, QuizDef quiz
+            where rel.type = 'BadgeRequirement' and rel.parent.type = 'GlobalBadge' and rel.parent.enabled = 'true'
+                and rel.child.type = 'Skill' and rel.child.enabled = 'true' and rel.child.projectId <> ?2
+                and assignment.skillRefId = coalesce(rel.child.copiedFrom, rel.child.id)
+                and quiz.id = assignment.quizRefId and lower(quiz.quizId) = lower(?1)''')
+    List<SkillDef> findEnabledGlobalBadgeSkillsForQuiz(String quizId, String viewingProjectId)
+
     void deleteBySkillRefId(Integer skillRefId)
 
     Integer countByQuizRefId(Integer quizRefId)
@@ -147,6 +174,17 @@ interface QuizToSkillDefRepo extends JpaRepository<QuizToSkillDef, Long> {
     @Nullable
     @Query('''select qToS.quizRefId from QuizToSkillDef qToS where qToS.skillRefId = ?1''')
     List<Integer> getQuizRefIdsBySkillRefId(Integer skillRefId)
+
+    @Query('''select skill from SkillDef skill, QuizToSkillDef assignment
+              where skill.projectId = ?1 and skill.type = 'Skill' and skill.enabled = 'true'
+                 and skill.copiedFrom is null and skill.selfReportingType = 'Quiz'
+                 and assignment.skillRefId = skill.id
+                 and exists (select attempt.id from UserQuizAttempt attempt
+                     where attempt.quizDefinitionRefId = assignment.quizRefId and attempt.userId = ?2 and attempt.status = ?3)
+                 and not exists (select performed.id from UserPerformedSkill performed
+                     where performed.skillRefId = skill.id and performed.userId = ?2)
+              order by skill.id''')
+    List<SkillDef> findUncreditedQuizSkills(String projectId, String userId, UserQuizAttempt.QuizAttemptStatus status)
 
     static interface AssociatedSkill {
         String getQuizId()

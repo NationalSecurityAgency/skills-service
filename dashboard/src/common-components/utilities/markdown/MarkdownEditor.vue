@@ -121,6 +121,7 @@ const props = defineProps({
     type: Boolean,
     default: false
   },
+  prefixInvalidParagraphs: Function,
   disableAiPrompt: {
     type: Boolean,
     default: false
@@ -483,9 +484,15 @@ const onDialogShow = () => {
   generateDescriptionDialogRef.value.updateDescription(newValue)
 }
 const validationService = useDescriptionValidatorService()
-const addPrefixToInvalidParagraphs = (prefixInfo) => {
+const prefixInvalidParagraphs = (value, prefix) => {
+  if (props.prefixInvalidParagraphs) {
+    return props.prefixInvalidParagraphs(value, prefix)
+  }
   const enabledIdParams = !props.requestCommunityElevation ? props.allowCommunityElevation : false
-  return validationService.addPrefixToInvalidParagraphs(markdownText(), prefixInfo.prefix, enabledIdParams, props.requestCommunityElevation, enabledIdParams).then((result) => {
+  return validationService.addPrefixToInvalidParagraphs(value, prefix, enabledIdParams, props.requestCommunityElevation, enabledIdParams)
+}
+const addPrefixToInvalidParagraphs = (prefixInfo) => {
+  return prefixInvalidParagraphs(markdownText(), prefixInfo.prefix).then((result) => {
     updateDescription(result.newDescription)
   })
 }
@@ -498,8 +505,7 @@ const showWherePrefixWouldBeAdded = (prefixInfo) => {
   loadingMissingPreview.value = true
   const originalValue = markdownText()
   const missingPrefix = 'mmmmmissinggggg'
-  const enabledIdParams = !props.requestCommunityElevation ? props.allowCommunityElevation : false
-  return validationService.addPrefixToInvalidParagraphs(originalValue, missingPrefix, enabledIdParams, props.requestCommunityElevation, enabledIdParams).then((result) => {
+  return prefixInvalidParagraphs(originalValue, missingPrefix).then((result) => {
     valueWithMissingPrefix.value = result.newDescription.replaceAll(missingPrefix, `<span class="p-1 border border-red-500 rounded">${prefixInfo.prefix}</span>`)
   }).finally(() => {
     loadingMissingPreview.value = false

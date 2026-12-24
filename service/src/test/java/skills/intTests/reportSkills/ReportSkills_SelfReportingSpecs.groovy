@@ -15,9 +15,13 @@
  */
 package skills.intTests.reportSkills
 
+import groovy.json.JsonSlurper
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
+import skills.PublicProps
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.EmailUtils
 import skills.intTests.utils.SkillsClientException
@@ -39,6 +43,9 @@ import static skills.intTests.utils.SkillsFactory.createSubject
 class ReportSkills_SelfReportingSpecs extends DefaultIntSpec {
 
     @Autowired
+    PublicProps publicProps
+
+    @Autowired
     SkillApprovalRepo skillApprovalRepo
 
     @Autowired
@@ -58,6 +65,47 @@ class ReportSkills_SelfReportingSpecs extends DefaultIntSpec {
 
     def setup() {
         startEmailServer()
+    }
+
+    def "approval justification validation and prefixing enforce input and output limits"() {
+        SkillsService learner = createService(getRandomUsers(1)[0])
+        Map project = createProject()
+        Map skill = SkillsFactory.createSkills(1)[0] + [selfReportingType: SkillDef.SelfReportingType.Approval]
+        skillsService.createProjectAndSubjectAndSkills(project, createSubject(), [skill])
+        String validationPath = "api/projects/${project.projectId}/skills/${skill.skillId}/validation"
+        int limit = publicProps.getInt(PublicProps.UiProp.maxSelfReportMessageLength)
+        String oversizedValue = ' '.repeat(limit + 1)
+        String prefix = 'P'.repeat(64)
+        String paragraphs = 'jabberwocky\n\n'.repeat(limit.intdiv(prefix.length()) + 1)
+
+        when:
+        ResponseEntity<String> validation = learner.wsHelper.rawRequest(HttpMethod.POST, "${validationPath}/description", [value: oversizedValue])
+        ResponseEntity<String> prefixing = learner.wsHelper.rawRequest(HttpMethod.POST, "${validationPath}/addPrefixToInvalidParagraphs",
+                [value: oversizedValue, prefix: '(A) '])
+        ResponseEntity<String> longPrefix = learner.wsHelper.rawRequest(HttpMethod.POST, "${validationPath}/addPrefixToInvalidParagraphs",
+                [value: 'jabberwocky', prefix: prefix + 'P'])
+        ResponseEntity<String> longOutput = learner.wsHelper.rawRequest(HttpMethod.POST, "${validationPath}/addPrefixToInvalidParagraphs",
+                [value: paragraphs, prefix: prefix])
+
+        then:
+        [validation, prefixing, longPrefix, longOutput].every { ResponseEntity<String> response ->
+            response.statusCode == HttpStatus.BAD_REQUEST && new JsonSlurper().parseText(response.body).errorCode == 'BadParam'
+        }
+        new JsonSlurper().parseText(validation.body).explanation.contains("Approval justification must not exceed ${limit} characters.")
+        new JsonSlurper().parseText(prefixing.body).explanation.contains("Approval justification must not exceed ${limit} characters.")
+        new JsonSlurper().parseText(longPrefix.body).explanation.contains('Prefix must not exceed 64 characters.')
+        new JsonSlurper().parseText(longOutput.body).explanation.contains("Prefixed approval justification must not exceed ${limit} characters.")
+
+        when:
+        ResponseEntity<String> atLimit = learner.wsHelper.rawRequest(HttpMethod.POST, "${validationPath}/description", [value: ' '.repeat(limit)])
+        ResponseEntity<String> prefixed = learner.wsHelper.rawRequest(HttpMethod.POST, "${validationPath}/addPrefixToInvalidParagraphs",
+                [value: 'jabberwocky', prefix: prefix])
+
+        then:
+        atLimit.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(atLimit.body).valid
+        prefixed.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(prefixed.body).newDescription.trim() == "${prefix}jabberwocky"
     }
 
     def "self report skill with approval"() {

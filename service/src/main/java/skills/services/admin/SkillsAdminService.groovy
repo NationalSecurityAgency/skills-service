@@ -222,6 +222,7 @@ class SkillsAdminService {
 
         SkillDef skillsGroupSkillDef = null
         List<SkillDef> groupChildSkills = null
+        List<SkillDef> newlyEnabledChildren = []
         String parentSkillId = skillRequest.subjectId
         SkillDef subject = skillDefRepo.findByProjectIdAndSkillIdAndType(skillRequest.projectId, parentSkillId, SkillDef.ContainerType.Subject)
         if (!subject) {
@@ -258,8 +259,9 @@ class SkillsAdminService {
                 groupChildSkills = skillsGroupAdminService.validateSkillsGroupAndReturnChildren(skillRequest, skillDefinition)
                 boolean enabledGroup = !isCurrentlyEnabled && isEnabledSkillInRequest
                 if (enabledGroup) {
-                    groupChildSkills.findAll {it.copiedFrom == null }.each {
-                        it.enabled = true
+                    newlyEnabledChildren = groupChildSkills.findAll { SkillDef child -> child.copiedFrom == null && child.enabled != 'true' }
+                    newlyEnabledChildren.each { SkillDef child ->
+                        child.enabled = 'true'
                     }
                 }
                 totalPointsRequested = skillsGroupAdminService.getGroupTotalPoints(groupChildSkills)
@@ -420,6 +422,7 @@ class SkillsAdminService {
         if (selfReportingType == SkillDef.SelfReportingType.Quiz) {
             quizToSkillService.handleQuizToSkillRelationship(savedSkill, skillRequest)
         }
+        newlyEnabledChildren.each { SkillDef child -> quizToSkillService.backfillEnabledQuizSkill(child) }
 
         if (!isReplicationRequest && !isSkillCatalogImport) {
             DashboardAction dashboardAction = isEdit ? DashboardAction.Edit : DashboardAction.Create
@@ -471,6 +474,7 @@ class SkillsAdminService {
 
         SkillDef subject = ruleSetDefGraphService.getMySubjectParent(skillsToUpdate.first().id)
         List<SkillDefWithExtraMeta> skillsWhosePointsChanged = []
+        List<SkillDef> newlyEnabledSkills = []
         Map<Integer, List<SkillApproval>> preparedApprovals = [:]
         if (updateRequest.selfReportingType == SelfReportingType.HonorSystem.name()) {
             List<Integer> approvalSkillIds = skillsToUpdate.findAll { it.selfReportingType == SelfReportingType.Approval }*.id
@@ -535,14 +539,17 @@ class SkillsAdminService {
 
                 skill.selfReportingType = newType
             }
-            if (updateRequest.enabled == "true" ) {
-                if (skill.enabled != "true") {
-                    skill.enabled = "true"
-                }
+            if (updateRequest.enabled == 'true' && !skillIsEnabled) {
+                skill.enabled = 'true'
+                newlyEnabledSkills.add(skill)
             }
         }
 
         skillDefRepo.saveAll(skillsToUpdate)
+        if (newlyEnabledSkills) {
+            // The batch is scoped to one subject and, when applicable, one group.
+            ruleSetDefinitionScoreUpdater.updateFromLeaf(newlyEnabledSkills.first())
+        }
 
         if (skillsWhosePointsChanged) {
             // update group and subject defined points
@@ -591,6 +598,8 @@ class SkillsAdminService {
             userAchievementsAndPointsManagement.removeProjectLevelAchievementsIfUsersDoNotQualify(projectId)
             batchOperationsTransactionalAccessor.handlePointsAndAchievementsForProject(projectId)
         }
+
+        newlyEnabledSkills.each { SkillDef skill -> quizToSkillService.backfillEnabledQuizSkill(skill) }
 
         skillsToUpdate.each {
             userActionsHistoryService.saveUserAction(new UserActionInfo(

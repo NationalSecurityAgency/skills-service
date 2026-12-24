@@ -20,8 +20,10 @@ import { useSkillsDisplayService } from '@/skills-display/services/UseSkillsDisp
 import MyBadgesDetails from '@/skills-display/components/badges/MyBadgesDetails.vue'
 import BadgesCatalog from '@/skills-display/components/badges/BadgesCatalog.vue'
 import IconManagerService from '@/components/utils/iconPicker/IconManagerService.js'
+import { useSkillsDisplayAttributesState } from '@/skills-display/stores/UseSkillsDisplayAttributesState.js'
 
 const skillsDisplayService = useSkillsDisplayService()
+const displayAttributes = useSkillsDisplayAttributesState()
 
 const loading = ref(true)
 const badges = ref([])
@@ -34,15 +36,9 @@ onMounted(() => {
 })
 const loadBadges = () => {
   loading.value = true
-  skillsDisplayService.getBadgeSummaries().then((res) => {
-    badges.value = res
-    const filterWithCustomIcons = (badge) => badge.iconClass
-    const globalBadgeIds = res.filter(filterWithCustomIcons).map((badge) => badge.badgeId)
-    const refreshGlobalBadgeIcons = [...new Set(globalBadgeIds)].map((badgeId) => {
-      return IconManagerService.refreshCustomIconCss(null, badgeId)
-    })
-
-    return Promise.all([...refreshGlobalBadgeIcons])
+  const { projectId, serviceUrl } = displayAttributes
+  skillsDisplayService.getBadgeSummaries().then(async (res) => {
+    badges.value = await Promise.all(res.map((badge) => badge.global ? IconManagerService.loadGlobalBadgeIcon(projectId, badge, serviceUrl) : badge))
   }).finally(() => {
     loading.value = false
   })

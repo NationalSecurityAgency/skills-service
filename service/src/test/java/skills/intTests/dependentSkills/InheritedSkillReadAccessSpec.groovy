@@ -16,6 +16,7 @@
 package skills.intTests.dependentSkills
 
 import groovy.json.JsonSlurper
+import org.springframework.core.io.ClassPathResource
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import skills.intTests.utils.DefaultIntSpec
@@ -261,6 +262,58 @@ class InheritedSkillReadAccessSpec extends DefaultIntSpec {
         then:
         learner.wsHelper.rawGet("api${path}/videoTranscript", [:]).statusCode == HttpStatus.BAD_REQUEST
         learner.wsHelper.rawGet("api${path}/videoCaptions", [:]).statusCode == HttpStatus.BAD_REQUEST
+    }
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def "project proxy tokens can download the attachments displayed on an inherited skill"() {
+        Map fixture = createFixture()
+        SkillsService owner = fixture.sourceOwner
+        SkillsService learner = fixture.learner
+        String sourceProjectId = fixture.source.projectId
+        String sourceSkillId = fixture.sourceSkill.skillId
+        String viewingProjectId = fixture.view.projectId
+        ClassPathResource slides = new ClassPathResource('/testSlides/test-slides-1.pdf')
+        ClassPathResource video = new ClassPathResource('/testVideos/create-project.webm')
+        String slidesUrl = owner.saveSlidesAttributes(sourceProjectId, sourceSkillId, [file: slides]).url
+        String videoUrl = owner.saveSkillVideoAttributes(sourceProjectId, sourceSkillId, [file: video]).videoUrl
+        String documentUrl = owner.uploadAttachment('handout.pdf', 'Course handout', sourceProjectId, sourceSkillId).href
+        String unusedUrl = owner.uploadAttachment('unused.pdf', 'Unused attachment', sourceProjectId, sourceSkillId).href
+        String handoutLink = "[Course handout](${documentUrl})"
+        owner.updateSkill(fixture.sourceSkill + [description: handoutLink])
+        skillsService.setProxyCredentials(viewingProjectId, skillsService.getClientSecret(viewingProjectId))
+        String token = skillsService.wsHelper.getTokenForUser(learner.userName)
+
+        when:
+        ResponseEntity<String> response = bearerGet(token, "api${summaryPath(fixture)}")
+        Map summary = new JsonSlurper().parseText(response.body) as Map
+        learner.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${token}"
+        ResponseEntity<byte[]> pdfResponse
+        ResponseEntity<byte[]> videoResponse
+        try {
+            pdfResponse = learner.wsHelper.restTemplateWrapper.getForEntity("${learner.wsHelper.skillsService}${summary.slidesSummary.url}", byte[].class)
+            videoResponse = learner.wsHelper.restTemplateWrapper.getForEntity("${learner.wsHelper.skillsService}${summary.videoSummary.videoUrl}", byte[].class)
+        } finally {
+            learner.wsHelper.restTemplateWrapper.authenticationToken = null
+        }
+
+        then:
+        response.statusCode == HttpStatus.OK
+        summary.readOnly
+        summary.description.description.contains(handoutLink)
+        pdfResponse.statusCode == HttpStatus.OK
+        pdfResponse.body == slides.getContentAsByteArray()
+        videoResponse.statusCode == HttpStatus.OK
+        videoResponse.body == video.getContentAsByteArray()
+        bearerGet(token, documentUrl.substring(1)).body == 'Course handout'
+        bearerGet(token, unusedUrl.substring(1)).statusCode == HttpStatus.FORBIDDEN
+
+        when: 'the intermediate project becomes inaccessible'
+        owner.configuredProjectAsInviteOnly(fixture.intermediate.projectId)
+
+        then:
+        [slidesUrl, videoUrl, documentUrl].every { String url ->
+            bearerGet(token, url.substring(1)).statusCode == HttpStatus.FORBIDDEN
+        }
     }
 
     private Map createFixture(SkillDef.SelfReportingType type = null) {

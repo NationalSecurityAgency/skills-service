@@ -54,7 +54,6 @@ before(function () {
             if (!Cypress.expose('oauthMode')) {
                 Cypress.expose('proxyUser', 'skills@skills.org')
             } else {
-                Cypress.expose('proxyUser', 'foo-hydra')
                 Cypress.expose('hydraAuthenticated', false)
             }
         }

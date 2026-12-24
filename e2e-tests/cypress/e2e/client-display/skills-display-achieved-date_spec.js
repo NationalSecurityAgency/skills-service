@@ -318,4 +318,42 @@ describe('Last Achieved date tests', () => {
     cy.get('[data-cy=skillProgress_index-1] [data-cy=achievementDate]')
       .contains(`${orig.fromNow()}`);
   });
+
+  it('displays the initial achievement and latest credited repeat in both skill views', () => {
+    const achieved = dayjs().subtract(3, 'day').startOf('day').add(12, 'hour');
+    const retained = achieved.add(1, 'day');
+    const userId = Cypress.expose('proxyUser');
+    const achievement = '[data-cy="skillProgress_index-4"] [data-cy="achievementDate"]';
+
+    cy.request('POST', '/api/projects/proj1/skills/skill5', {
+      userId,
+      timestamp: achieved.valueOf(),
+    });
+    cy.request('POST', '/admin/projects/proj1/skills/skill5', {
+      userIds: [userId],
+      timestamp: retained.add(1, 'day').valueOf(),
+    });
+
+    cy.cdVisit('/', true);
+    cy.cdClickSubj(0, 'Subject 1', true);
+    cy.get('[data-cy="toggleSkillDetails"]').click();
+    cy.get(achievement).should('contain.text', `Achieved on ${achieved.format('MMMM Do YYYY')}`)
+      .and('not.contain.text', 'Initially');
+    cy.get(achievement).find('[data-cy="retainedOn"]').should('not.exist');
+
+    cy.request('POST', '/admin/projects/proj1/skills/skill5', {
+      userIds: [userId],
+      timestamp: retained.valueOf(),
+      updatePerformedOn: true,
+    });
+    cy.cdVisit('/', true);
+    cy.cdClickSubj(0, 'Subject 1', true);
+    cy.get('[data-cy="toggleSkillDetails"]').click();
+    cy.get(achievement).should('contain.text', `Initially Achieved on ${achieved.format('MMMM Do YYYY')}`)
+      .and('contain.text', `Retained on ${retained.format('MMMM Do YYYY')}`);
+
+    cy.cdClickSkill(4);
+    cy.get('[data-cy="achievementDate"]').should('contain.text', `Initially Achieved on ${achieved.format('MMMM Do YYYY')}`)
+      .and('contain.text', `Retained on ${retained.format('MMMM Do YYYY')}`);
+  });
 })

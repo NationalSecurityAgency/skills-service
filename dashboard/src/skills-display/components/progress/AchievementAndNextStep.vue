@@ -19,6 +19,7 @@ import NextLearningPathItems from '@/skills-display/components/skill/NextLearnin
 
 defineProps({
   date: { type: [String, Number, Date], default: null },
+  mostRecentlyPerformedOn: { type: [String, Number, Date], default: null },
   nextAvailableItem: { type: Object, default: null },
 })
 </script>
@@ -28,7 +29,7 @@ defineProps({
        class="mt-2 flex flex-wrap items-center justify-between gap-x-6 gap-y-3"
        data-cy="achievementAndNextStep">
     <!-- Spare space stays with the date; a wrapped next step expands to the full row. -->
-    <AchievementDate v-if="date" :date="date" class="grow-[9999]" />
+    <AchievementDate v-if="date" :date="date" :most-recently-performed-on="mostRecentlyPerformedOn" class="grow-[9999]" />
     <div v-if="nextAvailableItem" class="min-w-0 max-w-full grow">
       <NextLearningPathItems :next-available-item="nextAvailableItem" />
     </div>

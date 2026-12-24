@@ -17,6 +17,7 @@ import dayjs from 'dayjs';
 import relativeTimePlugin from 'dayjs/plugin/relativeTime';
 import advancedFormatPlugin from 'dayjs/plugin/advancedFormat';
 import moment from "moment-timezone";
+import { authenticateIframeWithProjectSecret, useIframeParentFixture } from '../../support/iframe-tests';
 
 dayjs.extend(relativeTimePlugin);
 dayjs.extend(advancedFormatPlugin);
@@ -60,6 +61,76 @@ describe('Client Display Quiz Tests', () => {
 
         });
     });
+
+    it('a signed-in learner can complete a quiz inside the embedded display', () => {
+        cy.createQuizDef(1)
+        cy.createQuizQuestionDef(1, 1)
+        cy.createProject(1)
+        cy.createSubject(1, 1)
+        cy.createSkill(1, 1, 1, { selfReportingType: 'Quiz', quizId: 'quiz1', pointIncrement: '150', numPerformToCompletion: 1 })
+
+        const skillPath = encodeURIComponent('/subjects/subj1/skills/skill1')
+        cy.visit(`/test-skills-client/proj1?skillsClientDisplayPath=${skillPath}`)
+        cy.wrapIframe().find('[data-cy="takeQuizBtn"]').contains('Take Quiz').click()
+        cy.wrapIframe().find('[data-cy="startQuizAttempt"]').should('be.enabled').click()
+        cy.wrapIframe().find('[data-cy="question_1"] [data-cy="answer_1"]').click()
+        cy.wrapIframe().find('[data-cy="completeQuizBtn"]').should('be.enabled').click()
+
+        cy.wrapIframe().find('[data-cy="quizCompletion"]').should('contain.text', 'You just earned 150 points for Very Great Skill 1 skill')
+        cy.wrapIframe().find('[data-cy="quizCompletion"] [data-cy="closeQuizBtn"]').click()
+        cy.wrapIframe().find('[data-cy="overallPointsEarnedCard"] [data-cy="mediaInfoCardTitle"]').should('have.text', '150 Total')
+    })
+
+    describe('third-party embedded display', () => {
+        useIframeParentFixture()
+
+        it('completes a linked quiz and shows the result without a SkillTree session', () => {
+            cy.createQuizDef(1)
+            cy.createQuizQuestionDef(1, 1)
+            cy.createProject(1)
+            cy.createSubject(1, 1)
+            cy.createSkill(1, 1, 1, { selfReportingType: 'Quiz', quizId: 'quiz1', pointIncrement: '150', numPerformToCompletion: 1 })
+
+            authenticateIframeWithProjectSecret('proj1', 'embedded-quiz-learner')
+            cy.visit('/__e2e/skills-display-parent?delegatedAuth=true')
+            cy.wrapIframe().find('[data-cy="subjectTile-subj1"] [data-cy="subjectTileBtn"]').click()
+            cy.wrapIframe().find('[data-cy="skillProgress_index-0"] [data-cy="skillProgressTitle"]').click()
+            cy.wrapIframe().find('[data-cy="takeQuizBtn"]').contains('Take Quiz').click()
+            cy.wrapIframe().find('[data-cy="startQuizAttempt"]').should('be.enabled').click()
+            cy.wrapIframe().find('[data-cy="question_1"] [data-cy="answer_1"]').click()
+            cy.wrapIframe().find('[data-cy="completeQuizBtn"]').should('be.enabled').click()
+            cy.wrapIframe().find('[data-cy="quizCompletion"]').should('contain.text', 'You just earned 150 points for Very Great Skill 1 skill')
+            cy.wrapIframe().find('[data-cy="quizCompletion"] [data-cy="closeQuizBtn"]').click()
+            cy.wrapIframe().find('[data-cy="viewQuizAttemptInfo"]').click()
+            cy.wrapIframe().find('[data-cy="questionDisplayCard-1"] [data-cy="answer-0_displayText"]')
+                .should('be.visible').and('have.text', 'Question 1 - First Answer')
+        })
+
+        it('renews the embedded session and opens the quiz when the quiz request requires a fresh token', () => {
+            cy.createQuizDef(1)
+            cy.createQuizQuestionDef(1, 1)
+            cy.createProject(1)
+            cy.createSubject(1, 1)
+            cy.createSkill(1, 1, 1, { selfReportingType: 'Quiz', quizId: 'quiz1', numPerformToCompletion: 1 })
+
+            // The backend integration test verifies the response for a signed pre-upgrade token.
+            cy.intercept({ method: 'GET', pathname: '/api/quizzes/quiz1', times: 1 }, {
+                statusCode: 401,
+                headers: { 'WWW-Authenticate': 'Bearer error="invalid_token"' },
+            })
+            cy.on('uncaught:exception', (error) => {
+                if (error.name === 'AxiosError' && error.message === 'Request failed with status code 401') return false
+            })
+
+            cy.visit('/__e2e/skills-display-parent')
+            cy.wrapIframe().find('[data-cy="subjectTile-subj1"] [data-cy="subjectTileBtn"]').click()
+            cy.wrapIframe().find('[data-cy="skillProgress_index-0"] [data-cy="skillProgressTitle"]').click()
+            cy.wrapIframe().find('[data-cy="takeQuizBtn"]').click()
+
+            cy.wrapIframe().find('[data-cy="skillsDisplaySessionRestored"]').should('be.visible')
+            cy.wrapIframe().find('[data-cy="startQuizAttempt"]').should('be.enabled')
+        })
+    })
 
     it('visit quiz without any questions', () => {
         cy.createQuizDef(1);

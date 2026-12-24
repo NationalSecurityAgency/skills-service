@@ -42,13 +42,16 @@ class QuizAssociatedSkillsService {
     InviteOnlyProjectService inviteOnlyProjectService
 
     boolean canViewInviteOnlyProject(String projectId, UserInfo requester) {
-        // Quiz requests aren't scoped to a single project. Only direct sessions can use stored project roles.
-        return requester?.username && !requester.proxied && inviteOnlyProjectService.canUserAccess(projectId, requester.username)
+        return requester?.username && (!requester.proxied || requester.learnerSessionToken) &&
+                inviteOnlyProjectService.canUserAccess(projectId, requester.username)
     }
 
     List<QuizAttemptRowResult.AssociatedSkill> getAssociatedSkills(List<String> quizIds) {
         UserInfo requester = userInfoService.currentUser
         List<QuizToSkillDefRepo.AssociatedSkill> associatedSkills = quizToSkillDefRepo.findAssociatedSkillsWhereQuizIdIn(quizIds)
+        if (requester?.projectSecretToken) {
+            associatedSkills = associatedSkills.findAll { it.projectId == requester.proxyingSystemId }
+        }
 
         List<QuizAttemptRowResult.AssociatedSkill> res = null
         if (associatedSkills) {

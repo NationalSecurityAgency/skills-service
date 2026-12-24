@@ -203,14 +203,38 @@ export const useSkillsDisplayService = () => {
     }).then((result) => result.data)
   }
 
-  const reportSkill = (skillId, approvalRequestedMsg, crossProjectId, requestConfig = {}) => {
-    const urlToUse = crossProjectId ?
-        `${attributes.serviceUrl}${servicePath}/${encodeURIComponent(attributes.projectId)}/crossProject/${encodeURIComponent(crossProjectId)}/skills/${encodeURIComponent(skillId)}`
-        : `${attributes.serviceUrl}${servicePath}/${encodeURIComponent(attributes.projectId)}/skills/${encodeURIComponent(skillId)}`
-    return axios.post(urlToUse, {
+  const skillReportingUrl = ({ skillId, projectId, crossProject }) => {
+    const projectUrl = `${attributes.serviceUrl}${servicePath}/${encodeURIComponent(attributes.projectId)}`
+    const skillProjectUrl = crossProject ? `${projectUrl}/crossProject/${encodeURIComponent(projectId)}` : projectUrl
+    return `${skillProjectUrl}/skills/${encodeURIComponent(skillId)}`
+  }
+
+  const validateApprovalJustification = (skill, value) => {
+    return axios.post(`${skillReportingUrl(skill)}/validation/description`, { value }).then(({ data }) => data)
+  }
+
+  const addPrefixToApprovalJustification = (skill, value, prefix) => {
+    return axios.post(`${skillReportingUrl(skill)}/validation/addPrefixToInvalidParagraphs`, { value, prefix }).then(({ data }) => data)
+  }
+
+  const reportSkill = (skill, approvalRequestedMsg, requestConfig = {}) => {
+    const { skillId, projectId, pointIncrement } = skill
+    return axios.post(skillReportingUrl(skill), {
       ...getUserIdAndVersionParams(),
       approvalRequestedMsg
-    }, { handleErrorCode: 400, ...requestConfig }).then((result) => result.data)
+    }, { handleErrorCode: 400, ...requestConfig }).then(({ data }) => {
+      const isCopy = data.projectId !== projectId || data.skillId !== skillId
+      if (isCopy && data.mostRecentlyPerformedOn && data.pointsEarned > 0 && pointIncrement > 0) {
+        // The source reports occurrences in its own point increment; the copy can have a different one.
+        return {
+          ...data,
+          pointsEarned: pointIncrement,
+          totalPointsEarned: (data.totalPointsEarned / data.pointsEarned) * pointIncrement,
+          totalPoints: (data.totalPoints / data.pointsEarned) * pointIncrement,
+        }
+      }
+      return data
+    })
   }
 
   const removeApprovalRejection = (rejectionId) => {
@@ -352,6 +376,8 @@ export const useSkillsDisplayService = () => {
     getDescriptions,
     getDescriptionForSkill,
     reportSkill,
+    validateApprovalJustification,
+    addPrefixToApprovalJustification,
     removeApprovalRejection,
     getBadgeSummaries,
     getBadgeSkills,

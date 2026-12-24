@@ -1175,6 +1175,11 @@ class SkillsService {
         String endpoint = props.projectId ? "projects/${props.projectId}" : "badges/${props.badgeId}"
         return wsHelper.rawRequest(method, "admin/${endpoint}/icons/upload", new HttpEntity<byte[]>(body.toByteArray(), headers))
     }
+    Map uploadApprovalAttachment(String projectId, String skillId, String fileName, String fileContents) {
+        Resource file = GroovyToJavaByteUtils.toByteArrayResource(fileContents, fileName)
+        return wsHelper.apiUpload("/projects/${projectId}/skills/${skillId}/upload", [file: file])
+    }
+
     def uploadAttachment(String fileName, String fileContents, String projectId=null, String skillId=null, String quizId=null){
         Resource resource = GroovyToJavaByteUtils.toByteArrayResource(fileContents, fileName)
         return uploadAttachment(resource, projectId, skillId, quizId)
@@ -1244,8 +1249,9 @@ class SkillsService {
         wsHelper.globalBadgeGet("/badges/${props.badgeId}/icons/customIcons")
     }
 
-    def getCustomIconCssForGlobalBadge(String globalBadgeId) {
-        String url = "/badges/${globalBadgeId}/customIconCss"
+    def getCustomIconCssForGlobalBadge(String globalBadgeId, String projectId = null) {
+        String badgePath = "/badges/${globalBadgeId}/customIconCss"
+        String url = projectId ? "/projects/${projectId}${badgePath}" : badgePath
         wsHelper.get(url.toString(), "api", null, false)
     }
 

@@ -21,11 +21,15 @@ import org.apache.commons.lang3.StringUtils
 import org.hibernate.engine.jdbc.proxy.BlobProxy
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.context.annotation.Lazy
 import org.springframework.http.MediaType
+import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.util.unit.DataSize
 import org.springframework.web.multipart.MultipartFile
+import skills.auth.ProjectProxyAttachmentAccess
+import skills.auth.UserInfo
 import skills.auth.UserInfoService
 import skills.controller.exceptions.AttachmentValidator
 import skills.controller.exceptions.ErrorCode
@@ -44,7 +48,7 @@ import java.util.regex.Pattern
 @Service
 class AttachmentService {
 
-    private static final Pattern UUID_PATTERN = ~/\[.+\]\(\/api\/download\/([^\)]*)/
+    private static final Pattern UUID_PATTERN = ~/\[.*?\]\(\/api\/download\/([^\)\r\n]*)\)/
 
     @Autowired
     AttachmentRepo attachmentRepo
@@ -60,6 +64,10 @@ class AttachmentService {
 
     @Autowired
     InviteOnlyProjectService inviteOnlyProjectService
+
+    @Autowired
+    @Lazy
+    ProjectProxyAttachmentAccess projectProxyAttachmentAccess
 
     @Value('${skills.config.allowedAttachmentMimeTypes}')
     List<MediaType> allowedAttachmentMimeTypes;
@@ -149,19 +157,40 @@ class AttachmentService {
         }
     }
 
-    private void validateCurrentUserCanReadSourceAttachment(Attachment attachment) {
+    @Transactional(readOnly = true)
+    void validateCurrentUserCanReadAttachmentsInMarkdown(String markdown) {
+        List<String> attachmentUuids = findAttachmentUuids(markdown)
+        if (!attachmentUuids) {
+            return
+        }
+
+        List<Attachment> attachments = attachmentRepo.findByUuidIn(attachmentUuids)
+        if (attachments.size() != attachmentUuids.size()) {
+            throw new SkillException('Not authorized to reference the attachment', ErrorCode.AccessDenied)
+        }
+        attachments.each { Attachment attachment ->
+            validateCurrentUserCanReadSourceAttachment(attachment, 'reference')
+        }
+    }
+
+    private void validateCurrentUserCanReadSourceAttachment(Attachment attachment, String action = 'copy') {
+        UserInfo caller = userInfoService.currentUser
+        if (caller?.proxied && !projectProxyAttachmentAccess.canReadSource(caller, attachment.uuid)) {
+            throw new AccessDeniedException('The source attachment is outside the project token scope')
+        }
+
         if (attachment.projectId &&
                 inviteOnlyProjectService.isInviteOnlyProject(attachment.projectId)) {
-            String userId = userInfoService.getCurrentUserId()
+            String userId = caller?.username
 
             boolean canAccess = inviteOnlyProjectService.isPrivateProjRoleOrAdminRole(attachment.projectId, userId)
                     || userInfoService.isCurrentUserASuperDuperUser()
 
             if (!canAccess) {
-                log.warn("User [{}] attempted to copy an attachment uuid=[{}] from inaccessible project [{}]",
-                        userId, attachment.uuid, attachment.projectId
+                log.warn("User [{}] attempted to {} an attachment uuid=[{}] from inaccessible project [{}]",
+                        userId, action, attachment.uuid, attachment.projectId
                 )
-                throw new SkillException("Not authorized to copy the attachment", ErrorCode.AccessDenied)
+                throw new SkillException("Not authorized to ${action} the attachment", ErrorCode.AccessDenied)
             }
         }
     }

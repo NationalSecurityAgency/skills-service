@@ -28,6 +28,7 @@ import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import skills.PublicProps
+import skills.auth.ProjectQuizAccess
 import skills.auth.UserInfo
 import skills.auth.UserInfoService
 import skills.controller.PublicPropsBasedValidator
@@ -138,6 +139,9 @@ class QuizDefService {
 
     @Autowired
     QuizToSkillDefRepo quizToSkillDefRepo
+
+    @Autowired
+    ProjectQuizAccess projectQuizAccess
 
     @Autowired
     SkillEventAdminService skillEventAdminService
@@ -1157,22 +1161,23 @@ class QuizDefService {
         if (userQuizAttempt.quizDefinitionRefId != quizDef.id) {
             throw new SkillQuizException("Provided quiz attempt id [${quizAttemptId}] is not for [${quizId}] quiz", ErrorCode.BadParam)
         }
-        return getAttemptGradedResult(quizDef, userQuizAttempt)
+        return getAttemptGradedResult(quizDef, userQuizAttempt, true, true)
     }
 
     @Transactional(readOnly = true)
     UserGradedQuizQuestionsResult getCurrentUserAttemptGradedResult(Integer quizAttemptId) {
         UserInfo currentUser = userInfoService.currentUser
         UserQuizAttempt userQuizAttempt = findUserQuizAttempt(quizAttemptId)
+        QuizDef quizDef = quizDefRepo.findById(userQuizAttempt.quizDefinitionRefId).get()
+        projectQuizAccess.authorizeAttempt(currentUser, quizDef.quizId, userQuizAttempt)
         if (!currentUser.username.equalsIgnoreCase(userQuizAttempt.userId)) {
             throw new SkillQuizException("Provided quiz attempt id [${quizAttemptId}] is not for [${currentUser.username}] user", ErrorCode.BadParam)
         }
-        QuizDef quizDef = quizDefRepo.findById(userQuizAttempt.quizDefinitionRefId).get()
         if (userCommunityService.isUserCommunityOnlyQuiz(quizDef.id) && !userCommunityService.isUserCommunityMember(currentUser.username)) {
             throw new SkillQuizException("User [${currentUser.username}] does not have access to quiz [${quizAttemptId}]", quizDef.quizId, ErrorCode.AccessDenied)
         }
 
-        UserGradedQuizQuestionsResult res = getAttemptGradedResult(quizDef, userQuizAttempt, false)
+        UserGradedQuizQuestionsResult res = getAttemptGradedResult(quizDef, userQuizAttempt, false, !currentUser.proxied)
         res.associatedSkills = quizAssociatedSkillsService.getAssociatedSkills([quizDef.quizId])
         return res
     }
@@ -1192,7 +1197,7 @@ class QuizDefService {
         )
     }
 
-    UserGradedQuizQuestionsResult getAttemptGradedResult(QuizDef quizDef, UserQuizAttempt userQuizAttempt, boolean alwaysReturnQuestions = true) {
+    private UserGradedQuizQuestionsResult getAttemptGradedResult(QuizDef quizDef, UserQuizAttempt userQuizAttempt, boolean alwaysReturnQuestions, boolean includeUserTag) {
         String quizId = quizDef.quizId
         boolean isSurvey = quizDef.type == QuizDefParent.QuizType.Survey
         UserAttrs userAttrs = userAttrsRepo.findByUserIdIgnoreCase(userQuizAttempt.userId)
@@ -1313,7 +1318,7 @@ class QuizDefService {
         }
 
         String userTag
-        if (StringUtils.isNotBlank(usersTableAdditionalUserTagKey)) {
+        if (includeUserTag && StringUtils.isNotBlank(usersTableAdditionalUserTagKey)) {
             List<UserTag> userTags = userTagRepo.findAllByUserIdAndKeyIn(userAttrs.userId, [usersTableAdditionalUserTagKey.toLowerCase()].toSet())
             userTag = userTags ? userTags.first()?.value : null
         }

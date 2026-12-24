@@ -48,6 +48,7 @@ import skills.services.attributes.BonusAwardAttrs
 import skills.services.attributes.ExpirationAttrs
 import skills.services.attributes.SkillAttributeService
 import skills.services.attributes.SlidesAttrs
+import skills.services.events.ReportingSkillResolver
 import skills.services.settings.ClientPrefKey
 import skills.services.settings.ClientPrefService
 import skills.services.settings.Settings
@@ -143,6 +144,9 @@ class SkillsLoader {
 
     @Autowired
     SkillEventsSupportRepo skillEventsSupportRepo
+
+    @Autowired
+    ReportingSkillResolver reportingSkillResolver
 
     @Autowired
     GlobalBadgesService globalBadgesService
@@ -603,15 +607,21 @@ class SkillsLoader {
         Integer points
         Integer todayPoints
         Date achievedOn
+        Date mostRecentlyPerformedOn
         if (includeProgress) {
             points = userPointsRepo.findByProjectIdAndUserIdAndSkillId(skillProjectId, userId, skillId)?.points ?: 0
             todayPoints = userPointsRepo.calculatePointsForSingleSkillForADay(userId, skillDef.id, new Date().clearTime()) ?: 0
-            achievedOn = achievedLevelRepository.getAchievedDateByUserIdAndProjectIdAndSkillId(userId, skillProjectId, skillId)
+            if (skillDef.type == ContainerType.Skill) {
+                UserPerformedSkillRepo.SkillCreditDates dates = userPerformedSkillRepo.findSkillCreditDates(userId, [skillDef.id]).find()
+                achievedOn = dates?.achievedOn
+                mostRecentlyPerformedOn = dates?.performedOn
+            } else {
+                achievedOn = achievedLevelRepository.getAchievedDateByUserIdAndProjectIdAndSkillId(userId, skillProjectId, skillId)
+            }
         }
 
         ExpirationAttrs expirationAttrs = readOnly ? null : skillAttributeService.getExpirationAttrs(skillProjectId, skillId)
         Date expirationDate
-        Date mostRecentlyPerformedOn
         Date lastExpirationDate
         int daysOfInactivityBeforeExp = 0
         Boolean isMotivationalSkill = false
@@ -626,18 +636,14 @@ class SkillsLoader {
                     lastExpirationDate = expiredSkill.expiredOn
                 }
             }
-            if (isMotivationalSkill) {
-                UserPerformedSkill mostRecentUPS = userPerformedSkillRepo.findTopBySkillRefIdAndUserIdOrderByPerformedOnDesc(skillDef.id, userId)
-                if (mostRecentUPS) {
-                    mostRecentlyPerformedOn = mostRecentUPS.performedOn
-                    expirationDate = mostRecentUPS.performedOn + expirationAttrs.every
-                    daysOfInactivityBeforeExp = expirationAttrs.every
-                }
+            if (isMotivationalSkill && mostRecentlyPerformedOn) {
+                expirationDate = mostRecentlyPerformedOn + expirationAttrs.every
+                daysOfInactivityBeforeExp = expirationAttrs.every
             }
 
             if (expirationDate) {
                 // set expiration date to the next expiration task for the calculated expiration time
-                expirationDate = taskConfig.getExpireUserAchievementsTaskExecutionTime(expirationDate.toInstant()).toDate()
+                expirationDate = taskConfig.getExpireUserAchievementsTaskExecutionTime(expirationDate.toInstant())?.toDate()
             }
         }
 
@@ -759,7 +765,7 @@ class SkillsLoader {
         clientPrefService.saveOrUpdateProjPrefForCurrentUser(ClientPrefKey.LastViewedSkill, skillId, projectId)
     }
 
-    private SelfReportingInfo loadSelfReportingFromApproval(SubjectDataLoader.SkillsAndPoints skillDefAndUserPoints) {
+    private SelfReportingInfo loadSelfReportingFromApproval(SubjectDataLoader.SkillsAndPoints skillDefAndUserPoints, String approvalProjectId, String justificationCommunityDescriptor) {
         SkillDefParent skillDef = skillDefAndUserPoints.skillDef
         if (!skillDefAndUserPoints || !skillDef?.selfReportingType) {
             return new SelfReportingInfo(enabled: false)
@@ -771,6 +777,8 @@ class SkillsLoader {
                 enabled: skillDef.selfReportingType != null,
                 type: skillDefAndUserPoints.quizType == QuizDefParent.QuizType.Survey ? 'Survey' : skillDef.selfReportingType.toString(),
                 justificationRequired: Boolean.valueOf(skillDef.justificationRequired),
+                approvalProjectId: approvalProjectId,
+                justificationCommunityDescriptor: justificationCommunityDescriptor,
                 requestedOn: skillApproval?.requestedOn?.time,
                 rejectedOn: !isFinished ? skillApproval?.rejectedOn?.time : null,
                 message: !isFinished ? skillApproval?.message : null,
@@ -821,11 +829,15 @@ class SkillsLoader {
             }
         }
 
+        String approvalProjectId = reportingSkillResolver.resolveApprovalProjectIds(Collections.singletonList(skillDef))[skillDef.id]
         SelfReportingInfo selfReportingInfo = new SelfReportingInfo(
                 approvalId: skillApproval?.getId(),
                 enabled: enabled,
                 type: quizNameAndId?.quizType == QuizDefParent.QuizType.Survey ? 'Survey' : skillDef.selfReportingType?.toString(),
                 justificationRequired: Boolean.valueOf(skillDef.justificationRequired),
+                approvalProjectId: approvalProjectId,
+                justificationCommunityDescriptor: approvalProjectId && userCommunityService.isUserCommunityConfigured() ?
+                        userCommunityService.getProjectUserCommunity(approvalProjectId) : null,
                 requestedOn: skillApproval?.requestedOn?.time,
                 rejectedOn: skillApproval?.rejectedOn?.time,
                 message: skillApproval?.message,
@@ -1301,7 +1313,8 @@ class SkillsLoader {
         List<SkillSummaryParent> skillsRes = []
 
         if (loadSkills) {
-            SubjectDataLoader.SkillsData groupChildrenMeta = subjectDataLoader.loadData(userId, null, badgeDefinition, version, [SkillRelDef.RelationshipType.BadgeRequirement])
+            SubjectDataLoader.SkillsData groupChildrenMeta = subjectDataLoader.loadData(userId, null, badgeDefinition, version,
+                    [SkillRelDef.RelationshipType.BadgeRequirement], originatingProject)
             skillsRes = createSkillSummaries(null, groupChildrenMeta.childrenWithPoints, true, userId)?.sort({ it.skill?.toLowerCase() })
             if (skillsRes) {
                 // all the skills are "cross-project" if they don't belong to the project that originated this request
@@ -1399,6 +1412,17 @@ class SkillsLoader {
 
     @Profile
     private List<SkillSummaryParent> createSkillSummaries(ProjDef thisProjDef, List<SubjectDataLoader.SkillsAndPoints> childrenWithPoints, boolean populateSubjectInfo, String userId, Integer version) {
+        List<SkillDef> skills = childrenWithPoints.collectMany { SubjectDataLoader.SkillsAndPoints skill ->
+            [skill.skillDef] + skill.children.collect { it.skillDef }
+        }
+        Map<Integer, String> approvalProjectIds = reportingSkillResolver.resolveApprovalProjectIds(skills)
+        Map<String, String> justificationCommunities = userCommunityService.getProjectUserCommunities(approvalProjectIds.values().toList().unique())
+        return createSkillSummaries(thisProjDef, childrenWithPoints, populateSubjectInfo, userId, version, approvalProjectIds, justificationCommunities)
+    }
+
+    private List<SkillSummaryParent> createSkillSummaries(ProjDef thisProjDef, List<SubjectDataLoader.SkillsAndPoints> childrenWithPoints,
+                                                          boolean populateSubjectInfo, String userId, Integer version,
+                                                          Map<Integer, String> approvalProjectIds, Map<String, String> justificationCommunities) {
         List<SkillSummaryParent> skillsRes = []
 
         Map<Integer, SkillRelDefRepo.ParentInfo> subjectLookup = [:]
@@ -1444,7 +1468,7 @@ class SkillsLoader {
 
                 List<SubjectDataLoader.SkillsAndPoints> groupChildren = skillDefAndUserPoints.children
                 Integer numSkillsRequired = skillDef.numSkillsRequired == - 1 ?  groupChildren.size() : skillDef.numSkillsRequired
-                skillsSummary.children = createSkillSummaries(thisProjDef, groupChildren, false, userId, version)
+                skillsSummary.children = createSkillSummaries(thisProjDef, groupChildren, false, userId, version, approvalProjectIds, justificationCommunities)
                 skillsSummary.numberOfChildren = skillsSummary.children.size()
 
                 skillsSummary.points = skillsSummary.children ? skillsSummary.children.collect({it.points}).sort().takeRight(numSkillsRequired).sum() as Integer: 0
@@ -1466,7 +1490,7 @@ class SkillsLoader {
                 }
 
                 Date expirationDate
-                Date mostRecentlyPerformedOn
+                Date mostRecentlyPerformedOn = skillDefAndUserPoints.mostRecentlyPerformedOn
                 Date lastExpirationDate
                 int daysOfInactivityBeforeExp = 0
                 Boolean isMotivationalSkill = false
@@ -1479,17 +1503,13 @@ class SkillsLoader {
                     if(!skillDefAndUserPoints.achievedOn) {
                         lastExpirationDate = skillDefAndUserPoints.expiredOn
                     }
-                    if (isMotivationalSkill) {
-                        UserPerformedSkill mostRecentUPS = userPerformedSkillRepo.findTopBySkillRefIdAndUserIdOrderByPerformedOnDesc(skillDef.id, userId)
-                        if (mostRecentUPS) {
-                            mostRecentlyPerformedOn = mostRecentUPS.performedOn
-                            expirationDate = mostRecentUPS.performedOn + expirationAttrs.every
-                            daysOfInactivityBeforeExp = expirationAttrs.every
-                        }
+                    if (isMotivationalSkill && mostRecentlyPerformedOn) {
+                        expirationDate = mostRecentlyPerformedOn + expirationAttrs.every
+                        daysOfInactivityBeforeExp = expirationAttrs.every
                     }
                     if (expirationDate) {
                         // set expiration date to the next expiration task for the calculated expiration time
-                        expirationDate = taskConfig.getExpireUserAchievementsTaskExecutionTime(expirationDate.toInstant()).toDate()
+                        expirationDate = taskConfig.getExpireUserAchievementsTaskExecutionTime(expirationDate.toInstant())?.toDate()
                     }
                 }
 
@@ -1507,7 +1527,8 @@ class SkillsLoader {
                         achievedOn: skillDefAndUserPoints.achievedOn,
                         dependencyInfo: skillDefAndUserPoints.dependencyInfo,
                         badgeDependencyInfo: badgeDependencySummary,
-                        selfReporting: loadSelfReportingFromApproval(skillDefAndUserPoints),
+                        selfReporting: loadSelfReportingFromApproval(skillDefAndUserPoints, approvalProjectIds[skillDef.id],
+                                justificationCommunities[approvalProjectIds[skillDef.id]]),
                         subjectName: subjectName,
                         subjectId: subjectId,
                         groupSkillId: skillDef.groupId,

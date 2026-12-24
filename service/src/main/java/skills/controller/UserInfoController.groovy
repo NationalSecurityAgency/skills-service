@@ -118,9 +118,19 @@ class UserInfoController {
     boolean limitAdminAccess
 
     @RequestMapping(value = "/userInfo", method = RequestMethod.GET, produces = MediaType.APPLICATION_JSON_VALUE)
-    ResponseEntity<UserInfoRes> getUserInfo() {
-        def res = 'null';
+    ResponseEntity<?> getUserInfo() {
         UserInfo currentUser = loadCurrentUser()
+        if (currentUser?.proxied) {
+            // Skills Display uses the server-verified user ID to bind the iframe session.
+            Map<String, String> identity = [userId: currentUser.username]
+            // Embedded transcripts use the display ID without exposing the rest of the profile.
+            if ((currentUser.learnerSessionToken || currentUser.projectSecretToken) && currentUser.usernameForDisplay?.trim()) {
+                identity.userIdForDisplay = currentUser.usernameForDisplay
+            }
+            return ResponseEntity.ok(identity)
+        }
+
+        def res = 'null'
         HttpHeaders headers = new HttpHeaders()
         if (currentUser) {
             res = new UserInfoRes(currentUser)
@@ -152,6 +162,7 @@ class UserInfoController {
     @RequestMapping(value = "/userInfo", method = [RequestMethod.POST, RequestMethod.PUT], produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     RequestResult updateUserInfo(@RequestBody UserInfoRes userInfoReq) {
+        userInfoService.requireNonProxiedUser()
         UserInfo currentUser = loadCurrentUser(true)
         if (currentUser) {
             Map<String,String> actionAttributes = [:]

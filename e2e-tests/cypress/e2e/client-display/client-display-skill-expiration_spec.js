@@ -168,12 +168,15 @@ describe('Client Display Expiration Tests', () => {
 
         cy.get(`[data-cy="expirationDate"]`).should('exist');
         cy.get(`[data-cy="expirationDate"]`).contains('Expires in a month, perform this skill to keep your points!')
+        cy.get('[data-cy="retainedOn"]').should('not.exist');
 
         cy.get('[data-cy="claimPointsBtn"]')
           .click();
 
         cy.get('[data-cy="selfReportAlert"]')
           .contains('You just retained your 100 points!');
+        cy.get('[data-cy="achievementDate"]').should('contain.text', 'Initially Achieved on');
+        cy.get('[data-cy="retainedOn"]').should('be.visible');
         cy.get('[data-cy="overallPointsEarnedCard"] [data-cy="mediaInfoCardTitle"]')
           .contains('100');
         cy.get('[data-cy="pointsAchievedTodayCard"] [data-cy="mediaInfoCardTitle"]')
@@ -220,6 +223,30 @@ describe('Client Display Expiration Tests', () => {
           .should('exist');
     });
 
+    it('shows the retained date immediately when renewing from an expanded subject row', () => {
+        cy.configureExpiration(3, 0, 90, 'DAILY');
+        cy.doReportSkill({
+            project: 1,
+            skill: 3,
+            subjNum: 1,
+            userId: Cypress.expose('proxyUser'),
+            date: moment.utc().subtract(60, 'days').format('YYYY-MM-DD HH:mm')
+        });
+
+        cy.cdVisit('/', true);
+        cy.cdClickSubj(0, 'Subject 1', true);
+        cy.get('[data-cy="toggleSkillDetails"]').click();
+
+        const skillRow = '[data-cy="skillProgress_index-2"]';
+        cy.get(`${skillRow} [data-cy="achievementDate"]`).should('contain.text', 'Achieved on');
+        cy.get(`${skillRow} [data-cy="retainedOn"]`).should('not.exist');
+        cy.get(`${skillRow} [data-cy="claimPointsBtn"]`).click();
+
+        cy.get(`${skillRow} [data-cy="selfReportAlert"]`).should('contain.text', 'You just retained your 50 points!');
+        cy.get(`${skillRow} [data-cy="achievementDate"]`).should('contain.text', 'Initially Achieved on');
+        cy.get(`${skillRow} [data-cy="retainedOn"]`).should('be.visible');
+    });
+
     it('post achievement expiration warning message will show if the most recently reported skill was NOT within the grace period', () => {
         cy.configureExpiration(1, 0, 90, 'DAILY');
         const outsideTheGracePeriod = moment.utc().subtract(29, 'day')
@@ -236,6 +263,29 @@ describe('Client Display Expiration Tests', () => {
         cy.cdClickSkill(0);
 
         cy.get(`[data-cy="expirationDate"]`).should('exist');
+    });
+
+    it('shows the expiration warning when lowering the required occurrences awards older credit', () => {
+        cy.configureExpiration(1, 0, 30, 'DAILY');
+        cy.doReportSkill({
+            project: 1,
+            skill: 1,
+            subjNum: 1,
+            userId: Cypress.expose('proxyUser'),
+            date: moment.utc().subtract(29, 'days').format('YYYY-MM-DD HH:mm')
+        });
+        cy.createSkill(1, 1, 1, {
+            selfReportingType: 'HonorSystem',
+            pointIncrement: 50,
+            pointIncrementInterval: 0,
+            numPerformToCompletion: 1
+        });
+
+        cy.cdVisit('/', true);
+        cy.cdClickSubj(0, 'Subject 1', true);
+        cy.get('[data-cy="skillProgress_index-0"] [data-cy="expirationDate"]').should('be.visible');
+        cy.cdClickSkill(0);
+        cy.get('[data-cy="expirationDate"]').should('be.visible');
     });
 
     it('post achievement expiration date will NOT show if the most recently reported skill was within the grace period', () => {
@@ -339,6 +389,47 @@ describe('Client Display Expiration Tests', () => {
         cy.get('[data-cy="nextSkill"]').click();
         cy.get(`[data-cy="hasExpired"]`).should('not.exist');
 
+    });
+
+    [
+        { projectId: 'proj1', skillType: 'source skill', pointIncrement: 50 },
+        { projectId: 'proj2', skillType: 'catalog copy', pointIncrement: 75 },
+    ].forEach(({ projectId, skillType, pointIncrement }) => {
+        it(`shows a fresh achievement when re-earning an expired ${skillType} from an open page`, () => {
+            cy.configureExpiration(1, 0, 1, 'DAILY');
+            if (projectId === 'proj2') {
+                cy.createProject(2);
+                cy.createSubject(2, 1);
+                cy.exportSkillToCatalog(1, 1, 1);
+                cy.importSkillFromCatalog(2, 1, 1, 1);
+                cy.finalizeCatalogImport(2);
+                cy.request('PATCH', '/admin/projects/proj2/import/skills/skill1', { pointIncrement });
+                cy.request('POST', '/api/projects/proj2/progress/initialize', {});
+                cy.waitForBackendAsyncTasksToComplete();
+            }
+            const originalAward = moment.utc().subtract(2, 'days');
+            cy.doReportSkill({ date: originalAward.clone().subtract(1, 'hour').valueOf() });
+            cy.doReportSkill({ date: originalAward.valueOf() });
+            cy.waitForBackendAsyncTasksToComplete();
+
+            const totalPoints = 2 * pointIncrement;
+            cy.visit(`/test-skills-display/${projectId}/subjects/subj1/skills/skill1`);
+            cy.get('[data-cy="skillProgress-ptsOverProgressBard"]').should('contain.text', `${totalPoints} / ${totalPoints} Points`);
+            cy.get('[data-cy="achievementOn"]').should('have.text', originalAward.format('MMMM Do YYYY'));
+            cy.expireSkills();
+            cy.waitForBackendAsyncTasksToComplete();
+
+            cy.get('[data-cy="claimPointsBtn"]').click();
+            cy.get('[data-cy="skillProgress-ptsOverProgressBard"]').should('contain.text', `${pointIncrement} / ${totalPoints} Points`);
+            cy.get('[data-cy="selfReportAlert"]').should('contain.text', `You just earned ${pointIncrement} points`);
+            cy.get('[data-cy="achievementDate"]').should('not.exist');
+
+            cy.get('[data-cy="claimPointsBtn"]').should('be.enabled').click();
+            cy.get('[data-cy="skillProgress-ptsOverProgressBard"]').should('contain.text', `${totalPoints} / ${totalPoints} Points`);
+            cy.get('[data-cy="achievementDate"]').should('contain.text', 'Achieved on').and('not.contain.text', 'Initially');
+            cy.get('[data-cy="achievementOn"]').should('not.contain.text', originalAward.format('MMMM Do YYYY'));
+            cy.get('[data-cy="retainedOn"]').should('not.exist');
+        });
     });
 
     it('expiring honor system skills have a different message', () => {
@@ -461,6 +552,33 @@ describe('Client Display Expiration Tests', () => {
         cy.get('[data-cy="quizAlert"]').contains('This skill\'s achievement expires');
         cy.get('[data-cy="quizAlert"]').contains('but your 150 points can be retained by completing the Survey again.');
 
+    });
+
+    it('uses the latest credit when completing an expiring video skill', () => {
+        cy.createSkill(1, 1, 7, {
+            numPerformToCompletion: 2,
+            pointIncrementInterval: 0,
+            selfReportingType: 'Video'
+        });
+        cy.configureExpiration(7, 0, 30, 'DAILY');
+        cy.doReportSkill({
+            project: 1,
+            skill: 7,
+            subjNum: 1,
+            userId: Cypress.expose('proxyUser'),
+            date: moment.utc().subtract(29, 'days').format('YYYY-MM-DD HH:mm')
+        });
+
+        cy.cdVisit('/subjects/subj1/skills/skill7');
+        cy.get('[data-cy="skillProgress-ptsOverProgressBard"]').should('contain.text', '100 / 200 Points');
+        cy.clock(Date.now() - 60_000, ['Date']);
+        cy.get('[data-cy="videoPlayer"] [title="Play Video"]').click();
+
+        cy.get('[data-cy="skillProgress-ptsOverProgressBard"]', { timeout: 30_000 }).should('contain.text', '200 / 200 Points');
+        cy.get('[data-cy="achievementDate"]').should('contain.text', 'Achieved on');
+        cy.get('[data-cy="retainedOn"]').should('not.exist');
+        cy.get('[data-cy="expirationDate"]').should('not.exist');
+        cy.get('[data-cy="videoAlert"]').should('contain.text', 'expires in a month');
     });
 
     it('expiring video skills have a different message', () => {
