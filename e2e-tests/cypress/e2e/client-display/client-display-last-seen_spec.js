@@ -293,9 +293,10 @@ describe('Client Display Skills Last Viewed', () => {
         cy.get('[data-cy="jumpToLastViewedButton"]').should('not.exist');
         cy.get('[data-cy="group-group1_skillProgress-skill1"] [data-cy="skillProgressTitle"]').should('exist');
         cy.get('[data-cy="group-group1_skillProgress-skill1"] [data-cy="skillProgressTitle"]').click();
+        cy.contains('[data-cy="skillProgressTitle"]:not(a)', 'Very Great Skill 1').should('be.visible');
 
         cy.go('back');
-        cy.get('[data-cy="lastViewedIndicator"]').should('exist');
+        cy.get('#skillRow-skill1 [data-cy="lastViewedIndicator"]').should('be.visible');
         cy.get('[data-cy="jumpToLastViewedButton"]').should('exist');
         cy.get('#skillProgressTitleLink-skill1').should('have.focus');
     });

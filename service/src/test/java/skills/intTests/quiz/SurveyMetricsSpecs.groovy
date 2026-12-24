@@ -27,7 +27,8 @@ import skills.storage.model.UserQuizAttempt
 import skills.storage.repos.UserQuizAttemptRepo
 import spock.lang.IgnoreIf
 
-import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 class SurveyMetricsSpecs extends DefaultIntSpec {
 
@@ -475,7 +476,8 @@ class SurveyMetricsSpecs extends DefaultIntSpec {
         def surveyInfo = createSimpleSurvey(1)
 
         List<String> users = getRandomUsers(10, true)
-        List<Date> dates = (0..3).collect { new Date() - it }.reverse()
+        LocalDate firstDay = LocalDate.now().minusDays(4)
+        List<Date> dates = (0..3).collect { firstDay.plusDays(it).atTime(12, 0).toDate() }
 
         reportSurvey(users[0], surveyInfo, [[0], [0, 2]], "Cool Answer", 3, false, dates[0])
         reportSurvey(users[1], surveyInfo, [[0], [0, 2]], "Cool Answer", 3, false, dates[0])
@@ -488,17 +490,18 @@ class SurveyMetricsSpecs extends DefaultIntSpec {
         reportSurvey(users[8], surveyInfo, [[0], [0, 2]], "Cool Answer", 3, false, dates[3])
         reportSurvey(users[9], surveyInfo, [[0], [0, 2]], "Cool Answer", 3, false, dates[3])
 
-        def format = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss")
-        String tomorrow = format.format(new Date() + 1)
+        // The API includes both endpoints. Keep completed attempts inside each window.
+        DateTimeFormatter format = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+        List<String> boundaries = (0..4).collect { firstDay.plusDays(it).atStartOfDay().format(format) }
 
         when:
-        def metrics_day4 = skillsService.getQuizMetrics(surveyInfo.quizId, format.format(dates[0]), format.format(dates[1]))
-        def metrics_day3 = skillsService.getQuizMetrics(surveyInfo.quizId, format.format(dates[1]), format.format(dates[2]))
-        def metrics_day2 = skillsService.getQuizMetrics(surveyInfo.quizId, format.format(dates[2]), format.format(dates[3]))
-        def metrics_day1 = skillsService.getQuizMetrics(surveyInfo.quizId, format.format(dates[3]), tomorrow)
-        def metrics_day4_to_2 = skillsService.getQuizMetrics(surveyInfo.quizId, format.format(dates[0]), format.format(dates[2]))
-        def metrics_day4_to_1 = skillsService.getQuizMetrics(surveyInfo.quizId, format.format(dates[0]), tomorrow)
-        def metrics_day3_to_1 = skillsService.getQuizMetrics(surveyInfo.quizId, format.format(dates[1]), tomorrow)
+        def metrics_day4 = skillsService.getQuizMetrics(surveyInfo.quizId, boundaries[0], boundaries[1])
+        def metrics_day3 = skillsService.getQuizMetrics(surveyInfo.quizId, boundaries[1], boundaries[2])
+        def metrics_day2 = skillsService.getQuizMetrics(surveyInfo.quizId, boundaries[2], boundaries[3])
+        def metrics_day1 = skillsService.getQuizMetrics(surveyInfo.quizId, boundaries[3], boundaries[4])
+        def metrics_day4_to_2 = skillsService.getQuizMetrics(surveyInfo.quizId, boundaries[0], boundaries[2])
+        def metrics_day4_to_1 = skillsService.getQuizMetrics(surveyInfo.quizId, boundaries[0], boundaries[4])
+        def metrics_day3_to_1 = skillsService.getQuizMetrics(surveyInfo.quizId, boundaries[1], boundaries[4])
 
         then:
         metrics_day4.numTaken == 4

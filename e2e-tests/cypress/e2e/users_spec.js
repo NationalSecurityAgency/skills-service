@@ -481,9 +481,6 @@ describe('Users Tests', () => {
     });
 
     it('apply today tag', () => {
-        cy.intercept('/admin/projects/proj1/users?query=*')
-            .as('getUsers');
-
         cy.request('POST', `/api/projects/proj1/skills/skill1`, {
             userId: `usera@skills.org`,
             timestamp: m.clone()
@@ -497,17 +494,10 @@ describe('Users Tests', () => {
 
         cy.visit('/administrator/projects/proj1/');
         cy.clickNav('Users');
-        cy.wait('@getUsers')
 
-        cy.get(`${tableSelector} [data-pc-section="columntitle"]`).contains('User').click();
-        const rowSelector = `${tableSelector} tbody tr`
-        cy.get(rowSelector).should('have.length', 2).as('cyRows');
-
-        cy.get('@cyRows').eq(0).find('td').as('row1');
-        cy.get('@row1').eq(4).should('not.contain', 'Today');
-
-        cy.get('@cyRows').eq(1).find('td').as('row2');
-        cy.get('@row2').eq(4).should('contain', 'Today');
+        const rowSelector = `${tableSelector} tbody tr`;
+        cy.contains(rowSelector, 'usera@skills.org').find('td').last().should('not.contain', 'Today');
+        cy.contains(rowSelector, 'userb@skills.org').find('td').last().should('contain', 'Today');
     });
 
     it('strip the oauth provider from the userId if present', () => {

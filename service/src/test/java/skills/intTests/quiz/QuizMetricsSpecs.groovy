@@ -23,6 +23,8 @@ import skills.storage.model.UserQuizAttempt
 import skills.storage.repos.UserQuizAttemptRepo
 import groovy.time.TimeCategory
 import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 class QuizMetricsSpecs extends DefaultIntSpec {
 
@@ -296,7 +298,8 @@ class QuizMetricsSpecs extends DefaultIntSpec {
         def quizInfo = skillsService.getQuizInfo(quiz.quizId)
 
         List<String> users = getRandomUsers(10, true)
-        List<Date> dates = (0..3).collect { new Date() - it }.reverse()
+        LocalDate firstDay = LocalDate.now().minusDays(4)
+        List<Date> dates = (0..3).collect { firstDay.plusDays(it).atTime(12, 0).toDate() }
 
         runQuiz(users[0], quiz,  true, dates[0], dates[0], true)
         runQuiz(users[1], quiz,  true, dates[0], dates[0], true)
@@ -309,17 +312,18 @@ class QuizMetricsSpecs extends DefaultIntSpec {
         runQuiz(users[8], quiz,  false, dates[3], dates[3],true)
         runQuiz(users[9], quiz,  true, dates[3], dates[3],true)
 
-        def format = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss")
-        String tomorrow = format.format(new Date() + 1)
+        // The API includes both endpoints. Keep completed attempts inside each window.
+        DateTimeFormatter format = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+        List<String> boundaries = (0..4).collect { firstDay.plusDays(it).atStartOfDay().format(format) }
 
         when:
-        def metrics_day4 = skillsService.getQuizMetrics(quiz.quizId, format.format(dates[0]), format.format(dates[1]))
-        def metrics_day3 = skillsService.getQuizMetrics(quiz.quizId, format.format(dates[1]), format.format(dates[2]))
-        def metrics_day2 = skillsService.getQuizMetrics(quiz.quizId, format.format(dates[2]), format.format(dates[3]))
-        def metrics_day1 = skillsService.getQuizMetrics(quiz.quizId, format.format(dates[3]), tomorrow)
-        def metrics_day4_to_2 = skillsService.getQuizMetrics(quiz.quizId, format.format(dates[0]), format.format(dates[2]))
-        def metrics_day4_to_1 = skillsService.getQuizMetrics(quiz.quizId, format.format(dates[0]), tomorrow)
-        def metrics_day3_to_1 = skillsService.getQuizMetrics(quiz.quizId, format.format(dates[1]), tomorrow)
+        def metrics_day4 = skillsService.getQuizMetrics(quiz.quizId, boundaries[0], boundaries[1])
+        def metrics_day3 = skillsService.getQuizMetrics(quiz.quizId, boundaries[1], boundaries[2])
+        def metrics_day2 = skillsService.getQuizMetrics(quiz.quizId, boundaries[2], boundaries[3])
+        def metrics_day1 = skillsService.getQuizMetrics(quiz.quizId, boundaries[3], boundaries[4])
+        def metrics_day4_to_2 = skillsService.getQuizMetrics(quiz.quizId, boundaries[0], boundaries[2])
+        def metrics_day4_to_1 = skillsService.getQuizMetrics(quiz.quizId, boundaries[0], boundaries[4])
+        def metrics_day3_to_1 = skillsService.getQuizMetrics(quiz.quizId, boundaries[1], boundaries[4])
 
         then:
         metrics_day4.numTaken == 4

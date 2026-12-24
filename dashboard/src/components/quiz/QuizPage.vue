@@ -15,7 +15,7 @@ limitations under the License.
 */
 <script setup>
 
-import { computed, onMounted, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router'
 import { useQuizSummaryState } from '@/stores/UseQuizSummaryState.js';
 import { useQuizConfig } from '@/stores/UseQuizConfig.js';
@@ -37,18 +37,17 @@ const quizConfig = useQuizConfig()
 const focusState = useFocusState()
 const appConfig = useAppConfig()
 
-onMounted(() => {
-  if (!quizSummaryState.quizSummary || quizSummaryState.quizSummary.quizId !== route.params.quizId) {
-    quizSummaryState.loadQuizSummary(route.params.quizId).then((quizSummary) => {
-      updateEditQuizInfo(quizSummary)
-    })
-  } else {
-    updateEditQuizInfo(quizSummaryState.quizSummary)
-  }
+const quizSummary = computed(() => {
+  const summary = quizSummaryState.quizSummary
+  return summary?.quizId === route.params.quizId ? summary : null
+})
+const showEditDialog = ref(false)
+watch(() => route.params.quizId, () => {
+  showEditDialog.value = false
 })
 
-const isQuiz = computed(() => QuizType.isQuiz(quizSummaryState.quizSummary?.type))
-const isSurvey = computed(() => QuizType.isSurvey(quizSummaryState.quizSummary?.type))
+const isQuiz = computed(() => QuizType.isQuiz(quizSummary.value?.type))
+const isSurvey = computed(() => QuizType.isSurvey(quizSummary.value?.type))
 const isLoading = computed(() => quizSummaryState.loadingQuizSummary || quizConfig.loadingQuizConfig)
 const navItems = computed(() => {
   const res = [
@@ -71,23 +70,23 @@ const navItems = computed(() => {
   return res;
 })
 const headerOptions = computed(() => {
-  const quizSummary = quizSummaryState.quizSummary
-  if (!quizSummary) {
+  const summary = quizSummary.value
+  if (!summary) {
     return {};
   }
   const typeDesc = isSurvey.value ? 'Collect Info' : 'Graded Questions';
   const typeIcon = isSurvey.value ? 'fas fa-chart-pie' : 'fas fa-tasks';
   return {
     icon: 'fas fa-spell-check skills-color-subjects',
-    title: `${quizSummary.name}`,
+    title: `${summary.name}`,
     stats: [{
       label: 'Type',
-      preformatted: `<div class="h5 font-weight-bold mb-0">${quizSummary.type}</div>`,
+      preformatted: `<div class="h5 font-weight-bold mb-0">${summary.type}</div>`,
       secondaryPreformatted: `<div class="text-secondary text-uppercase text-truncate" style="font-size:0.8rem;margin-top:0.1em;">${typeDesc}</div>`,
       icon: `${typeIcon} skills-color-points`,
     }, {
       label: 'Questions',
-      count: quizSummary.numQuestions,
+      count: summary.numQuestions,
       icon: 'fas fa-graduation-cap skills-color-skills',
     }],
   };
@@ -96,24 +95,13 @@ const userRoleForDisplay = computed(() => {
   return UserRolesUtil.userRoleFormatter(quizConfig.userQuizRole);
 })
 
-// const quizId = ref(route.params.quizId)
-const editQuizInfo = ref({
-  showDialog: false,
-  isEdit: true,
-  quizDef: {},
-})
-function updateEditQuizInfo(quizSummary) {
-  editQuizInfo.value.quizDef.quizId = quizSummary.quizId
-  editQuizInfo.value.quizDef.name = quizSummary.name
-  editQuizInfo.value.quizDef.type = quizSummary.type
-  editQuizInfo.value.quizDef.userCommunity = quizSummary.userCommunity
-}
-
 function updateQuizDef(quizDef) {
   const origId = route.params.quizId
   quizConfig.loadQuizConfigState({quizId: quizDef.quizId}).then(() => {
+    if (route.params.quizId !== origId || !quizSummary.value) {
+      return
+    }
     if (quizDef.quizId !== origId) {
-      editQuizInfo.value.quizDef.quizId = quizDef.quizId
       router.replace({ name: route.name, params: { ...route.params, quizId: quizDef.quizId } })
           .then(() =>{
             focusState.focusOnLastElement()
@@ -122,7 +110,6 @@ function updateQuizDef(quizDef) {
       focusState.focusOnLastElement()
     }
 
-    updateEditQuizInfo(quizDef)
     quizSummaryState.quizSummary.name = quizDef.name
     quizSummaryState.quizSummary.quizId = quizDef.quizId
     quizSummaryState.quizSummary.userCommunity = quizDef.userCommunity
@@ -134,21 +121,21 @@ function updateQuizDef(quizDef) {
 <template>
   <div>
     <PageHeader :loading="isLoading" :options="headerOptions">
-      <template #subSubTitle v-if="quizSummaryState.quizSummary">
+      <template #subSubTitle v-if="quizSummary">
         <div>
           <div>
-            <div v-if="quizSummaryState.quizSummary.userCommunity" class="my-1" data-cy="userCommunity">
+            <div v-if="quizSummary.userCommunity" class="my-1" data-cy="userCommunity">
               <Avatar icon="fas fa-shield-alt" class="text-red-500"></Avatar>
               <span
                 class="text-secondary font-italic ml-1">{{ appConfig.userCommunityBeforeLabel }}</span> <span
-                class="text-primary">{{ quizSummaryState.quizSummary.userCommunity }}</span> <span
+                 class="text-primary">{{ quizSummary.userCommunity }}</span> <span
                 class="text-secondary font-italic">{{ appConfig.userCommunityAfterLabel }}</span>
             </div>
           </div>
           <div v-if="!quizConfig.isReadOnlyQuiz" class="mt-2">
             <SkillsButton
                 id="editQuizButton"
-                @click="editQuizInfo.showDialog = true"
+                @click="showEditDialog = true"
                 ref="editQuizButton"
                 size="small"
                 outlined
@@ -157,22 +144,21 @@ function updateQuizDef(quizDef) {
                 data-cy="editQuizButton"
                 label="Edit"
                 icon="fas fa-edit"
-                :aria-label="`edit Quiz ${quizSummaryState.quizSummary.name}`">
+                :aria-label="`edit Quiz ${quizSummary.name}`">
             </SkillsButton>
             <router-link
                 class="ml-1"
                 data-cy="quizPreview"
-                :to="{ name:'QuizRun', params: { quizId: quizSummaryState.quizSummary.quizId } }"
+                :to="{ name:'QuizRun', params: { quizId: quizSummary.quizId } }"
                 target="_blank" rel="noopener" tabindex="-1">
               <SkillsButton
                   target="_blank"
-                  v-if="quizSummaryState.quizSummary"
                   outlined
                   severity="info"
                   size="small"
                   label="Preview"
                   icon="fas fa-eye"
-                  :aria-label="`Preview Quiz ${quizSummaryState.quizSummary.name}`">
+                  :aria-label="`Preview Quiz ${quizSummary.name}`">
               </SkillsButton>
             </router-link>
           </div>
@@ -186,10 +172,10 @@ function updateQuizDef(quizDef) {
     </PageHeader>
 
     <EditQuiz
-        v-if="editQuizInfo.showDialog"
-        v-model="editQuizInfo.showDialog"
-        :quiz="editQuizInfo.quizDef"
-        :is-edit="editQuizInfo.isEdit"
+        v-if="showEditDialog && quizSummary"
+        v-model="showEditDialog"
+        :quiz="quizSummary"
+        is-edit
         @quiz-saved="updateQuizDef" />
 
     <Navigation :nav-items="navItems">

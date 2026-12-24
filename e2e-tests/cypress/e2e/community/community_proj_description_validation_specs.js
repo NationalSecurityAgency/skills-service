@@ -532,9 +532,11 @@ describe('Community Project Creation Tests', () => {
         cy.createSubject(1, 1);
         cy.createSkill(1, 1, 1)
 
-        cy.intercept('POST', '/api/validation/description*').as('validateDescription');
+        cy.intercept('GET', '/admin/projects/proj1/skills/skill1/video').as('loadVideoSettings');
 
         cy.visit('/administrator/projects/proj1/subjects/subj1/skills/skill1/config-video');
+        cy.wait('@loadVideoSettings');
+        cy.get('[aria-label="Loading"]').should('not.exist');
 
         const videoFile = 'create-subject.webm';
 
@@ -561,9 +563,11 @@ describe('Community Project Creation Tests', () => {
         cy.createSubject(1, 1);
         cy.createSkill(1, 1, 1)
 
-        cy.intercept('POST', '/api/validation/description*').as('validateDescription');
+        cy.intercept('GET', '/admin/projects/proj1/skills/skill1/video').as('loadVideoSettings');
 
         cy.visit('/administrator/projects/proj1/subjects/subj1/skills/skill1/config-video');
+        cy.wait('@loadVideoSettings');
+        cy.get('[aria-label="Loading"]').should('not.exist');
 
         const videoFile = 'create-subject.webm';
 

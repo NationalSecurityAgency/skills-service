@@ -1958,7 +1958,7 @@ Cypress.Commands.add('validateMarkdownViewerText', (selector, expectedLinesArr) 
 
 Cypress.Commands.add('validateMarkdownEditorText', (selector, expectedLinesArr) => {
     cy.get(`${selector} .toastui-editor-ww-container .toastui-editor-contents`)
-        .then($el => {
+        .should($el => {
             const html = $el.html();
             const text = html.replace(/<\/p>/g, '\n').replace(/<[^>]*>/g, '').trim();
             const actualLines = text.split(/\n+/).filter(Boolean)
