@@ -58,7 +58,8 @@ class SharedSkillAccessService {
         if (!dependencyValidator.isScopedProxyForLearner(projectId, userId) || !skillsDepsService.canAccessProject(projectId)) {
             return false
         }
-        if (dependencyValidator.readableSharedPrerequisiteIds(projectId, userId).contains(skillRefId)) {
+        // Invite-only membership extends prerequisite progress access only.
+        if (dependencyValidator.readableSharedPrerequisiteIds(projectId, userId, false).contains(skillRefId)) {
             return true
         }
 

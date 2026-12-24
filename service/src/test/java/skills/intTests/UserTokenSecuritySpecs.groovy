@@ -694,6 +694,8 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         String token = learnerToken(learner, viewingProjectId)
         String secretToken = projectToken(viewingAdmin, viewingProjectId, learner.userName)
         String summaryPath = "api/projects/${viewingProjectId}/projects/${sourceProjectId}/skills/${sourceSkill.skillId}/summary"
+        String dependentSummaryPath = "api/projects/${viewingProjectId}/skills/${viewingSkill.skillId}/summary"
+        String learningPath = "api/projects/${viewingProjectId}/skills/${sourceSkill.skillId}/learningPath?crossProjectId=${sourceProjectId}"
         String quizPath = "api/quizzes/${quiz.quizId}"
         String infoPath = "${quizPath}?projectId=${sourceProjectId}&skillId=${sourceSkill.skillId}"
         String startPath = "${quizPath}/attempt"
@@ -721,6 +723,7 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         userRoleRepo.save(new UserRole(userId: userId, userRefId: userRepo.findByUserId(userId).id,
                 projectId: sourceProjectId, roleName: RoleName.ROLE_PRIVATE_PROJECT_USER))
         ResponseEntity<String> summary = bearerGet(learner, token, summaryPath)
+        ResponseEntity<String> lockedSummary = bearerGet(learner, token, dependentSummaryPath)
 
         then:
         summary.statusCode == ok
@@ -728,6 +731,8 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
             enabled
             quizId == quiz.quizId
         }
+        lockedSummary.statusCode == ok
+        new JsonSlurper().parseText(lockedSummary.body).dependencyInfo.achieved == false
         bearerGet(learner, token, infoPath).statusCode == ok
         bearerGet(learner, secretToken, infoPath).statusCode == forbidden
         bearerRequest(learner, secretToken, HttpMethod.POST, startPath, context).statusCode == forbidden
@@ -753,10 +758,29 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         bearerGet(learner, token, resultPath).statusCode == ok
         learner.getSingleSkillSummaryForCurrentUser(sourceProjectId, sourceSkill.skillId).points == 100
 
-        when: 'the source project revokes the learner’s invitation membership'
-        sourceAdmin.revokeInviteOnlyProjectAccess(sourceProjectId, learner.userName)
+        when: 'the embed reloads the dependent skill and the learning path'
+        ResponseEntity<String> unlockedSummary = bearerGet(learner, token, dependentSummaryPath)
+        ResponseEntity<String> nextStep = bearerGet(learner, token, learningPath)
+        ResponseEntity<String> secretTokenSummary = bearerGet(learner, secretToken, dependentSummaryPath)
 
         then:
+        unlockedSummary.statusCode == ok
+        new JsonSlurper().parseText(unlockedSummary.body).dependencyInfo.achieved == true
+        nextStep.statusCode == ok
+        with(new JsonSlurper().parseText(nextStep.body).nextAvailableItem) {
+            projectId == viewingProjectId
+            skillId == viewingSkill.skillId
+        }
+        secretTokenSummary.statusCode == ok
+        new JsonSlurper().parseText(secretTokenSummary.body).dependencyInfo.achieved == null
+
+        when: 'the source project revokes the learner’s invitation membership'
+        sourceAdmin.revokeInviteOnlyProjectAccess(sourceProjectId, learner.userName)
+        ResponseEntity<String> revokedSummary = bearerGet(learner, token, dependentSummaryPath)
+
+        then:
+        revokedSummary.statusCode == ok
+        new JsonSlurper().parseText(revokedSummary.body).dependencyInfo.achieved == null
         bearerGet(learner, token, infoPath).statusCode == forbidden
         bearerRequest(learner, token, HttpMethod.POST, startPath, context).statusCode == forbidden
         bearerGet(learner, token, resultPath).statusCode == forbidden
