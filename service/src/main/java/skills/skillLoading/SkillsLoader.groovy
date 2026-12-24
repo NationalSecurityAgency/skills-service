@@ -1216,7 +1216,8 @@ class SkillsLoader {
     @Profile
     private SkillBadgeSummary loadBadgeSummary(ProjDef projDef, String userId, SkillDefWithExtra badgeDefinition, Integer version = Integer.MAX_VALUE, boolean loadBadgeDetails = false, boolean loadProjectName = false) {
         List<SkillSummaryParent> skillsRes = []
-        SubjectDataLoader.SkillsData groupChildrenMeta = subjectDataLoader.loadData(userId, projDef?.projectId, badgeDefinition, version, [SkillRelDef.RelationshipType.BadgeRequirement])
+        int childVersion = version >= 0 ? version : Integer.MAX_VALUE
+        SubjectDataLoader.SkillsData groupChildrenMeta = subjectDataLoader.loadData(userId, projDef?.projectId, badgeDefinition, childVersion, [SkillRelDef.RelationshipType.BadgeRequirement])
 
         if (loadBadgeDetails) {
             skillsRes = createSkillSummaries(projDef, groupChildrenMeta.childrenWithPoints, true, userId)?.sort({ it.skill?.toLowerCase() })
@@ -1257,8 +1258,8 @@ class SkillsLoader {
             }
         }
 
-        int numAchievedSkills = achievedLevelRepository.countAchievedChildren(userId, projDef?.projectId, badgeDefinition.skillId, SkillRelDef.RelationshipType.BadgeRequirement)
-        int numChildSkills = skillDefRepo.countChildren(projDef?.projectId, badgeDefinition.skillId, SkillRelDef.RelationshipType.BadgeRequirement)
+        int numAchievedSkills = (int) groupChildrenMeta.childrenWithPoints.count { it.achievedOn != null }
+        int numChildSkills = groupChildrenMeta.childrenWithPoints.size()
 
         SettingsResult helpUrlRootSetting = settingsService.getProjectSetting(projDef.projectId, PROP_HELP_URL_ROOT)
         String helpUrl = getHelpUrl(helpUrlRootSetting, badgeDefinition.helpUrl)

@@ -160,6 +160,7 @@ class BadgeAdminService {
         final boolean isEdit = skillDefinition
         final boolean isIdUpdate = skillDefinition && !skillDefinition.skillId.equalsIgnoreCase(badgeRequest.badgeId)
         final boolean isGlobalBadge = type == SkillDef.ContainerType.GlobalBadge
+        final boolean wasDraft = skillDefinition?.enabled != null && !Boolean.valueOf(skillDefinition.enabled)
         String previousBadgeId = isEdit ? skillDefinition.skillId : null;
 
         if (isEdit) {
@@ -253,6 +254,10 @@ class BadgeAdminService {
                 }
                 throw new SkillException(msg, projectId, savedSkill.skillId, ErrorCode.EmptyBadgeNotAllowed)
             }
+            if (!isGlobalBadge && wasDraft) {
+                // Older versions could award a draft badge against a different set of requirements.
+                userAchievedRepo.deleteAllBySkillRefId(savedSkill.id)
+            }
             awardBadgeToUsersMeetingRequirements(savedSkill)
         }
 
@@ -296,7 +301,7 @@ class BadgeAdminService {
                     countNumberOfRequiredLevels(badge.skillId),
                     badge.startDate,
                     badge.endDate)
-        } else {
+        } else if (badge.enabled == null || Boolean.valueOf(badge.enabled)) {
             PostgresQlNativeRepo.addBadgeAchievementForEligibleUsers(badge.projectId,
                     badge.skillId,
                     badge.id,

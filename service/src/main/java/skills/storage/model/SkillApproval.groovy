@@ -49,6 +49,7 @@ class SkillApproval {
 
     Date requestedOn
     String requestMsg
+    boolean updatePerformedOn = false
 
     Date rejectedOn
 

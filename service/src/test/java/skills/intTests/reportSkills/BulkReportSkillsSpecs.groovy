@@ -24,6 +24,8 @@ import skills.intTests.utils.SkillsService
 import skills.storage.model.UserAttrs
 import spock.lang.Requires
 
+import java.time.Instant
+
 @Slf4j
 class BulkReportSkillsSpecs extends DefaultIntSpec {
 
@@ -150,6 +152,83 @@ class BulkReportSkillsSpecs extends DefaultIntSpec {
         result.userIdsNotAppliedCount == 0
         result.userIdsErrored == []
         learner.getSkillsSummaryForCurrentUser(skill.projectId).points == 100
+    }
+
+    def "bulk reporting can update a completed #occurrences-occurrence skill without awarding more points"() {
+        Map skill = SkillsFactory.createSkill(1, 1, 1, 0, occurrences, 0, 100)
+        skillsService.createProjectAndSubjectAndSkills(SkillsFactory.createProject(), SkillsFactory.createSubject(), [skill])
+        List<String> users = getRandomUsers(2)
+        String userId = users[0]
+        SkillsService learner = createService(userId)
+        Date firstDate = new Date() - 4
+        List<Date> originalDates = (0..<occurrences).collect { int offset -> firstDate + offset }
+        Date repeatDate = firstDate + 2
+        originalDates.each { Date date ->
+            assert skillsService.bulkAddSkill(skill, [userId], date).body.userIdsAppliedCount == 1
+        }
+
+        when:
+        Map omitted = skillsService.bulkAddSkill(skill, [userId], repeatDate).body
+        Map disabled = skillsService.bulkAddSkill(skill, [userId], repeatDate, false).body
+
+        then:
+        omitted.userIdsNotAppliedCount == 1
+        disabled.userIdsNotAppliedCount == 1
+        skillsService.getPerformedSkills(userId, projId).data.collect { Instant.parse(it.performedOn) }.sort() == originalDates*.toInstant()
+
+        when:
+        Map applied = skillsService.bulkAddSkill(skill, users, repeatDate, true).body
+        Map duplicate = skillsService.bulkAddSkill(skill, [userId], repeatDate, true).body
+        Map older = skillsService.bulkAddSkill(skill, [userId], firstDate + 1, true).body
+        Map summary = learner.getSingleSkillSummaryForCurrentUser(projId, skill.skillId)
+        Map performed = skillsService.getPerformedSkills(userId, projId)
+
+        then:
+        applied.userIdsAppliedCount == 2
+        applied.userIdsNotAppliedCount == 0
+        applied.userIdsErrored == []
+        duplicate.userIdsNotAppliedCount == 1
+        older.userIdsNotAppliedCount == 1
+        summary.points == occurrences * 100
+        Instant.parse(summary.achievedOn) == originalDates.last().toInstant()
+        performed.totalCount == occurrences
+        performed.data.collect { Instant.parse(it.performedOn) }.sort() == (originalDates.drop(1) + repeatDate)*.toInstant()
+        createService(users[1]).getSingleSkillSummaryForCurrentUser(projId, skill.skillId).points == 100
+        skillsService.getExpiredSkills(projId, '', '').totalCount == 0
+
+        where:
+        occurrences << [1, 2]
+    }
+
+    def "bulk reporting an update to a completed approval skill still requires approval"() {
+        Map skill = SkillsFactory.createSkill(1, 1, 1, 0, 1, 0, 100) + [selfReportingType: 'Approval']
+        skillsService.createProjectAndSubjectAndSkills(SkillsFactory.createProject(), SkillsFactory.createSubject(), [skill])
+        String userId = getRandomUsers(1)[0]
+        SkillsService learner = createService(userId)
+        Date initialDate = new Date() - 2
+        Date repeatDate = initialDate + 1
+        skillsService.bulkAddSkill(skill, [userId], initialDate)
+        skillsService.approve(projId, skillsService.getApprovals(projId, 10, 1, 'requestedOn', false).data*.id)
+
+        when:
+        Map result = skillsService.bulkAddSkill(skill, [userId], repeatDate, true).body
+        List<Integer> pending = skillsService.getApprovals(projId, 10, 1, 'requestedOn', false).data*.id
+
+        then:
+        result.userIdsNotAppliedCount == 1
+        pending.size() == 1
+        Instant.parse(skillsService.getPerformedSkills(userId, projId).data[0].performedOn) == initialDate.toInstant()
+
+        when:
+        skillsService.approve(projId, pending)
+        Map summary = learner.getSingleSkillSummaryForCurrentUser(projId, skill.skillId)
+        Map performed = skillsService.getPerformedSkills(userId, projId)
+
+        then:
+        summary.points == 100
+        Instant.parse(summary.achievedOn) == initialDate.toInstant()
+        performed.totalCount == 1
+        Instant.parse(performed.data[0].performedOn) == repeatDate.toInstant()
     }
 
     def "bulk reporting a quiz skill returns a structured validation error"() {

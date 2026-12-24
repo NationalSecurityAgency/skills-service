@@ -721,10 +721,14 @@ class SkillsService {
     }
 
     @Profile
-    def bulkAddSkill(Map props, List<String> userIds, Date date) {
+    def bulkAddSkill(Map props, List<String> userIds, Date date, Boolean updatePerformedOn = null) {
         userIds = userIds.collect { getUserId(it, false) }
         assert date
-        return wsHelper.adminPost("/projects/${props.projectId}/skills/${props.skillId}", [ userIds : userIds, timestamp:date.time])
+        Map params = [userIds: userIds, timestamp: date.time]
+        if (updatePerformedOn != null) {
+            params.updatePerformedOn = updatePerformedOn
+        }
+        return wsHelper.adminPost("/projects/${props.projectId}/skills/${props.skillId}", params)
     }
 
     @Profile
@@ -1100,19 +1104,23 @@ class SkillsService {
         wsHelper.apiGet(url)
     }
 
-    def getBadgesSummary(String userId, String projId){
+    def getBadgesSummary(String userId, String projId, Integer version = null){
         userId = getUserId(userId)
-        String url = "/projects/${projId}/badges/summary"
+        Map params = [:]
         if (userId) {
-            url += "?userId=${userId}"
+            params.userId = userId
         }
-        wsHelper.apiGet(url)
+        if (version != null) {
+            params.version = version
+        }
+        wsHelper.apiGet("/projects/${projId}/badges/summary", params)
     }
 
-    def getBadgeSummary(String userId, String projId, String badgeId, int version = -1, boolean global = false){
+    def getBadgeSummary(String userId, String projId, String badgeId, Integer version = null, boolean global = false){
         userId = getUserId(userId)
         String url = "/projects/${projId}/badges/${badgeId}/summary?global=${global}"
-        if (version >= 0) {
+        // Existing global badge callers use -1 to request the server default.
+        if (version != null && (!global || version >= 0)) {
             url += "&version=${version}"
         }
         if (userId) {

@@ -26,6 +26,8 @@ import skills.storage.repos.SkillApprovalRepo
 import skills.storage.repos.SkillDefRepo
 import skills.storage.repos.UserPerformedSkillRepo
 
+import java.time.Instant
+
 import static skills.intTests.utils.SkillsFactory.*
 
 class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
@@ -175,6 +177,61 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
 
         where:
         [reportType, inviteOnly] << [['bulk', 'single'], [false, true]].combinations()
+    }
+
+    def "updating my performance date on an imported Honor System skill requires native project admin access (reused: #reused)"() {
+        List<String> users = getRandomUsers(2)
+        SkillsService sourceAdmin = createService(users[0])
+        SkillsService importingAdmin = createService(users[1])
+
+        Map sourceProject = createProject(1)
+        Map importingProject = createProject(2)
+        Map importingSubject = createSubject(2, 1)
+        Map sourceSkill = createSkill(1, 1, 1, 0, 1, 0, 200) + [selfReportingType: SkillDef.SelfReportingType.HonorSystem]
+        sourceAdmin.createProjectAndSubjectAndSkills(sourceProject, createSubject(1, 1), [sourceSkill])
+        importingAdmin.createProjectAndSubjectAndSkills(importingProject, importingSubject, [createSkill(2, 1, 2, 0, 1, 0, 100)])
+        sourceAdmin.exportSkillToCatalog(sourceProject.projectId, sourceSkill.skillId)
+        importingAdmin.importSkillFromCatalogAndFinalize(importingProject.projectId, importingSubject.subjectId, sourceProject.projectId, sourceSkill.skillId)
+
+        String reportingSkillId = sourceSkill.skillId
+        if (reused) {
+            Map reuseSubject = createSubject(2, 2)
+            importingAdmin.createSubject(reuseSubject)
+            importingAdmin.reuseSkillInAnotherSubject(importingProject.projectId, sourceSkill.skillId, reuseSubject.subjectId)
+            reportingSkillId = importingAdmin.getReusedSkills(importingProject.projectId, reuseSubject.subjectId).first().skillId
+        }
+        participateInProject(importingProject.projectId, [importingAdmin.userName])
+
+        Map requestedSkill = [projectId: importingProject.projectId, skillId: reportingSkillId]
+        List<String> self = [importingAdmin.userName]
+        Date initialDate = new Date() - 2
+        Date updatedDate = initialDate + 1
+        assert importingAdmin.bulkAddSkill(requestedSkill, self, initialDate).body.userIdsAppliedCount == 1
+
+        when:
+        importingAdmin.bulkAddSkill(requestedSkill, self, updatedDate, true)
+
+        then:
+        SkillsClientException denied = thrown()
+        denied.httpStatus == HttpStatus.FORBIDDEN
+        Map unchanged = sourceAdmin.getPerformedSkills(importingAdmin.userName, sourceProject.projectId)
+        unchanged.totalCount == 1
+        Instant.parse(unchanged.data.first().performedOn) == initialDate.toInstant()
+
+        when:
+        sourceAdmin.addProjectAdmin(sourceProject.projectId, importingAdmin.userName)
+        Map result = importingAdmin.bulkAddSkill(requestedSkill, self, updatedDate, true).body
+
+        then:
+        result.userIdsAppliedCount == 1
+        result.userIdsErrored == []
+        Map updated = sourceAdmin.getPerformedSkills(importingAdmin.userName, sourceProject.projectId)
+        updated.totalCount == 1
+        Instant.parse(updated.data.first().performedOn) == updatedDate.toInstant()
+        importingAdmin.getSingleSkillSummaryForCurrentUser(sourceProject.projectId, sourceSkill.skillId).points == 200
+
+        where:
+        reused << [false, true]
     }
 
     def "#reportType reporting a reused catalog Honor System skill for another learner requires native project admin access"() {

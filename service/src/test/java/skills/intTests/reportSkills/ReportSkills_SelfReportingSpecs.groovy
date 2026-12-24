@@ -1068,15 +1068,19 @@ Always yours, <br/> -SkillTree Bot
         Date reportDate = new Date()
 
         when:
+        Map awardResult
         if (awardMethod == 'batch report') {
-            skillsService.addBatchSkillsForBatchUsers(project.projectId, [
-                    userIds: [userId], skillIds: [bypassedSkill.skillId], timestamp: reportDate.time,
-            ])
+            Map batchResponse = skillsService.addBatchSkillsForBatchUsers(project.projectId, [
+                    userIds: [skillsService.getUserId(userId)], skillIds: [bypassedSkill.skillId], timestamp: reportDate.time,
+            ]).body
+            assert batchResponse.results.size() == 1
+            awardResult = batchResponse.results[0]
         } else {
-            skillsService.addSkill(bypassedSkill, userId, reportDate, null, true)
+            awardResult = skillsService.addSkill(bypassedSkill, userId, reportDate, null, true).body
         }
 
         then:
+        awardResult.skillApplied
         learner.getSingleSkillSummaryForCurrentUser(project.projectId, bypassedSkill.skillId).points == bypassedSkill.pointIncrement
 
         when:

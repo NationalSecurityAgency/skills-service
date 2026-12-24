@@ -15,17 +15,27 @@
  */
 package skills.controller.result.model
 
+import org.springframework.lang.Nullable
+
 interface ProjectUser {
     String getUserId()
+    @Nullable
     Date getFirstUpdated()
+    @Nullable
     Date getLastUpdated()
     Integer getTotalPoints()
+    @Nullable
     String getDn()
+    @Nullable
     String getFirstName()
+    @Nullable
     String getLastName()
+    @Nullable
     String getEmail()
     String getUserIdForDisplay()
     Integer getUserMaxLevel()
+    @Nullable
     String getUserTag()
+    @Nullable
     Integer getSkillsAchieved()
 }
