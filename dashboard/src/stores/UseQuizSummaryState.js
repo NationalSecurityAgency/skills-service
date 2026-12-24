@@ -20,20 +20,22 @@ import QuizService from '@/components/quiz/QuizService.js';
 export const useQuizSummaryState = defineStore('quizSummaryState', () => {
   const quizSummary = ref(null);
   const loadingQuizSummary = ref(true)
+  let latestRequest = 0
 
-  function loadQuizSummary(quizId) {
-    return new Promise((resolve, reject) => {
-      loadingQuizSummary.value = true
-      QuizService.getQuizDefSummary(quizId)
-        .then((response) => {
-          quizSummary.value = response;
-          resolve(response);
-        })
-        .catch((error) => reject(error))
-        .finally(() => {
-          loadingQuizSummary.value = false
-        });
-    });
+  async function loadQuizSummary(quizId) {
+    const request = ++latestRequest
+    loadingQuizSummary.value = true
+    try {
+      const summary = await QuizService.getQuizDefSummary(quizId)
+      if (request === latestRequest) {
+        quizSummary.value = summary
+      }
+      return summary
+    } finally {
+      if (request === latestRequest) {
+        loadingQuizSummary.value = false
+      }
+    }
   }
 
   const afterQuizSummaryLoaded = () => {
