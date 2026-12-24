@@ -127,15 +127,12 @@ class CreateAccountController {
     }
 
     private UserInfo toUserInfo(SignupRequest signup) {
-        String userId = signup.username ?: signup.email
-        SkillsValidator.isTrue(!oauth2UserConverterService?.hasReservedUserIdSuffix(userId),
-                'User ID ends with a suffix reserved for OAuth sign-in')
         return new UserInfo(
                 firstName: signup.firstName,
                 lastName: signup.lastName,
                 nickname: signup.nickname,
                 email: signup.email,
-                username: userId,
+                username: signup.username ?: signup.email,
                 usernameForDisplay: signup.usernameForDisplay,
                 password: signup.password,
         )
@@ -147,6 +144,8 @@ class CreateAccountController {
     }
 
     private void prepareUser(UserInfo userInfo) {
+        SkillsValidator.isTrue(!oauth2UserConverterService?.hasReservedUserIdSuffix(userInfo.username),
+                'User ID ends with a suffix reserved for OAuth sign-in')
         String password = userInfo.password
         propsBasedValidator.validateMinStrLength(PublicProps.UiProp.minPasswordLength, "password", password)
         propsBasedValidator.validateMaxStrLength(PublicProps.UiProp.maxPasswordLength, "password", password)

@@ -35,6 +35,7 @@ import org.springframework.web.context.WebApplicationContext
 import skills.auth.UserAuthService
 import skills.auth.UserInfo
 import skills.intTests.utils.DefaultIntSpec
+import skills.intTests.utils.RestTemplateWrapper
 import skills.intTests.utils.SkillsService
 import skills.storage.model.auth.User
 import skills.storage.repos.UserRepo
@@ -98,6 +99,37 @@ class OAuthAccountSecuritySpecs extends DefaultIntSpec {
         'createAccount'     | true        | 'azure'
         'createAccount'     | true        | 'hydra'
         'createRootAccount' | true        | 'gitlab'
+    }
+
+    def 'signup retry is a no-op for a legacy local account identified by #idField'() {
+        String email = getRandomUsers(1).first().toLowerCase(Locale.ROOT)
+        String userId = "${email}-gitlab"
+        String originalPassword = passwordEncoder.encode('local-password')
+        userAuthService.createUser(new UserInfo(username: userId, firstName: 'Local', lastName: 'Learner',
+                email: idField == 'username' ? email : userId, password: originalPassword))
+        String requestedUserId = userId.toUpperCase(Locale.ROOT)
+        Map<String, String> signup = [firstName: 'Changed', lastName: 'Name', password: 'changed-password',
+                                      email: requestedUserId]
+        if (idField == 'username') {
+            signup.email = email
+            signup.username = requestedUserId
+        }
+
+        when:
+        ResponseEntity<String> response = new RestTemplateWrapper().putForEntity(
+                "http://localhost:${localPort}/createAccount", signup)
+
+        then:
+        response.statusCode == HttpStatus.OK
+        userRepo.findByUserId(userId).password == originalPassword
+
+        and:
+        SkillsService localUser = createService(userId, 'local-password', 'Local', 'Learner')
+        localUser.getCurrentUser().userId == userId
+        localUser.getCurrentUser().first == 'Local'
+
+        where:
+        idField << ['username', 'email']
     }
 
     def 'an OIDC account keeps its ID when the provider updates profile claims'() {
