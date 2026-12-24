@@ -14,10 +14,11 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 <script setup>
-import { ref, computed } from 'vue'
+import { computed } from 'vue'
+import { useDebounceFn } from '@vueuse/core'
 import MarkdownEditor from '@/common-components/utilities/markdown/MarkdownEditor.vue'
 import { useAppConfig } from '@/common-components/stores/UseAppConfig.js'
-import SkillsClientPath from '@/router/SkillsClientPath.js'
+import { useSkillsDisplayService } from '@/skills-display/services/UseSkillsDisplayService.js'
 import { useSkillsDisplayAttributesState } from '@/skills-display/stores/UseSkillsDisplayAttributesState.js'
 import { object, string } from 'yup'
 import { useForm } from 'vee-validate'
@@ -33,21 +34,29 @@ const emit = defineEmits(['cancel', 'report-skill'])
 
 const attributes = useSkillsDisplayAttributesState()
 const appConfig = useAppConfig()
-const approvalRequestedMsg = ref('')
-const allowAttachments = computed(() =>
-  appConfig.isPkiAuthenticated || !SkillsClientPath.isSkillsClientIframePath() || !props.skill.crossProject
-)
+const skillsDisplayService = useSkillsDisplayService()
+const allowAttachments = computed(() => {
+  const approvalProjectId = props.skill.selfReporting?.approvalProjectId
+  return !!approvalProjectId && approvalProjectId.toLowerCase() === attributes.projectId?.toLowerCase()
+})
 
+const validateJustification = useDebounceFn((value, context) => {
+  return skillsDisplayService.validateApprovalJustification(props.skill, value).then((result) => {
+    return result.valid || context.createError({ message: result.msg ? `Skill Description - ${result.msg}` : 'Skill Description is invalid' })
+  })
+}, appConfig.formFieldDebounceInMs)
 
-let justificationValiator = string()
+const prefixInvalidParagraphs = (value, prefix) => skillsDisplayService.addPrefixToApprovalJustification(props.skill, value, prefix)
+
+let justificationValidator = string()
   .max(attributes.maxSelfReportMessageLength)
-  .customDescriptionValidator('Skill Description')
+  .test('approvalJustification', (value, context) => !value?.trim() || validateJustification(value, context))
   .label('Justification')
 if (props.isJustitificationRequired) {
-  justificationValiator = justificationValiator.required()
+  justificationValidator = justificationValidator.required()
 }
 const validationSchema = object({
-  'justification': justificationValiator,
+  'justification': justificationValidator,
 })
 const { meta, handleSubmit, isSubmitting } = useForm({
   validationSchema: validationSchema,
@@ -75,7 +84,7 @@ const submit = handleSubmit(formValues => {
         <b><span v-if="!isJustitificationRequired" class="text-muted">optional</span> justification</b> and it will enter an
         approval queue.
         <span v-if="!allowAttachments" class="mt-1 block">
-          Attachments aren’t available for shared skills in this embedded view.
+          Attachment uploads are not available for cross-project approval requests.
         </span>
       </div>
       <markdown-editor class="form-text"
@@ -84,6 +93,8 @@ const submit = handleSubmit(formValues => {
                        :allow-attachments="allowAttachments"
                        :upload-url="`/api/projects/${skill.projectId}/skills/${skill.skillId}/upload`"
                        :allow-community-elevation="true"
+                       :user-community="skill.selfReporting?.justificationCommunityDescriptor"
+                       :prefix-invalid-paragraphs="prefixInvalidParagraphs"
                        data-cy="selfReportMsgInput"
                        :aria-describedby="`reportSkillMsg-${skill.skillId}`"
                        label="Justification"
@@ -115,7 +126,7 @@ const submit = handleSubmit(formValues => {
           class="uppercase skills-theme-btn"
           @click="submit"
           data-cy="selfReportSubmitBtn"
-          :disabled="!meta.valid || isSubmitting" />
+          :disabled="!meta.valid || meta.pending || isSubmitting" />
       </div>
     </template>
   </Card>

@@ -139,6 +139,11 @@ interface SkillEventsSupportRepo extends CrudRepository<SkillDef, Long> {
     @Nullable
     SkillDefMin findBySkillRefId(Integer skillRefId)
 
+    @Query('''select s.id as id, s.projectId as projectId, s.copiedFrom as copiedFrom,
+              s.selfReportingType as selfReportingType
+              from SkillDef s where s.id in ?1''')
+    List<SkillDefMin> findBySkillRefIds(Set<Integer> skillRefIds)
+
     @Query('''SELECT
         s.id as id,
         s.projectId as projectId,

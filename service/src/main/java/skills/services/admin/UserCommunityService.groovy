@@ -33,6 +33,7 @@ import skills.services.settings.SettingsDataAccessor
 import skills.storage.model.AdminGroupDef
 import skills.storage.model.ProjDef
 import skills.storage.model.QuizDef
+import skills.storage.model.Setting
 import skills.storage.model.SkillDef
 import skills.storage.model.SkillDefWithExtra
 import skills.storage.model.UserTag
@@ -350,6 +351,21 @@ class UserCommunityService {
     @Transactional(readOnly = true)
     String getProjectUserCommunity(String projectId) {
        return getCommunityNameBasedOnConfAndItemStatus(isUserCommunityOnlyProject(projectId))
+    }
+
+    @Transactional(readOnly = true)
+    Map<String, String> getProjectUserCommunities(List<String> projectIds) {
+        if (!projectIds || !isUserCommunityConfigured()) {
+            return [:]
+        }
+        Set<String> protectedProjectIds = settingsDataAccessor
+                .getProjectSettingForAllProjectsInList(Settings.USER_COMMUNITY_ONLY_PROJECT.settingName, projectIds)
+                .findAll { Setting setting -> setting.isEnabled() }
+                .collect { Setting setting -> setting.projectId }
+                .toSet()
+        return projectIds.collectEntries { String projectId ->
+            [(projectId): getCommunityNameBasedOnConfAndItemStatus(protectedProjectIds.contains(projectId))]
+        }
     }
 
     @Transactional(readOnly = true)

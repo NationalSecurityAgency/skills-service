@@ -112,17 +112,28 @@ class SelfReportingService {
     @Autowired
     AttachmentService attachmentService
 
-    SkillEventsService.AppliedCheckRes requestApproval(String userId, SkillDefMin skillDefinition, Date performedOn, String requestMsg, boolean updatePerformedOn) {
+    CustomValidationResult validateJustification(String projectId, String requestMsg) {
+        if (StringUtils.isBlank(requestMsg)) {
+            return CustomValidationResult.valid()
+        }
+        return customValidator.validateDescription(new CustomValidator.ValidateDescReq(description: requestMsg, projectId: projectId))
+    }
+
+    SkillEventsService.AppliedCheckRes requestApproval(String userId, SkillDefMin skillDefinition, Date performedOn, String requestMsg, boolean updatePerformedOn, boolean copyAttachments) {
 
         if (StringUtils.isNotBlank(requestMsg)) {
-            CustomValidationResult customValidationResult = customValidator.validateDescription(new CustomValidator.ValidateDescReq(description:requestMsg, projectId: skillDefinition.projectId))
+            CustomValidationResult customValidationResult = validateJustification(skillDefinition.projectId, requestMsg)
             if (!customValidationResult.valid) {
                 String msg = "Custom validation failed: msg=[${customValidationResult.msg}], type=[selfReportApprovalMsg], requestMsg=[${requestMsg}], userId=${userId}, performedOn=[${performedOn}]]"
                 throw new SkillException(msg, skillDefinition.projectId, skillDefinition.skillId, ErrorCode.BadParam)
             }
 
-            AttachmentService.CopyAttachmentRes copyAttachmentRes = attachmentService.updateAttachmentsAttrsBasedOnUuidsInMarkdown(requestMsg, skillDefinition.projectId, null, skillDefinition.skillId)
-            requestMsg = copyAttachmentRes.updated ? copyAttachmentRes.markdown : requestMsg
+            if (copyAttachments) {
+                AttachmentService.CopyAttachmentRes copyAttachmentRes = attachmentService.updateAttachmentsAttrsBasedOnUuidsInMarkdown(requestMsg, skillDefinition.projectId, null, skillDefinition.skillId)
+                requestMsg = copyAttachmentRes.updated ? copyAttachmentRes.markdown : requestMsg
+            } else {
+                attachmentService.validateCurrentUserCanReadAttachmentsInMarkdown(requestMsg)
+            }
         }
         validateSufficientPoints(skillDefinition, userId)
 

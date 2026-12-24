@@ -546,9 +546,20 @@ describe('Global Badge on P&R pages', () => {
         cy.wrapIframe().find('[data-cy="skillProgressTitle-skill3=globalBadge1"]').contains('Very Great Skill 3')
         cy.wrapIframe().find('[data-cy="skillProgressTitle-skill3=globalBadge1"] [data-cy="skillProjectName"]').contains('This is project 2')
 
+        cy.intercept('POST', '/api/projects/proj1/crossProject/proj2/skills/skill3/validation/description', (req) => {
+            if (req.body.value?.trim() === 'jabberwocky') {
+                req.alias = 'validateCrossProjectJustification'
+            }
+        })
         cy.wrapIframe().find('[data-cy="requestApprovalBtn"]').should('be.enabled')
         cy.wrapIframe().find('[data-cy="requestApprovalBtn"]').click()
-        cy.wrapIframe().find('[data-cy="selfReportSubmitBtn"]').click()
+        const input = '[data-cy="markdownEditorInput"] .toastui-editor-ww-container [contenteditable="true"]'
+        cy.wrapIframe().find(input).type('jabberwocky')
+        cy.wait('@validateCrossProjectJustification')
+        cy.wrapIframe().find('[data-cy="descriptionError"]').should('contain.text', 'paragraphs may not contain jabberwocky')
+        cy.wrapIframe().find('[data-cy="selfReportSubmitBtn"]').should('be.disabled')
+        cy.wrapIframe().find(input).type('{selectall}{backspace}Training completed')
+        cy.wrapIframe().find('[data-cy="selfReportSubmitBtn"]').should('be.enabled').click()
 
         cy.wrapIframe().find('[data-cy="selfReportAlert"]').contains('This skill requires approval from a project administrator')
         cy.wrapIframe().find('[data-cy="skillProgress-ptsOverProgressBard"] [data-cy="approvalPending"]')
@@ -753,7 +764,7 @@ describe('Global Badge on P&R pages', () => {
         cy.wrapIframe().find('[data-cy="skillProgressTitle-skill1=globalBadge1"] [data-cy="skillProjectName"]').contains('This is project 1')
 
         cy.wrapIframe().find('[data-cy="quizCompletedMsg"]').contains('You have passed')
-        cy.wrapIframe().find('[data-cy="viewQuizAttemptInfo"]').click()
+        cy.wrapIframe().find('[data-cy="viewQuizAttemptInfo"]').click({ scrollBehavior: 'center' })
         cy.wrapIframe().find('[data-cy="questionDisplayCard-1"] [data-cy="answerDisplay-0"] [data-cy="selectCorrectAnswer"]')
 
         // refresh and validate
@@ -762,7 +773,7 @@ describe('Global Badge on P&R pages', () => {
         cy.wrapIframe().find('[data-cy="skillProgressTitle-skill1=globalBadge1"] [data-cy="skillProjectName"]').contains('This is project 1')
 
         cy.wrapIframe().find('[data-cy="quizCompletedMsg"]').contains('You have passed')
-        cy.wrapIframe().find('[data-cy="viewQuizAttemptInfo"]').click()
+        cy.wrapIframe().find('[data-cy="viewQuizAttemptInfo"]').click({ scrollBehavior: 'center' })
         cy.wrapIframe().find('[data-cy="questionDisplayCard-1"] [data-cy="answerDisplay-0"] [data-cy="selectCorrectAnswer"]')
     })
 })

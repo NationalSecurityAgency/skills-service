@@ -203,12 +203,23 @@ export const useSkillsDisplayService = () => {
     }).then((result) => result.data)
   }
 
-  const reportSkill = ({ skillId, projectId, crossProject, pointIncrement }, approvalRequestedMsg, requestConfig = {}) => {
-    const crossProjectId = crossProject ? projectId : null
-    const urlToUse = crossProjectId ?
-        `${attributes.serviceUrl}${servicePath}/${encodeURIComponent(attributes.projectId)}/crossProject/${encodeURIComponent(crossProjectId)}/skills/${encodeURIComponent(skillId)}`
-        : `${attributes.serviceUrl}${servicePath}/${encodeURIComponent(attributes.projectId)}/skills/${encodeURIComponent(skillId)}`
-    return axios.post(urlToUse, {
+  const skillReportingUrl = ({ skillId, projectId, crossProject }) => {
+    const projectUrl = `${attributes.serviceUrl}${servicePath}/${encodeURIComponent(attributes.projectId)}`
+    const skillProjectUrl = crossProject ? `${projectUrl}/crossProject/${encodeURIComponent(projectId)}` : projectUrl
+    return `${skillProjectUrl}/skills/${encodeURIComponent(skillId)}`
+  }
+
+  const validateApprovalJustification = (skill, value) => {
+    return axios.post(`${skillReportingUrl(skill)}/validation/description`, { value }).then(({ data }) => data)
+  }
+
+  const addPrefixToApprovalJustification = (skill, value, prefix) => {
+    return axios.post(`${skillReportingUrl(skill)}/validation/addPrefixToInvalidParagraphs`, { value, prefix }).then(({ data }) => data)
+  }
+
+  const reportSkill = (skill, approvalRequestedMsg, requestConfig = {}) => {
+    const { skillId, projectId, pointIncrement } = skill
+    return axios.post(skillReportingUrl(skill), {
       ...getUserIdAndVersionParams(),
       approvalRequestedMsg
     }, { handleErrorCode: 400, ...requestConfig }).then(({ data }) => {
@@ -365,6 +376,8 @@ export const useSkillsDisplayService = () => {
     getDescriptions,
     getDescriptionForSkill,
     reportSkill,
+    validateApprovalJustification,
+    addPrefixToApprovalJustification,
     removeApprovalRejection,
     getBadgeSummaries,
     getBadgeSkills,

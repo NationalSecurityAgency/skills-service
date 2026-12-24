@@ -263,6 +263,8 @@ class ReportCrossProjectSkillSpec extends DefaultIntSpec {
         contextAdmin.setProxyCredentials(contextProject.projectId, contextAdmin.getClientSecret(contextProject.projectId))
         String projectToken = contextAdmin.wsHelper.getTokenForUser(learner.userName)
         String path = "api/projects/${contextProject.projectId}/crossProject/${destinationProject.projectId}/skills/${destinationSkill.skillId}"
+        String validationPath = "${path}/validation/description"
+        Map justification = [value: 'Training completed']
         ResponseEntity<String> tokenResponse = learner.wsHelper.rawGet("api/projects/${contextProject.projectId}/token", [:])
         assert tokenResponse.statusCode == HttpStatus.OK
         String learnerToken = new JsonSlurper().parseText(tokenResponse.body).access_token
@@ -270,11 +272,13 @@ class ReportCrossProjectSkillSpec extends DefaultIntSpec {
         when:
         ResponseEntity<String> deniedProjectRequest
         ResponseEntity<String> deniedLearnerRequest
+        ResponseEntity<String> deniedLearnerValidation
         learner.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${projectToken}"
         try {
             deniedProjectRequest = learner.wsHelper.rawRequest(HttpMethod.PUT, path, [:])
             learner.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${learnerToken}"
             deniedLearnerRequest = learner.wsHelper.rawRequest(HttpMethod.PUT, path, [:])
+            deniedLearnerValidation = learner.wsHelper.rawRequest(HttpMethod.POST, validationPath, justification)
         } finally {
             learner.wsHelper.restTemplateWrapper.authenticationToken = null
         }
@@ -282,18 +286,23 @@ class ReportCrossProjectSkillSpec extends DefaultIntSpec {
         then:
         deniedProjectRequest.statusCode == HttpStatus.FORBIDDEN
         deniedLearnerRequest.statusCode == HttpStatus.FORBIDDEN
+        deniedLearnerValidation.statusCode == HttpStatus.FORBIDDEN
         !destinationAdmin.getApprovals(destinationProject.projectId, 5, 1, 'requestedOn', false).data
 
         when:
         destinationAdmin.addProjectAdmin(destinationProject.projectId, learner.userName)
         ResponseEntity<String> projectRequestAfterAccess
+        ResponseEntity<String> projectValidationAfterAccess
+        ResponseEntity<String> learnerValidationAfterAccess
         ResponseEntity<String> overrideResponse
         ResponseEntity<String> approvalResponse
         learner.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${projectToken}"
         try {
             projectRequestAfterAccess = learner.wsHelper.rawRequest(HttpMethod.PUT, path, [:])
+            projectValidationAfterAccess = learner.wsHelper.rawRequest(HttpMethod.POST, validationPath, justification)
             assert !destinationAdmin.getApprovals(destinationProject.projectId, 5, 1, 'requestedOn', false).data
             learner.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${learnerToken}"
+            learnerValidationAfterAccess = learner.wsHelper.rawRequest(HttpMethod.POST, validationPath, justification)
             overrideResponse = learner.wsHelper.rawRequest(HttpMethod.PUT, path, [doNotRequireApproval: true])
             approvalResponse = learner.wsHelper.rawRequest(HttpMethod.PUT, path, [:])
         } finally {
@@ -302,6 +311,9 @@ class ReportCrossProjectSkillSpec extends DefaultIntSpec {
 
         then:
         projectRequestAfterAccess.statusCode == HttpStatus.FORBIDDEN
+        projectValidationAfterAccess.statusCode == HttpStatus.FORBIDDEN
+        learnerValidationAfterAccess.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(learnerValidationAfterAccess.body).valid
         overrideResponse.statusCode == HttpStatus.BAD_REQUEST
         new JsonSlurper().parseText(overrideResponse.body).errorCode == 'AccessDenied'
         approvalResponse.statusCode == HttpStatus.OK
@@ -376,6 +388,140 @@ class ReportCrossProjectSkillSpec extends DefaultIntSpec {
 
         where:
         method << [HttpMethod.POST, HttpMethod.PUT]
+    }
+
+    def "cross-project justification #operation requires destination community access and a linked skill"() {
+        List<SkillsService> users = getRandomUsers(2).collect { String user -> createService(user) }
+        SkillsService owner = users[0]
+        SkillsService learner = users[1]
+        createRootSkillService().saveUserTag(owner.userName, 'dragons', ['DivineDragon'])
+        Map contextProject = SkillsFactory.createProject(1)
+        owner.createProject(contextProject)
+        Map destinationProject = SkillsFactory.createProject(2) + [enableProtectedUserCommunity: true]
+        Map destinationSkill = SkillsFactory.createSkills(1, 2, 2, 100)[0] + [selfReportingType: SkillDef.SelfReportingType.Approval]
+        owner.createProjectAndSubjectAndSkills(destinationProject, SkillsFactory.createSubject(2, 2), [destinationSkill])
+        String path = "api/projects/${contextProject.projectId}/crossProject/${destinationProject.projectId}/skills/${destinationSkill.skillId}/validation/${operation}"
+        Map body = [value: 'Training completed', prefix: '(A) ']
+
+        when:
+        ResponseEntity<String> denied = learner.wsHelper.rawRequest(HttpMethod.POST, path, body)
+        ResponseEntity<String> unlinked = owner.wsHelper.rawRequest(HttpMethod.POST, path, body)
+
+        then:
+        denied.statusCode == HttpStatus.FORBIDDEN
+        unlinked.statusCode == HttpStatus.BAD_REQUEST
+        new JsonSlurper().parseText(unlinked.body).explanation.contains('must be associated with this project')
+
+        where:
+        operation << ['description', 'addPrefixToInvalidParagraphs']
+    }
+
+    def "a linked skill approval leaves attachment links pointing at the original files"() {
+        SkillsService learner = createService(getRandomUsers(1)[0])
+        Map contextProject = SkillsFactory.createProject(1)
+        Map contextSkill = SkillsFactory.createSkills(1, 1, 1, 100)[0]
+        skillsService.createProjectAndSubjectAndSkills(contextProject, SkillsFactory.createSubject(1, 1), [contextSkill])
+        Map destinationProject = SkillsFactory.createProject(2)
+        Map destinationSkill = SkillsFactory.createSkills(1, 2, 2, 100)[0] + [selfReportingType: SkillDef.SelfReportingType.Approval]
+        skillsService.createProjectAndSubjectAndSkills(destinationProject, SkillsFactory.createSubject(2, 2), [destinationSkill])
+        skillsService.shareSkill(destinationProject.projectId, destinationSkill.skillId, contextProject.projectId)
+        skillsService.addLearningPathPrerequisite(contextProject.projectId, contextSkill.skillId, destinationProject.projectId, destinationSkill.skillId)
+
+        Map attachment = skillsService.uploadAttachment('evidence.pdf', 'Training completion evidence', contextProject.projectId)
+        String justification = "Training completed\n\n[evidence.pdf](${attachment.href})"
+        String path = "api/projects/${contextProject.projectId}/crossProject/${destinationProject.projectId}/skills/${destinationSkill.skillId}"
+
+        when:
+        ResponseEntity<String> submitted = learner.wsHelper.rawRequest(HttpMethod.POST, path, [approvalRequestedMsg: justification])
+
+        then:
+        submitted.statusCode == HttpStatus.OK
+        skillsService.getApprovals(destinationProject.projectId, 5, 1, 'requestedOn', false).data*.requestMsg == [justification]
+    }
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def "a linked skill approval rejects an attachment outside the project token scope"() {
+        SkillsService learner = createService(getRandomUsers(1)[0])
+        Map contextProject = SkillsFactory.createProject(1)
+        Map contextSkill = SkillsFactory.createSkills(1, 1, 1, 100)[0]
+        skillsService.createProjectAndSubjectAndSkills(contextProject, SkillsFactory.createSubject(1, 1), [contextSkill])
+        Map destinationProject = SkillsFactory.createProject(2)
+        Map destinationSkill = SkillsFactory.createSkills(1, 2, 2, 100)[0] + [selfReportingType: SkillDef.SelfReportingType.Approval]
+        skillsService.createProjectAndSubjectAndSkills(destinationProject, SkillsFactory.createSubject(2, 2), [destinationSkill])
+        skillsService.shareSkill(destinationProject.projectId, destinationSkill.skillId, contextProject.projectId)
+        skillsService.addLearningPathPrerequisite(contextProject.projectId, contextSkill.skillId, destinationProject.projectId, destinationSkill.skillId)
+        Map attachmentProject = SkillsFactory.createProject(3)
+        skillsService.createProject(attachmentProject)
+        Map outOfScopeAttachment = skillsService.uploadAttachment('out-of-scope.pdf', 'Out-of-scope evidence', attachmentProject.projectId)
+        Map allowedAttachment = skillsService.uploadAttachment('evidence.pdf', 'Training evidence', contextProject.projectId)
+        String allowedJustification = "Training completed: [evidence](${allowedAttachment.href})"
+        String mixedJustification = "Training completed: [other evidence](${outOfScopeAttachment.href}) and [evidence](${allowedAttachment.href})"
+        String path = "api/projects/${contextProject.projectId}/crossProject/${destinationProject.projectId}/skills/${destinationSkill.skillId}"
+
+        SkillsService projectTokenClient = createService(skillsService.userName)
+        projectTokenClient.setProxyCredentials(contextProject.projectId, skillsService.getClientSecret(contextProject.projectId))
+        String token = projectTokenClient.wsHelper.getTokenForUser(learner.userName)
+
+        when:
+        ResponseEntity<String> denied
+        learner.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${token}"
+        try {
+            denied = learner.wsHelper.rawRequest(HttpMethod.POST, path, [approvalRequestedMsg: mixedJustification])
+        } finally {
+            learner.wsHelper.restTemplateWrapper.authenticationToken = null
+        }
+
+        then:
+        denied.statusCode == HttpStatus.FORBIDDEN
+        new JsonSlurper().parseText(denied.body).errorCode == 'AccessDenied'
+        !skillsService.getApprovals(destinationProject.projectId, 5, 1, 'requestedOn', false).data
+
+        when:
+        ResponseEntity<String> accepted
+        learner.wsHelper.restTemplateWrapper.authenticationToken = "Bearer ${token}"
+        try {
+            accepted = learner.wsHelper.rawRequest(HttpMethod.POST, path, [approvalRequestedMsg: allowedJustification])
+        } finally {
+            learner.wsHelper.restTemplateWrapper.authenticationToken = null
+        }
+
+        then:
+        accepted.statusCode == HttpStatus.OK
+        skillsService.getApprovals(destinationProject.projectId, 5, 1, 'requestedOn', false).data*.requestMsg == [allowedJustification]
+    }
+
+    def "a linked skill approval requires access to the invite-only attachment project"() {
+        SkillsService learner = createService(getRandomUsers(1)[0])
+        Map contextProject = SkillsFactory.createProject(1)
+        Map contextSkill = SkillsFactory.createSkills(1, 1, 1, 100)[0]
+        skillsService.createProjectAndSubjectAndSkills(contextProject, SkillsFactory.createSubject(1, 1), [contextSkill])
+        Map destinationProject = SkillsFactory.createProject(2)
+        Map destinationSkill = SkillsFactory.createSkills(1, 2, 2, 100)[0] + [selfReportingType: SkillDef.SelfReportingType.Approval]
+        skillsService.createProjectAndSubjectAndSkills(destinationProject, SkillsFactory.createSubject(2, 2), [destinationSkill])
+        skillsService.shareSkill(destinationProject.projectId, destinationSkill.skillId, contextProject.projectId)
+        skillsService.addLearningPathPrerequisite(contextProject.projectId, contextSkill.skillId, destinationProject.projectId, destinationSkill.skillId)
+        Map attachmentProject = SkillsFactory.createProject(3)
+        skillsService.createProject(attachmentProject)
+        Map attachment = skillsService.uploadAttachment('private-evidence.pdf', 'Private evidence', attachmentProject.projectId)
+        skillsService.configuredProjectAsInviteOnly(attachmentProject.projectId)
+        String justification = "Training completed: [evidence](${attachment.href})"
+        String path = "api/projects/${contextProject.projectId}/crossProject/${destinationProject.projectId}/skills/${destinationSkill.skillId}"
+
+        when:
+        ResponseEntity<String> denied = learner.wsHelper.rawRequest(HttpMethod.POST, path, [approvalRequestedMsg: justification])
+
+        then:
+        denied.statusCode == HttpStatus.BAD_REQUEST
+        new JsonSlurper().parseText(denied.body).errorCode == 'AccessDenied'
+        !skillsService.getApprovals(destinationProject.projectId, 5, 1, 'requestedOn', false).data
+
+        when:
+        skillsService.addProjectAdmin(attachmentProject.projectId, learner.userName)
+        ResponseEntity<String> accepted = learner.wsHelper.rawRequest(HttpMethod.POST, path, [approvalRequestedMsg: justification])
+
+        then:
+        accepted.statusCode == HttpStatus.OK
+        skillsService.getApprovals(destinationProject.projectId, 5, 1, 'requestedOn', false).data*.requestMsg == [justification]
     }
 
     def "not allowed to report cross-project skill unless it's part of the Learning Path for that project"() {

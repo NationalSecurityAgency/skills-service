@@ -30,6 +30,7 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.select.Elements
+import skills.controller.exceptions.SkillsValidator
 
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.regex.Pattern
@@ -39,6 +40,7 @@ class ParagraphValidator {
     static class InternalValidationRequest {
         String description
         String prefix // if provided description will be regenerated and prefix will be added to invalid paragraphs
+        Integer maxOutputLength
 
         CustomValidator.ValidationPattern validationPattern
         Pattern forceValidationPattern
@@ -55,7 +57,6 @@ class ParagraphValidator {
 
     ParagraphValidator(InternalValidationRequest request) {
         this.request = request
-        init()
     }
 
     private CustomValidator.ValidationPattern validationPattern
@@ -389,8 +390,13 @@ class ParagraphValidator {
         }
         document.accept(visitor)
 
-        String newDescription = request.prefix ? markdownRenderer.render(document) : description
-        customReplacements.each { key, value ->
+        String newDescription = request.prefix ? renderMarkdown(document) : description
+        customReplacements.each { String key, String value ->
+            if (request.maxOutputLength != null && value.length() > key.length()) {
+                long matches = key.isEmpty() ? (long) newDescription.length() + 1 : StringUtils.countMatches(newDescription, key)
+                long expansion = matches * (value.length() - key.length())
+                validateOutputLength(newDescription.length() + expansion, request.maxOutputLength)
+            }
             newDescription = newDescription.replace(key, value)
         }
         return new InternalValidationResult(
@@ -400,6 +406,48 @@ class ParagraphValidator {
                 validationFailedDetails: validationFailedDetails?.toString()
         )
 
+    }
+
+    private String renderMarkdown(Node node) {
+        if (request.maxOutputLength == null) {
+            return markdownRenderer.render(node)
+        }
+        BoundedMarkdown output = new BoundedMarkdown(request.maxOutputLength)
+        markdownRenderer.render(node, output)
+        return output.text.toString()
+    }
+
+    private static void validateOutputLength(long length, int limit) {
+        SkillsValidator.isTrue(length <= limit, "Prefixed approval justification must not exceed ${limit} characters.")
+    }
+
+    private static class BoundedMarkdown implements Appendable {
+        final StringBuilder text = new StringBuilder()
+        final int limit
+
+        BoundedMarkdown(int limit) {
+            this.limit = limit
+        }
+
+        @Override
+        Appendable append(CharSequence value) {
+            CharSequence chars = value == null ? 'null' : value
+            return append(chars, 0, chars.length())
+        }
+
+        @Override
+        Appendable append(CharSequence value, int start, int end) {
+            validateOutputLength((long) text.length() + end - start, limit)
+            text.append(value, start, end)
+            return this
+        }
+
+        @Override
+        Appendable append(char value) {
+            validateOutputLength((long) text.length() + 1, limit)
+            text.append(value)
+            return this
+        }
     }
 
     private void invalidate() {
@@ -809,7 +857,7 @@ class ParagraphValidator {
                         HtmlBlock htmlBlock = (HtmlBlock) validRes.closestNode
                         String currentHtml = htmlBlock.getLiteral()
                         String newHtml = request.prefix + (currentHtml ?: "")
-                        customReplacements.put(markdownRenderer.render(previousNode), newHtml)
+                        customReplacements.put(renderMarkdown(previousNode), newHtml)
                     } else if (validRes.closestNode instanceof BulletList) {
                         addPrefixIfNeeded(node)
                     } else {

@@ -127,6 +127,7 @@ class SkillEventServiceUnitSpecs extends Specification {
         SkillEventsTransactionalService skillEventsTransactionalService = new SkillEventsTransactionalService(
                 skillEventPublisher: mockSkillEventPublisher,
                 skillEventsSupportRepo: mockSkillEventsSupportRepo,
+                reportingSkillResolver: new ReportingSkillResolver(skillEventsSupportRepo: mockSkillEventsSupportRepo),
                 performedSkillRepository: mockPerformedSkillRepository,
                 timeWindowHelper: mockTimeWindowHelper,
                 checkDependenciesHelper: mockCheckDependenciesHelper,
@@ -187,6 +188,7 @@ class SkillEventServiceUnitSpecs extends Specification {
         SkillEventsTransactionalService skillEventsTransactionalService = new SkillEventsTransactionalService(
                 skillEventPublisher: mockSkillEventPublisher,
                 skillEventsSupportRepo: mockSkillEventsSupportRepo,
+                reportingSkillResolver: new ReportingSkillResolver(skillEventsSupportRepo: mockSkillEventsSupportRepo),
                 performedSkillRepository: mockPerformedSkillRepository,
                 userEventService: mockUserEventService,
                 skillCatalogService: mockCatalogService,
@@ -233,6 +235,7 @@ class SkillEventServiceUnitSpecs extends Specification {
         SkillEventsTransactionalService skillEventsTransactionalService = new SkillEventsTransactionalService(
                 skillEventPublisher: mockSkillEventPublisher,
                 skillEventsSupportRepo: mockSkillEventsSupportRepo,
+                reportingSkillResolver: new ReportingSkillResolver(skillEventsSupportRepo: mockSkillEventsSupportRepo),
                 performedSkillRepository: mockPerformedSkillRepository,
                 userEventService: mockUserEventService,
                 skillCatalogService: mockCatalogService,
@@ -361,6 +364,7 @@ class SkillEventServiceUnitSpecs extends Specification {
         SkillEventsTransactionalService skillEventsTransactionalService = new SkillEventsTransactionalService(
                 skillEventPublisher: mockSkillEventPublisher,
                 skillEventsSupportRepo: mockSkillEventsSupportRepo,
+                reportingSkillResolver: new ReportingSkillResolver(skillEventsSupportRepo: mockSkillEventsSupportRepo),
                 performedSkillRepository: mockPerformedSkillRepository,
                 userEventService: mockUserEventService,
                 achievedLevelRepo: userAchievedLevelRepo,

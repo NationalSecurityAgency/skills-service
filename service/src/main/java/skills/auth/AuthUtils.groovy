@@ -66,6 +66,8 @@ class AuthUtils {
     private static final List<RequestMatcher> CROSS_PROJECT_REPORT_MATCHERS = [
             PathPatternRequestMatcher.pathPattern(HttpMethod.POST, CROSS_PROJECT_REPORT_PATH),
             PathPatternRequestMatcher.pathPattern(HttpMethod.PUT, CROSS_PROJECT_REPORT_PATH),
+            PathPatternRequestMatcher.pathPattern(HttpMethod.POST, CROSS_PROJECT_REPORT_PATH + '/validation/description'),
+            PathPatternRequestMatcher.pathPattern(HttpMethod.POST, CROSS_PROJECT_REPORT_PATH + '/validation/addPrefixToInvalidParagraphs'),
     ]
 
     private static final RequestMatcher RESOURCE_CREATION_MATCHER = new OrRequestMatcher([

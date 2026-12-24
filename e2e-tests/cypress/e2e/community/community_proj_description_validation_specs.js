@@ -17,6 +17,16 @@ import '../copy/copy_commands'
 
 describe('Community Project Creation Tests', () => {
 
+    const configureApprovalEditorWarnings = () => {
+        cy.intercept('GET', '/public/config', (req) => {
+            req.reply((res) => {
+                res.body.descriptionWarningMessage = 'Only safe descriptions for {{community.project.descriptor}}'
+                res.body.attachmentWarningMessage = 'Only safe files for {{community.project.descriptor}}'
+                res.body.addPrefixToInvalidParagraphsOptions = 'All Dragons:(A) ,(B) |Divine Dragon:(C) ,(D) '
+            })
+        })
+    }
+
     beforeEach(() => {
         // The shared default user's tag refresh timestamp can outlive the database reset.
         const projectOwner = 'communityprojectowner@skills.org';
@@ -322,6 +332,78 @@ describe('Community Project Creation Tests', () => {
         cy.get('[data-cy="descriptionError"]').should('not.be.visible')
         cy.get('[data-cy="selfReportSubmitBtn"]').should('be.enabled');
     });
+
+    ['native', 'embedded'].forEach((view) => {
+        it(`${view} cross-project approval uses the skill owner's justification rules`, () => {
+            configureApprovalEditorWarnings()
+            cy.createProject(1, { enableProtectedUserCommunity: true })
+            cy.createSubject(1, 1)
+            cy.createSkill(1, 1, 1)
+            cy.createProject(2)
+            cy.createSubject(2, 1)
+            cy.createSkill(2, 1, 3, { selfReportingType: 'Approval', justificationRequired: true })
+            cy.addCrossProjectLearningPathItem(2, 3, 1, 1)
+            cy.addToMyProjects(1)
+            cy.addToMyProjects(2)
+
+            const skillPath = '/subjects/subj1/skills/skill1'
+            const embedded = view === 'embedded'
+            const find = (selector) => embedded ? cy.wrapIframe().find(selector) : cy.get(selector)
+            cy.visit(embedded
+                ? `/test-skills-client/proj1?skillsClientDisplayPath=${encodeURIComponent(skillPath)}`
+                : `/progress-and-rankings/projects/proj1${skillPath}`)
+            find('[data-cy="skillLink-proj2-skill3"]').click()
+            find('[data-cy="requestApprovalBtn"]').click()
+            find('[data-cy="descriptionWarningMessage"]').should('be.visible').and('contain.text', 'Only safe descriptions for All Dragons')
+
+            const input = '[data-cy="markdownEditorInput"] .toastui-editor-ww-container [contenteditable="true"]'
+            find(input).type('jabberwocky')
+            find('[data-cy="descriptionError"]').should('contain.text', 'paragraphs may not contain jabberwocky')
+            find('[data-cy="selfReportSubmitBtn"]').should('be.disabled')
+            find('[data-cy="prefixSelect"]').should('be.visible').and('contain.text', '(A)')
+
+            find(input).type('{selectall}{backspace}divinedragon')
+            find('[data-cy="selfReportSubmitBtn"]').should('be.enabled').click()
+            find('[data-cy="selfReportAlert"]').should('contain.text', 'This skill requires approval from a project administrator')
+            find('[data-cy="approvalPending"]').should('be.visible')
+        })
+    })
+
+    it('embedded approval for a finalized catalog import uses the source project’s rules and sends a text-only request to the approver', () => {
+        configureApprovalEditorWarnings()
+        cy.createProject(2)
+        cy.createSubject(2, 1)
+        cy.createSkill(2, 1, 1, { selfReportingType: 'Approval', justificationRequired: true })
+        cy.exportSkillToCatalog(2, 1, 1)
+
+        cy.createProject(1, { enableProtectedUserCommunity: true })
+        cy.createSubject(1, 1)
+        cy.bulkImportSkillFromCatalogAndFinalize(1, 1, [{ projNum: 2, skillNum: 1 }])
+        cy.addToMyProjects(1)
+
+        cy.visit(`/test-skills-client/proj1?skillsClientDisplayPath=${encodeURIComponent('/subjects/subj1')}`)
+        cy.wrapIframe().find('[data-cy="toggleSkillDetails"]').click()
+        cy.wrapIframe().find('[data-cy="requestApprovalBtn"]').click()
+        cy.wrapIframe().find('[data-cy="descriptionWarningMessage"]').should('be.visible').and('contain.text', 'Only safe descriptions for All Dragons')
+
+        const input = '[data-cy="markdownEditorInput"] .toastui-editor-ww-container [contenteditable="true"]'
+        cy.wrapIframe().find(input).type('jabberwocky')
+        cy.wrapIframe().find('[data-cy="descriptionError"]').should('contain.text', 'paragraphs may not contain jabberwocky')
+        cy.wrapIframe().find('[data-cy="selfReportSubmitBtn"]').should('be.disabled')
+        cy.wrapIframe().find('[data-cy="prefixSelect"]').should('be.visible').and('contain.text', '(A)')
+
+        const validJustification = 'Training completed with divinedragon'
+        cy.wrapIframe().find(input).type(`{selectall}{backspace}${validJustification}`)
+
+        cy.wrapIframe().find('[data-cy="selfReportSubmitBtn"]').should('be.enabled').click()
+        cy.wrapIframe().find('[data-cy="selfReportAlert"]').should('contain.text', 'Submitted successfully!')
+        cy.wrapIframe().find('[data-cy="approvalPending"]').should('be.visible')
+
+        cy.visit('/administrator/projects/proj2/self-report')
+        cy.get('[data-cy="skillsReportApprovalTable"] [data-cy="expandDetailsBtn_skill1"]').click()
+        cy.get('[data-cy="skillsReportApprovalTable"] [data-cy="approvalMessage"]')
+            .should('be.visible').and('contain.text', validJustification)
+    })
 
     it('contact project admins form shall never using community validator', () => {
         cy.createProject(1, {enableProtectedUserCommunity: true})
