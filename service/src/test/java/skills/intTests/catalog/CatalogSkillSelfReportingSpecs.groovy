@@ -480,6 +480,8 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
         String validationPath = "${reportPath}/validation"
         String validJustification = 'Training completed with divinedragon'
         String mixedJustification = "jabberwocky\n\n${validJustification}"
+        Map protectedAttachment = importingAdmin.uploadAttachment('protected.pdf', 'Protected project content', importingProject.projectId, localSkill.skillId)
+        String justificationWithProtectedLink = "${validJustification}\n\n[protected.pdf](${protectedAttachment.href})"
 
         when:
         Map importedSkillSummary = learner.getSingleSkillSummaryForCurrentUser(importingProject.projectId, sourceSkill.skillId)
@@ -493,6 +495,8 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
         when:
         ResponseEntity<String> invalid = learner.wsHelper.rawRequest(HttpMethod.POST, "${validationPath}/description", [value: 'jabberwocky'])
         ResponseEntity<String> valid = learner.wsHelper.rawRequest(HttpMethod.POST, "${validationPath}/description", [value: validJustification])
+        ResponseEntity<String> protectedLink = learner.wsHelper.rawRequest(HttpMethod.POST, "${validationPath}/description",
+                [value: justificationWithProtectedLink])
         ResponseEntity<String> prefixed = learner.wsHelper.rawRequest(HttpMethod.POST, "${validationPath}/addPrefixToInvalidParagraphs",
                 [value: mixedJustification, prefix: '(A) '])
 
@@ -501,6 +505,8 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
         !new JsonSlurper().parseText(invalid.body).valid
         valid.statusCode == HttpStatus.OK
         new JsonSlurper().parseText(valid.body).valid
+        protectedLink.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(protectedLink.body).msg == 'Attachment [protected.pdf] is not allowed to be copied'
         prefixed.statusCode == HttpStatus.OK
         new JsonSlurper().parseText(prefixed.body).newDescription.trim() == "(A) jabberwocky\n\n${validJustification}"
         sourceAdmin.getApprovals(sourceProject.projectId, 5, 1, 'requestedOn', false).totalCount == 0
@@ -512,6 +518,56 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
         submitted.statusCode == HttpStatus.OK
         new JsonSlurper().parseText(submitted.body).explanation == 'Skill was submitted for approval'
         sourceAdmin.getApprovals(sourceProject.projectId, 5, 1, 'requestedOn', false).data*.requestMsg == [validJustification]
+    }
+
+    def "approval attachment for a catalog import is stored with the source skill and submitted as uploaded (reused: #reused)"() {
+        List<SkillsService> users = getRandomUserServices(3)
+        SkillsService sourceAdmin = users[0]
+        SkillsService importingAdmin = users[1]
+        SkillsService learner = users[2]
+        Map sourceProject = createProject(1)
+        Map importingProject = createProject(2)
+        Map importingSubject = createSubject(2, 1)
+        Map sourceSkill = createSkill(1, 1, 1, 0, 1, 0, 200) + [selfReportingType: SkillDef.SelfReportingType.Approval]
+        sourceAdmin.createProjectAndSubjectAndSkills(sourceProject, createSubject(1, 1), [sourceSkill])
+        importingAdmin.createProjectAndSubjectAndSkills(importingProject, importingSubject, [createSkill(2, 1, 2, 0, 1, 0, 100)])
+        sourceAdmin.exportSkillToCatalog(sourceProject.projectId, sourceSkill.skillId)
+        importingAdmin.importSkillFromCatalogAndFinalize(importingProject.projectId, importingSubject.subjectId, sourceProject.projectId, sourceSkill.skillId)
+
+        String reportingSkillId = sourceSkill.skillId
+        if (reused) {
+            Map reuseSubject = createSubject(2, 2)
+            importingAdmin.createSubject(reuseSubject)
+            importingAdmin.reuseSkillInAnotherSubject(importingProject.projectId, sourceSkill.skillId, reuseSubject.subjectId)
+            reportingSkillId = importingAdmin.getReusedSkills(importingProject.projectId, reuseSubject.subjectId).first().skillId
+        }
+        sourceAdmin.configuredProjectAsInviteOnly(sourceProject.projectId)
+        assert !sourceAdmin.canAccessProject(sourceProject.projectId, learner.userName)
+
+        String filename = 'evidence.pdf'
+        String contents = 'Training completion evidence'
+
+        when:
+        Map attachment = learner.uploadApprovalAttachment(importingProject.projectId, reportingSkillId, filename, contents)
+
+        then:
+        attachment.success
+        attachment.projectId == sourceProject.projectId
+        attachment.skillId == sourceSkill.skillId
+
+        when:
+        String justification = "Training completed\n\n[${filename}](${attachment.href})"
+        ResponseEntity<String> submitted = learner.wsHelper.rawRequest(HttpMethod.POST,
+                "api/projects/${importingProject.projectId}/skills/${reportingSkillId}", [approvalRequestedMsg: justification])
+
+        then:
+        submitted.statusCode == HttpStatus.OK
+        new JsonSlurper().parseText(submitted.body).explanation == 'Skill was submitted for approval'
+        sourceAdmin.getApprovals(sourceProject.projectId, 5, 1, 'requestedOn', false).data*.requestMsg == [justification]
+        sourceAdmin.downloadAttachmentAsText(attachment.href as String) == contents
+
+        where:
+        reused << [false, true]
     }
 
     def "report self-report approval request on skill imported from catalog"() {

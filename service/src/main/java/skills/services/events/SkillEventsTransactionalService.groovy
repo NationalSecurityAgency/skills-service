@@ -535,6 +535,21 @@ class SkillEventsTransactionalService {
     @Transactional(readOnly = true)
     String getApprovalReportingProjectId(String userId, String projectId, String skillId) {
         SkillDefMin requestedSkill = getSkillDef(userId, projectId, skillId)
+        return resolveApprovalReportingSkill(userId, requestedSkill).projectId
+    }
+
+    @Transactional(readOnly = true)
+    SkillDefMin findApprovalAttachmentDestination(String userId, String projectId, String skillId) {
+        SkillDefMin requestedSkill = skillEventsSupportRepo.findByProjectIdAndSkillIdAndType(projectId, skillId, SkillDef.ContainerType.Skill)
+        if (requestedSkill?.copiedFrom != null && requestedSkill.selfReportingType == SkillDef.SelfReportingType.Approval) {
+            return resolveApprovalReportingSkill(userId, requestedSkill)
+        }
+        return null
+    }
+
+    private SkillDefMin resolveApprovalReportingSkill(String userId, SkillDefMin requestedSkill) {
+        String projectId = requestedSkill.projectId
+        String skillId = requestedSkill.skillId
         SkillsValidator.isTrue(requestedSkill.enabled == null || Boolean.valueOf(requestedSkill.enabled),
                 'Cannot validate justification for a disabled skill', projectId, skillId)
         SkillsValidator.isTrue(requestedSkill.selfReportingType == SkillDef.SelfReportingType.Approval,
@@ -545,7 +560,7 @@ class SkillEventsTransactionalService {
         }
         SkillsValidator.isTrue(reportingSkill.selfReportingType == SkillDef.SelfReportingType.Approval,
                 'The source skill must be configured for approval', projectId, skillId)
-        return reportingSkill.projectId
+        return reportingSkill
     }
 
     private boolean hasReachedMaxPoints(long numSkills, SkillDefMin skillDefinition) {

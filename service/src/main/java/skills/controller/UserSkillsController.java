@@ -37,6 +37,7 @@ import skills.auth.UserInfo;
 import skills.auth.UserInfoService;
 import skills.auth.aop.AdminOrApproverGetRequestUsersOnlyWhenUserIdSupplied;
 import skills.auth.inviteOnly.InviteOnlyAccessDeniedException;
+import skills.auth.userCommunity.UserCommunityAuthorizationManager;
 import skills.controller.exceptions.AttachmentValidator;
 import skills.controller.exceptions.SkillException;
 import skills.controller.exceptions.SkillsValidator;
@@ -66,6 +67,7 @@ import skills.skillLoading.SkillsLoader;
 import skills.skillLoading.SkillsService;
 import skills.skillLoading.model.*;
 import skills.storage.model.Attachment;
+import skills.storage.model.SkillDefMin;
 import skills.storage.model.SkillTag;
 import skills.storage.repos.SkillDefRepo;
 import skills.utils.MetricsLogger;
@@ -105,6 +107,9 @@ class UserSkillsController {
 
     @Autowired
     private UserInfoService userInfoService;
+
+    @Autowired
+    private UserCommunityAuthorizationManager userCommunityAuthorizationManager;
 
     @Autowired
     private ProjectParticipationService projectParticipationService;
@@ -728,8 +733,15 @@ class UserSkillsController {
     @ResponseBody
     @Profile
     public UploadAttachmentResult uploadFileForSkill(@RequestParam("file") MultipartFile file,
-                                             @PathVariable("projectId") String projectId,
-                                             @PathVariable("skillId") String skillId) {
+                                              @PathVariable("projectId") String projectId,
+                                              @PathVariable("skillId") String skillId) {
+        String userId = userInfoService.getCurrentUserId();
+        SkillDefMin destination = skillEventsTransactionalService.findApprovalAttachmentDestination(userId, projectId, skillId);
+        if (destination != null) {
+            // A finalized catalog import permits approval requests even when the source is invite-only.
+            userCommunityAuthorizationManager.authorizeUserForResources(userId, destination.getProjectId(), null);
+            return attachmentService.saveAttachment(file, destination.getProjectId(), null, destination.getSkillId());
+        }
         return attachmentService.saveAttachment(file, projectId, null, skillId);
     }
 

@@ -369,7 +369,7 @@ describe('Community Project Creation Tests', () => {
         })
     })
 
-    it('embedded approval for a finalized catalog import uses the source project’s justification rules', () => {
+    it('embedded approval for a finalized catalog import uses the source project’s rules and submits an attachment', () => {
         configureApprovalEditorWarnings()
         cy.createProject(2)
         cy.createSubject(2, 1)
@@ -392,17 +392,23 @@ describe('Community Project Creation Tests', () => {
         cy.wrapIframe().find('[data-cy="selfReportSubmitBtn"]').should('be.disabled')
         cy.wrapIframe().find('[data-cy="prefixSelect"]').should('be.visible').and('contain.text', '(A)')
 
+        const validJustification = 'Training completed with divinedragon'
+        cy.wrapIframe().find(input).type(`{selectall}{backspace}${validJustification}{enter}`)
         cy.wrapIframe().find('[data-cy="selfReportMsgInput"] input[type="file"]')
             .selectFile('cypress/attachments/test-pdf.pdf', { force: true })
         cy.wrapIframe().find(`${input} a`).should('contain.text', 'test-pdf.pdf')
         cy.wrapIframe().find('[data-cy="attachmentWarningMessage"]').should('be.visible').and('contain.text', 'Only safe files for All Dragons')
 
-        cy.wrapIframe().find('[data-cy="selfReportApprovalCancelBtn"]').click()
-        cy.wrapIframe().find('[data-cy="requestApprovalBtn"]').click()
-        cy.wrapIframe().find(input).type('Training completed with divinedragon')
         cy.wrapIframe().find('[data-cy="selfReportSubmitBtn"]').should('be.enabled').click()
         cy.wrapIframe().find('[data-cy="selfReportAlert"]').should('contain.text', 'Submitted successfully!')
         cy.wrapIframe().find('[data-cy="approvalPending"]').should('be.visible')
+
+        cy.visit('/administrator/projects/proj2/self-report')
+        cy.get('[data-cy="skillsReportApprovalTable"] [data-cy="expandDetailsBtn_skill1"]').click()
+        cy.get('[data-cy="skillsReportApprovalTable"] [data-cy="approvalMessage"]')
+            .should('contain.text', validJustification)
+            .find('a[href^="/api/download/"]').should('be.visible')
+            .and(($link) => expect($link.text().trim()).to.equal('test-pdf.pdf'))
     })
 
     it('contact project admins form shall never using community validator', () => {
