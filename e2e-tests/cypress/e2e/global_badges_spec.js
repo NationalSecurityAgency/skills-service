@@ -18,6 +18,10 @@ describe('Global Badges Tests', () => {
     const tableSelector = '[data-cy="badgeSkillsTable"]';
     const levelsTableSelector = '[data-cy="simpleLevelsTable"]';
     const badgeCardsMaskSelector = '#badgeCards .p-blockui-mask';
+    const waitForBadgeDialog = () => cy.get('[role="dialog"]')
+        .should('not.have.class', 'p-dialog-enter-active')
+        .find('[data-cy="name"]')
+        .should('have.focus');
 
     beforeEach(() => {
         cy.on('window:before:load', (win) => {
@@ -338,20 +342,13 @@ describe('Global Badges Tests', () => {
         cy.clickNav('Levels');
         cy.wait('@getAvailableLevels');
 
-        cy.get('#project-selector')
-            .click()
-        cy.get('[data-pc-name="pcfilter"]').click().type('proj2');
-        cy.wait('@getAvailableLevels');
-        cy.get('[data-cy="proj2_option"]').click();
+        cy.get('#project-selector [data-pc-section="dropdownicon"]').click();
+        cy.get('[data-cy="proj2_option"]').should('be.visible').click();
 
         cy.wait('@getLevels');
-        cy.get('#level-selector')
-            .click()
-        cy.get('[data-pc-name="pcfilter"]').click().type('5');
-        cy.get('[data-pc-section="option"]').contains(5).click();
+        cy.selectItem('#level-selector', /^5$/);
 
-        cy.contains('Add')
-            .click();
+        cy.get('[data-cy="addGlobalBadgeLevel"]').should('be.enabled').click();
         cy.validateTable(levelsTableSelector, [
             [{
                 colIndex: 0,
@@ -772,6 +769,7 @@ describe('Global Badges Tests', () => {
 
         cy.get('[aria-label="new global badge"]')
             .click();
+        waitForBadgeDialog();
         cy.get('[data-cy=closeDialogBtn]')
             .click();
         cy.get('[aria-label="new global badge"]')
@@ -779,13 +777,13 @@ describe('Global Badges Tests', () => {
 
         cy.get('[aria-label="new global badge"]')
             .click();
-        cy.get('[data-cy="name"]')
-            .type('{esc}');
+        waitForBadgeDialog().type('{esc}');
         cy.get('[aria-label="new global badge"]')
             .should('have.focus');
 
         cy.get('[aria-label="new global badge"]')
             .click();
+        waitForBadgeDialog();
         cy.get('[aria-label=Close]')
             .click();
         cy.get('[aria-label="new global badge"]')
@@ -793,8 +791,7 @@ describe('Global Badges Tests', () => {
 
         cy.get('[aria-label="new global badge"]')
             .click();
-        cy.get('[data-cy="name"]')
-            .type('test 123');
+        waitForBadgeDialog().type('test 123');
         cy.get('[data-cy=saveDialogBtn]')
             .click();
         cy.get('[aria-label="new global badge"]')
@@ -1521,26 +1518,26 @@ describe('Global Badges Tests', () => {
         cy.get('[data-cy="btn_Global Badges"]')
             .click();
 
-        cy.get('[data-cy="name"]')
-            .type('Great Name');
+        waitForBadgeDialog().type('Great Name');
 
         cy.get('[data-cy="saveDialogBtn"]')
             .should('be.enabled');
 
-        cy.get('[data-cy="markdownEditorInput"]')
+        const descriptionInput = '[data-cy="markdownEditorInput"] .toastui-editor-ww-container [contenteditable="true"]';
+        cy.get(descriptionInput).click();
+        cy.get(descriptionInput)
+            .should('have.focus')
             .type('ldkj aljdl aj\n\njabberwocky');
         cy.get('[data-cy="descriptionError"]')
             .contains('Badge Description - paragraphs may not contain jabberwocky');
         cy.get('[data-cy="saveDialogBtn"]')
             .should('be.disabled');
 
-        cy.get('[data-cy="markdownEditorInput"]')
+        cy.get(descriptionInput)
             .type('{backspace}');
         cy.get('[data-cy="saveDialogBtn"]')
             .should('be.enabled');
-        cy.get('[data-cy="descriptionError"]')
-            .contains('Subject Description - paragraphs may not contain jabberwocky')
-            .should('not.exist');
+        cy.get('[data-cy="descriptionError"]').should('not.contain.text', 'Badge Description - paragraphs may not contain jabberwocky');
     });
 
     it('description is validated against custom validators', () => {
@@ -1653,8 +1650,7 @@ describe('Global Badges Tests', () => {
 
         cy.get('button[data-cy=btn_edit-badge]')
             .click();
-        cy.get('input[data-cy="name"]')
-            .type('{selectall}New Global Badge Name');
+        waitForBadgeDialog().type('{selectall}New Global Badge Name');
         cy.get('button[data-cy=saveDialogBtn]')
             .click();
         cy.contains('BADGE: A Badge')
@@ -1670,9 +1666,11 @@ describe('Global Badges Tests', () => {
 
         cy.get('button[data-cy=btn_edit-badge]')
             .click();
+        waitForBadgeDialog();
         cy.get('[data-cy=enableIdInput]').click();
         cy.get('input[data-cy=idInputValue]')
             .type('{selectall}a_new_id');
+        cy.get('input[data-cy=idInputValue]').should('have.value', 'a_new_id');
         cy.get('button[data-cy=saveDialogBtn]')
             .click();
         cy.contains('ID: a_badge')
@@ -1700,20 +1698,13 @@ describe('Global Badges Tests', () => {
 
         cy.clickNav('Levels');
         cy.wait('@getAvailableLevels');
-        cy.get('#project-selector')
-            .click()
-        cy.get('[data-pc-name="pcfilter"]').click().type('proj2');
-        cy.wait('@getAvailableLevels');
-        cy.get('[data-cy="proj2_option"]').click();
+        cy.get('#project-selector [data-pc-section="dropdownicon"]').click();
+        cy.get('[data-cy="proj2_option"]').should('be.visible').click();
 
         cy.wait('@getLevels');
-        cy.get('#level-selector')
-            .click()
-        cy.get('[data-pc-name="pcfilter"]').click().type('5');
-        cy.get('[data-pc-section="option"]').contains(5).click();
+        cy.selectItem('#level-selector', /^5$/);
 
-        cy.contains('Add')
-            .click();
+        cy.get('[data-cy="addGlobalBadgeLevel"]').should('be.enabled').click();
         cy.get('[data-cy=deleteLevelBtn_proj2-5]')
             .should('exist');
         cy.get('[data-cy=deleteLevelBtn_proj2-5]')
