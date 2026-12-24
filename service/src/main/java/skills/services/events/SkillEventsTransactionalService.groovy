@@ -217,6 +217,9 @@ class SkillEventsTransactionalService {
         assert projectId
         assert skillId
 
+        String contextProjectId = approvalParams.contextProjectId ?: projectId
+        boolean crossProjectReport = contextProjectId != projectId
+
         if (authMode !== AuthMode.PKI && approvalParams.forAnotherUser) {
             if (!userId.equalsIgnoreCase(InputSanitizer.sanitizeNoSafeList(userId))) {
                 SkillException e = new SkillException("Provided userId [${userId}]is not the supported format.", projectId, skillId, ErrorCode.BadParam)
@@ -244,7 +247,7 @@ class SkillEventsTransactionalService {
         }
 
         SkillDef.SelfReportingType reportingType = skillDefinition.selfReportingType
-        if (approvalParams.crossProjectReport && (!requestedSkill.selfReportingType || !reportingType)) {
+        if (crossProjectReport && (!requestedSkill.selfReportingType || !reportingType)) {
             throw new SkillException('Cross-project skill events can only be reported for self-reportable skills.',
                     requestedSkill.projectId, requestedSkill.skillId, ErrorCode.ReadOnlySkill)
         }
@@ -258,7 +261,7 @@ class SkillEventsTransactionalService {
             e.doNotRetry = true
             throw e
         }
-        if (approvalParams.crossProjectReport && skillDefRepo.readAndLockSelfReportingType(skillDefinition.id) != reportingType.name()) {
+        if (crossProjectReport && skillDefRepo.readAndLockSelfReportingType(skillDefinition.id) != reportingType.name()) {
             throw new SkillException('The skill self-reporting type changed. Please report the skill again.', projectId, skillId, ErrorCode.BadParam)
         }
 
@@ -303,7 +306,7 @@ class SkillEventsTransactionalService {
          * Check if skill needs to be applied, if so then we'll need to db-lock to enforce cross-service lock;
          * once transaction is locked must redo all of the checks
          */
-        if (requiresApproval && !approvalParams.crossProjectReport) {
+        if (requiresApproval && !crossProjectReport) {
             // Match the edit's definition-before-learner lock order.
             if (skillDefRepo.readAndLockSelfReportingType(skillDefinition.id) != SkillDef.SelfReportingType.Approval.name()) {
                 throw new SkillException('The skill self-reporting type changed. Please report the skill again.',
@@ -334,7 +337,7 @@ class SkillEventsTransactionalService {
 
         if (requiresApproval) {
             checkRes = selfReportingService.requestApproval(userId, skillDefinition, skillDate.date,
-                    approvalParams.approvalRequestedMsg, approvalParams.updatePerformedOn)
+                    approvalParams.approvalRequestedMsg, approvalParams.updatePerformedOn, contextProjectId.equalsIgnoreCase(projectId))
             res.skillApplied = checkRes.skillApplied
             res.explanation = checkRes.explanation
             return res

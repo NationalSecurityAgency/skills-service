@@ -119,7 +119,7 @@ class SelfReportingService {
         return customValidator.validateDescription(new CustomValidator.ValidateDescReq(description: requestMsg, projectId: projectId))
     }
 
-    SkillEventsService.AppliedCheckRes requestApproval(String userId, SkillDefMin skillDefinition, Date performedOn, String requestMsg, boolean updatePerformedOn) {
+    SkillEventsService.AppliedCheckRes requestApproval(String userId, SkillDefMin skillDefinition, Date performedOn, String requestMsg, boolean updatePerformedOn, boolean copyAttachments) {
 
         if (StringUtils.isNotBlank(requestMsg)) {
             CustomValidationResult customValidationResult = validateJustification(skillDefinition.projectId, requestMsg)
@@ -128,8 +128,10 @@ class SelfReportingService {
                 throw new SkillException(msg, skillDefinition.projectId, skillDefinition.skillId, ErrorCode.BadParam)
             }
 
-            AttachmentService.CopyAttachmentRes copyAttachmentRes = attachmentService.updateAttachmentsAttrsBasedOnUuidsInMarkdown(requestMsg, skillDefinition.projectId, null, skillDefinition.skillId)
-            requestMsg = copyAttachmentRes.updated ? copyAttachmentRes.markdown : requestMsg
+            if (copyAttachments) {
+                AttachmentService.CopyAttachmentRes copyAttachmentRes = attachmentService.updateAttachmentsAttrsBasedOnUuidsInMarkdown(requestMsg, skillDefinition.projectId, null, skillDefinition.skillId)
+                requestMsg = copyAttachmentRes.updated ? copyAttachmentRes.markdown : requestMsg
+            }
         }
         validateSufficientPoints(skillDefinition, userId)
 

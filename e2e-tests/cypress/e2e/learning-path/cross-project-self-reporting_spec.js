@@ -49,7 +49,7 @@ describe('Cross-project self-reporting', () => {
         cy.get('[data-cy="achievementDate"]')
     })
 
-    it('Ability to request approval points for cross-project skill from another project', function () {
+    it('Requests approval for a linked skill without attachments in the dashboard', function () {
         cy.createSubject(2, 1)
         cy.createSkill(2, 1, 3, { numPerformToCompletion: 1, selfReportingType: 'Approval'});
 
@@ -65,7 +65,9 @@ describe('Cross-project self-reporting', () => {
 
         cy.get('[data-cy="requestApprovalBtn"]').should('be.enabled')
         cy.get('[data-cy="requestApprovalBtn"]').click()
-        cy.get('[data-cy="selfReportMsgInput"] button.attachment-button').should('exist')
+        cy.get('[data-cy="selfReportSkillMsg"]')
+            .should('contain.text', 'Attachment uploads are not available for cross-project approval requests.')
+        cy.get('[data-cy="selfReportMsgInput"] button.attachment-button').should('not.exist')
         cy.get('[data-cy="selfReportSubmitBtn"]').click()
         cy.get('[data-cy="selfReportAlert"]').contains('This skill requires approval from a project administrator')
         cy.get('[data-cy="skillProgress-ptsOverProgressBard"] [data-cy="approvalPending"]')
@@ -218,7 +220,7 @@ describe('Cross-project self-reporting', () => {
         cy.wrapIframe().find('[data-cy="requestApprovalBtn"]').should('be.enabled')
         cy.wrapIframe().find('[data-cy="requestApprovalBtn"]').click()
         cy.wrapIframe().find('[data-cy="selfReportSkillMsg"]')
-            .should('contain.text', 'Attachments aren’t available for shared skills in this embedded view.')
+            .should('contain.text', 'Attachment uploads are not available for cross-project approval requests.')
         cy.wrapIframe().find('[data-cy="selfReportMsgInput"] button.attachment-button').should('not.exist')
         cy.wrapIframe().find('[data-cy="selfReportSubmitBtn"]').should('be.disabled')
         cy.wrapIframe().find('[data-cy="selfReportMsgInput"]').type('I completed the shared skill.')

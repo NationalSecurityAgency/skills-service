@@ -37,7 +37,6 @@ import skills.auth.UserInfo;
 import skills.auth.UserInfoService;
 import skills.auth.aop.AdminOrApproverGetRequestUsersOnlyWhenUserIdSupplied;
 import skills.auth.inviteOnly.InviteOnlyAccessDeniedException;
-import skills.auth.userCommunity.UserCommunityAuthorizationManager;
 import skills.controller.exceptions.AttachmentValidator;
 import skills.controller.exceptions.SkillException;
 import skills.controller.exceptions.SkillsValidator;
@@ -107,9 +106,6 @@ class UserSkillsController {
 
     @Autowired
     private UserInfoService userInfoService;
-
-    @Autowired
-    private UserCommunityAuthorizationManager userCommunityAuthorizationManager;
 
     @Autowired
     private ProjectParticipationService projectParticipationService;
@@ -546,7 +542,10 @@ class UserSkillsController {
                                                           @PathVariable("skillId") String skillId,
                                                           @RequestBody Map<String, String> body) {
         String reportingProjectId = getApprovalReportingProjectId(projectId, crossProjectId, skillId);
-        CustomValidationResult result = selfReportingService.validateJustification(reportingProjectId, body.get("value"));
+        String value = body.get("value");
+        int maxLength = publicProps.getInt(PublicProps.UiProp.maxSelfReportMessageLength);
+        validateApprovalJustificationLength(value, maxLength, projectId, skillId);
+        CustomValidationResult result = selfReportingService.validateJustification(reportingProjectId, value);
         ValidationResult response = new ValidationResult();
         response.setValid(result.isValid());
         response.setMsg(result.getMsg());
@@ -562,9 +561,20 @@ class UserSkillsController {
                                                                @PathVariable("skillId") String skillId,
                                                                @RequestBody Map<String, String> body) {
         String reportingProjectId = getApprovalReportingProjectId(projectId, crossProjectId, skillId);
+        String value = body.get("value");
+        int maxLength = publicProps.getInt(PublicProps.UiProp.maxSelfReportMessageLength);
+        validateApprovalJustificationLength(value, maxLength, projectId, skillId);
         String prefix = body.get("prefix");
+        int maxPrefixLength = 64;
+        SkillsValidator.isTrue(StringUtils.length(prefix) <= maxPrefixLength,
+                "Prefix must not exceed " + maxPrefixLength + " characters.", projectId, skillId);
         SkillsValidator.isNotBlank(prefix, "prefix", projectId, skillId);
-        return customValidator.addPrefixToInvalidParagraphs(body.get("value"), prefix, reportingProjectId);
+        return customValidator.addPrefixToInvalidParagraphs(value, prefix, reportingProjectId, false, null, null, maxLength);
+    }
+
+    private void validateApprovalJustificationLength(String value, int maxLength, String projectId, String skillId) {
+        SkillsValidator.isTrue(StringUtils.length(value) <= maxLength,
+                "Approval justification must not exceed " + maxLength + " characters.", projectId, skillId);
     }
 
     private String getApprovalReportingProjectId(String projectId, String crossProjectId, String skillId) {
@@ -738,9 +748,9 @@ class UserSkillsController {
         String userId = userInfoService.getCurrentUserId();
         SkillDefMin destination = skillEventsTransactionalService.findApprovalAttachmentDestination(userId, projectId, skillId);
         if (destination != null) {
-            // A finalized catalog import permits approval requests even when the source is invite-only.
-            userCommunityAuthorizationManager.authorizeUserForResources(userId, destination.getProjectId(), null);
-            return attachmentService.saveAttachment(file, destination.getProjectId(), null, destination.getSkillId());
+            SkillsValidator.isTrue(projectId.equalsIgnoreCase(destination.getProjectId()),
+                    "Attachment uploads are not available for cross-project approval requests.", projectId, skillId);
+            skillId = destination.getSkillId();
         }
         return attachmentService.saveAttachment(file, projectId, null, skillId);
     }

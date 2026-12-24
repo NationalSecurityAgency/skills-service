@@ -416,6 +416,29 @@ class ReportCrossProjectSkillSpec extends DefaultIntSpec {
         operation << ['description', 'addPrefixToInvalidParagraphs']
     }
 
+    def "a linked skill approval leaves attachment links pointing at the original files"() {
+        SkillsService learner = createService(getRandomUsers(1)[0])
+        Map contextProject = SkillsFactory.createProject(1)
+        Map contextSkill = SkillsFactory.createSkills(1, 1, 1, 100)[0]
+        skillsService.createProjectAndSubjectAndSkills(contextProject, SkillsFactory.createSubject(1, 1), [contextSkill])
+        Map destinationProject = SkillsFactory.createProject(2)
+        Map destinationSkill = SkillsFactory.createSkills(1, 2, 2, 100)[0] + [selfReportingType: SkillDef.SelfReportingType.Approval]
+        skillsService.createProjectAndSubjectAndSkills(destinationProject, SkillsFactory.createSubject(2, 2), [destinationSkill])
+        skillsService.shareSkill(destinationProject.projectId, destinationSkill.skillId, contextProject.projectId)
+        skillsService.addLearningPathPrerequisite(contextProject.projectId, contextSkill.skillId, destinationProject.projectId, destinationSkill.skillId)
+
+        Map attachment = skillsService.uploadAttachment('evidence.pdf', 'Training completion evidence', contextProject.projectId)
+        String justification = "Training completed\n\n[evidence.pdf](${attachment.href})"
+        String path = "api/projects/${contextProject.projectId}/crossProject/${destinationProject.projectId}/skills/${destinationSkill.skillId}"
+
+        when:
+        ResponseEntity<String> submitted = learner.wsHelper.rawRequest(HttpMethod.POST, path, [approvalRequestedMsg: justification])
+
+        then:
+        submitted.statusCode == HttpStatus.OK
+        skillsService.getApprovals(destinationProject.projectId, 5, 1, 'requestedOn', false).data*.requestMsg == [justification]
+    }
+
     def "not allowed to report cross-project skill unless it's part of the Learning Path for that project"() {
         def proj1 = SkillsFactory.createProject(1)
         def proj1_subj = SkillsFactory.createSubject(1, 1)

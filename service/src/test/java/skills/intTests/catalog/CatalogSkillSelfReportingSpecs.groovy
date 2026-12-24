@@ -488,7 +488,10 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
         List<Map> subjectSkills = learner.getSkillSummary(null, importingProject.projectId, importingSubject.subjectId).skills
 
         then:
+        importedSkillSummary.selfReporting.approvalProjectId == sourceProject.projectId
         importedSkillSummary.selfReporting.justificationCommunityDescriptor == 'All Dragons'
+        subjectSkills.find { it.skillId == sourceSkill.skillId }.selfReporting.approvalProjectId == sourceProject.projectId
+        subjectSkills.find { it.skillId == localSkill.skillId }.selfReporting.approvalProjectId == importingProject.projectId
         subjectSkills.find { it.skillId == sourceSkill.skillId }.selfReporting.justificationCommunityDescriptor == 'All Dragons'
         subjectSkills.find { it.skillId == localSkill.skillId }.selfReporting.justificationCommunityDescriptor == 'Divine Dragon'
 
@@ -520,7 +523,7 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
         sourceAdmin.getApprovals(sourceProject.projectId, 5, 1, 'requestedOn', false).data*.requestMsg == [validJustification]
     }
 
-    def "approval attachment for a catalog import is stored with the source skill and submitted as uploaded (reused: #reused)"() {
+    def "catalog imports cannot upload attachments but can submit justifications with links (reused: #reused)"() {
         List<SkillsService> users = getRandomUserServices(3)
         SkillsService sourceAdmin = users[0]
         SkillsService importingAdmin = users[1]
@@ -529,8 +532,9 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
         Map importingProject = createProject(2)
         Map importingSubject = createSubject(2, 1)
         Map sourceSkill = createSkill(1, 1, 1, 0, 1, 0, 200) + [selfReportingType: SkillDef.SelfReportingType.Approval]
+        Map localSkill = createSkill(2, 1, 2, 0, 1, 0, 100) + [selfReportingType: SkillDef.SelfReportingType.Approval]
         sourceAdmin.createProjectAndSubjectAndSkills(sourceProject, createSubject(1, 1), [sourceSkill])
-        importingAdmin.createProjectAndSubjectAndSkills(importingProject, importingSubject, [createSkill(2, 1, 2, 0, 1, 0, 100)])
+        importingAdmin.createProjectAndSubjectAndSkills(importingProject, importingSubject, [localSkill])
         sourceAdmin.exportSkillToCatalog(sourceProject.projectId, sourceSkill.skillId)
         importingAdmin.importSkillFromCatalogAndFinalize(importingProject.projectId, importingSubject.subjectId, sourceProject.projectId, sourceSkill.skillId)
 
@@ -546,25 +550,29 @@ class CatalogSkillSelfReportingSpecs extends CatalogIntSpec {
 
         String filename = 'evidence.pdf'
         String contents = 'Training completion evidence'
+        String reportPath = "api/projects/${importingProject.projectId}/skills/${reportingSkillId}"
 
         when:
-        Map attachment = learner.uploadApprovalAttachment(importingProject.projectId, reportingSkillId, filename, contents)
+        Map importUpload = learner.uploadApprovalAttachment(importingProject.projectId, reportingSkillId, filename, contents)
+        Map localUpload = learner.uploadApprovalAttachment(importingProject.projectId, localSkill.skillId, filename, contents)
 
         then:
-        attachment.success
-        attachment.projectId == sourceProject.projectId
-        attachment.skillId == sourceSkill.skillId
+        !importUpload.success
+        importUpload.errorCode == 'BadParam'
+        importUpload.explanation.contains('Attachment uploads are not available for cross-project approval requests.')
+        localUpload.success
+        localUpload.projectId == importingProject.projectId
+        localUpload.skillId == localSkill.skillId
+        learner.getSingleSkillSummaryForCurrentUser(importingProject.projectId, reportingSkillId).selfReporting.approvalProjectId == sourceProject.projectId
 
         when:
-        String justification = "Training completed\n\n[${filename}](${attachment.href})"
-        ResponseEntity<String> submitted = learner.wsHelper.rawRequest(HttpMethod.POST,
-                "api/projects/${importingProject.projectId}/skills/${reportingSkillId}", [approvalRequestedMsg: justification])
+        String justification = "Training completed using the [course material](https://example.com/course).\n\n[${filename}](${localUpload.href})"
+        ResponseEntity<String> submitted = learner.wsHelper.rawRequest(HttpMethod.POST, reportPath, [approvalRequestedMsg: justification])
 
         then:
         submitted.statusCode == HttpStatus.OK
         new JsonSlurper().parseText(submitted.body).explanation == 'Skill was submitted for approval'
         sourceAdmin.getApprovals(sourceProject.projectId, 5, 1, 'requestedOn', false).data*.requestMsg == [justification]
-        sourceAdmin.downloadAttachmentAsText(attachment.href as String) == contents
 
         where:
         reused << [false, true]

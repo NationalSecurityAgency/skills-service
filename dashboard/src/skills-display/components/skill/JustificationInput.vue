@@ -18,7 +18,6 @@ import { computed } from 'vue'
 import { useDebounceFn } from '@vueuse/core'
 import MarkdownEditor from '@/common-components/utilities/markdown/MarkdownEditor.vue'
 import { useAppConfig } from '@/common-components/stores/UseAppConfig.js'
-import SkillsClientPath from '@/router/SkillsClientPath.js'
 import { useSkillsDisplayService } from '@/skills-display/services/UseSkillsDisplayService.js'
 import { useSkillsDisplayAttributesState } from '@/skills-display/stores/UseSkillsDisplayAttributesState.js'
 import { object, string } from 'yup'
@@ -36,9 +35,10 @@ const emit = defineEmits(['cancel', 'report-skill'])
 const attributes = useSkillsDisplayAttributesState()
 const appConfig = useAppConfig()
 const skillsDisplayService = useSkillsDisplayService()
-const allowAttachments = computed(() =>
-  appConfig.isPkiAuthenticated || !SkillsClientPath.isSkillsClientIframePath() || !props.skill.crossProject
-)
+const allowAttachments = computed(() => {
+  const approvalProjectId = props.skill.selfReporting?.approvalProjectId
+  return !!approvalProjectId && approvalProjectId.toLowerCase() === attributes.projectId?.toLowerCase()
+})
 
 const validateJustification = useDebounceFn((value, context) => {
   return skillsDisplayService.validateApprovalJustification(props.skill, value).then((result) => {
@@ -84,7 +84,7 @@ const submit = handleSubmit(formValues => {
         <b><span v-if="!isJustitificationRequired" class="text-muted">optional</span> justification</b> and it will enter an
         approval queue.
         <span v-if="!allowAttachments" class="mt-1 block">
-          Attachments aren’t available for shared skills in this embedded view.
+          Attachment uploads are not available for cross-project approval requests.
         </span>
       </div>
       <markdown-editor class="form-text"

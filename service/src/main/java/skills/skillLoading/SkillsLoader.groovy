@@ -765,18 +765,7 @@ class SkillsLoader {
         clientPrefService.saveOrUpdateProjPrefForCurrentUser(ClientPrefKey.LastViewedSkill, skillId, projectId)
     }
 
-    private Map<Integer, String> loadJustificationCommunityDescriptors(List<? extends SkillDefParent> skills) {
-        if (!userCommunityService.isUserCommunityConfigured()) {
-            return [:]
-        }
-        Map<Integer, String> projectIdsBySkill = reportingSkillResolver.resolveApprovalProjectIds(skills)
-        Map<String, String> communitiesByProject = userCommunityService.getProjectUserCommunities(projectIdsBySkill.values().toList().unique())
-        return projectIdsBySkill.collectEntries { Integer skillRefId, String projectId ->
-            [(skillRefId): communitiesByProject[projectId]]
-        }
-    }
-
-    private SelfReportingInfo loadSelfReportingFromApproval(SubjectDataLoader.SkillsAndPoints skillDefAndUserPoints, String justificationCommunityDescriptor) {
+    private SelfReportingInfo loadSelfReportingFromApproval(SubjectDataLoader.SkillsAndPoints skillDefAndUserPoints, String approvalProjectId, String justificationCommunityDescriptor) {
         SkillDefParent skillDef = skillDefAndUserPoints.skillDef
         if (!skillDefAndUserPoints || !skillDef?.selfReportingType) {
             return new SelfReportingInfo(enabled: false)
@@ -788,6 +777,7 @@ class SkillsLoader {
                 enabled: skillDef.selfReportingType != null,
                 type: skillDefAndUserPoints.quizType == QuizDefParent.QuizType.Survey ? 'Survey' : skillDef.selfReportingType.toString(),
                 justificationRequired: Boolean.valueOf(skillDef.justificationRequired),
+                approvalProjectId: approvalProjectId,
                 justificationCommunityDescriptor: justificationCommunityDescriptor,
                 requestedOn: skillApproval?.requestedOn?.time,
                 rejectedOn: !isFinished ? skillApproval?.rejectedOn?.time : null,
@@ -839,12 +829,15 @@ class SkillsLoader {
             }
         }
 
+        String approvalProjectId = reportingSkillResolver.resolveApprovalProjectIds(Collections.singletonList(skillDef))[skillDef.id]
         SelfReportingInfo selfReportingInfo = new SelfReportingInfo(
                 approvalId: skillApproval?.getId(),
                 enabled: enabled,
                 type: quizNameAndId?.quizType == QuizDefParent.QuizType.Survey ? 'Survey' : skillDef.selfReportingType?.toString(),
                 justificationRequired: Boolean.valueOf(skillDef.justificationRequired),
-                justificationCommunityDescriptor: loadJustificationCommunityDescriptors(Collections.singletonList(skillDef))[skillDef.id],
+                approvalProjectId: approvalProjectId,
+                justificationCommunityDescriptor: approvalProjectId && userCommunityService.isUserCommunityConfigured() ?
+                        userCommunityService.getProjectUserCommunity(approvalProjectId) : null,
                 requestedOn: skillApproval?.requestedOn?.time,
                 rejectedOn: skillApproval?.rejectedOn?.time,
                 message: skillApproval?.message,
@@ -1422,13 +1415,14 @@ class SkillsLoader {
         List<SkillDef> skills = childrenWithPoints.collectMany { SubjectDataLoader.SkillsAndPoints skill ->
             [skill.skillDef] + skill.children.collect { it.skillDef }
         }
-        Map<Integer, String> justificationCommunities = loadJustificationCommunityDescriptors(skills)
-        return createSkillSummaries(thisProjDef, childrenWithPoints, populateSubjectInfo, userId, version, justificationCommunities)
+        Map<Integer, String> approvalProjectIds = reportingSkillResolver.resolveApprovalProjectIds(skills)
+        Map<String, String> justificationCommunities = userCommunityService.getProjectUserCommunities(approvalProjectIds.values().toList().unique())
+        return createSkillSummaries(thisProjDef, childrenWithPoints, populateSubjectInfo, userId, version, approvalProjectIds, justificationCommunities)
     }
 
     private List<SkillSummaryParent> createSkillSummaries(ProjDef thisProjDef, List<SubjectDataLoader.SkillsAndPoints> childrenWithPoints,
                                                           boolean populateSubjectInfo, String userId, Integer version,
-                                                          Map<Integer, String> justificationCommunities) {
+                                                          Map<Integer, String> approvalProjectIds, Map<String, String> justificationCommunities) {
         List<SkillSummaryParent> skillsRes = []
 
         Map<Integer, SkillRelDefRepo.ParentInfo> subjectLookup = [:]
@@ -1474,7 +1468,7 @@ class SkillsLoader {
 
                 List<SubjectDataLoader.SkillsAndPoints> groupChildren = skillDefAndUserPoints.children
                 Integer numSkillsRequired = skillDef.numSkillsRequired == - 1 ?  groupChildren.size() : skillDef.numSkillsRequired
-                skillsSummary.children = createSkillSummaries(thisProjDef, groupChildren, false, userId, version, justificationCommunities)
+                skillsSummary.children = createSkillSummaries(thisProjDef, groupChildren, false, userId, version, approvalProjectIds, justificationCommunities)
                 skillsSummary.numberOfChildren = skillsSummary.children.size()
 
                 skillsSummary.points = skillsSummary.children ? skillsSummary.children.collect({it.points}).sort().takeRight(numSkillsRequired).sum() as Integer: 0
@@ -1533,7 +1527,8 @@ class SkillsLoader {
                         achievedOn: skillDefAndUserPoints.achievedOn,
                         dependencyInfo: skillDefAndUserPoints.dependencyInfo,
                         badgeDependencyInfo: badgeDependencySummary,
-                        selfReporting: loadSelfReportingFromApproval(skillDefAndUserPoints, justificationCommunities[skillDef.id]),
+                        selfReporting: loadSelfReportingFromApproval(skillDefAndUserPoints, approvalProjectIds[skillDef.id],
+                                justificationCommunities[approvalProjectIds[skillDef.id]]),
                         subjectName: subjectName,
                         subjectId: subjectId,
                         groupSkillId: skillDef.groupId,
