@@ -16,6 +16,7 @@ limitations under the License.
 <script setup>
 import { ref, computed } from 'vue'
 import MarkdownEditor from '@/common-components/utilities/markdown/MarkdownEditor.vue'
+import { useAppConfig } from '@/common-components/stores/UseAppConfig.js'
 import SkillsClientPath from '@/router/SkillsClientPath.js'
 import { useSkillsDisplayAttributesState } from '@/skills-display/stores/UseSkillsDisplayAttributesState.js'
 import { object, string } from 'yup'
@@ -31,8 +32,11 @@ const props = defineProps({
 const emit = defineEmits(['cancel', 'report-skill'])
 
 const attributes = useSkillsDisplayAttributesState()
+const appConfig = useAppConfig()
 const approvalRequestedMsg = ref('')
-const allowAttachments = computed(() => !SkillsClientPath.isSkillsClientIframePath() || !props.skill.crossProject)
+const allowAttachments = computed(() =>
+  appConfig.isPkiAuthenticated || !SkillsClientPath.isSkillsClientIframePath() || !props.skill.crossProject
+)
 
 
 let justificationValiator = string()

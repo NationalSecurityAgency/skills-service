@@ -42,6 +42,10 @@ import skills.services.attributes.ExpirationAttrs
 import skills.storage.model.Attachment
 import skills.storage.model.SkillDef
 import skills.storage.model.UserAttrs
+import skills.storage.model.auth.RoleName
+import skills.storage.model.auth.UserRole
+import skills.storage.repos.UserRepo
+import skills.storage.repos.UserRoleRepo
 import spock.lang.IgnoreIf
 
 import java.time.Instant
@@ -54,6 +58,12 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
 
     @Autowired
     AttachmentService attachmentService
+
+    @Autowired
+    UserRepo userRepo
+
+    @Autowired
+    UserRoleRepo userRoleRepo
 
     def "a project owner cannot use proxy identity to access global dashboard data including private projects"() {
         List<String> users = getRandomUsers(3)
@@ -659,6 +669,97 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
 
         where:
         [kind, tokenType] << [['Quiz', 'Survey'], ['project-secret', 'learner-session']].combinations()
+    }
+
+    def "a learner-session token can complete a quiz through an invite-only prerequisite while the learner is a member"() {
+        List<SkillsService> users = getRandomUserServices(3)
+        SkillsService sourceAdmin = users[0]
+        SkillsService viewingAdmin = users[1]
+        SkillsService learner = users[2]
+        Map source = SkillsFactory.createProject(1)
+        Map viewing = SkillsFactory.createProject(2)
+        String sourceProjectId = source.projectId
+        String viewingProjectId = viewing.projectId
+        Map quiz = QuizDefFactory.createQuiz()
+        sourceAdmin.createQuizDef(quiz)
+        sourceAdmin.createQuizQuestionDefs([QuizDefFactory.createChoiceQuestion()])
+        Map sourceSkill = quizSkill(quiz.quizId)
+        Map viewingSkill = SkillsFactory.createSkill(2, 1, 1)
+        sourceAdmin.createProjectAndSubjectAndSkills(source, SkillsFactory.createSubject(1, 1), [sourceSkill])
+        viewingAdmin.createProjectAndSubjectAndSkills(viewing, SkillsFactory.createSubject(2, 1), [viewingSkill])
+        sourceAdmin.shareSkill(sourceProjectId, sourceSkill.skillId, viewingProjectId)
+        viewingAdmin.addLearningPathPrerequisite(viewingProjectId, viewingSkill.skillId, sourceProjectId, sourceSkill.skillId)
+        sourceAdmin.configuredProjectAsInviteOnly(sourceProjectId)
+
+        String token = learnerToken(learner, viewingProjectId)
+        String secretToken = projectToken(viewingAdmin, viewingProjectId, learner.userName)
+        String summaryPath = "api/projects/${viewingProjectId}/projects/${sourceProjectId}/skills/${sourceSkill.skillId}/summary"
+        String quizPath = "api/quizzes/${quiz.quizId}"
+        String infoPath = "${quizPath}?projectId=${sourceProjectId}&skillId=${sourceSkill.skillId}"
+        String startPath = "${quizPath}/attempt"
+        Map context = [projectId: sourceProjectId, skillId: sourceSkill.skillId]
+        HttpStatus forbidden = HttpStatus.FORBIDDEN
+        HttpStatus ok = HttpStatus.OK
+
+        expect: 'a learner without membership cannot open or start the quiz'
+        bearerGet(learner, token, summaryPath).statusCode == forbidden
+        bearerGet(learner, token, infoPath).statusCode == forbidden
+        bearerRequest(learner, token, HttpMethod.POST, startPath, context).statusCode == forbidden
+
+        when: 'an approver can read the prerequisite but cannot take its quiz'
+        sourceAdmin.addUserRole(learner.userName, sourceProjectId, RoleName.ROLE_PROJECT_APPROVER.toString())
+        ResponseEntity<String> approverSummary = bearerGet(learner, token, summaryPath)
+
+        then:
+        approverSummary.statusCode == ok
+        new JsonSlurper().parseText(approverSummary.body).selfReporting.enabled == false
+        bearerGet(learner, token, infoPath).statusCode == forbidden
+        bearerRequest(learner, token, HttpMethod.POST, startPath, context).statusCode == forbidden
+
+        when: 'the learner has the membership granted by accepting an invitation'
+        String userId = learner.getUsername(learner.userName).toLowerCase()
+        userRoleRepo.save(new UserRole(userId: userId, userRefId: userRepo.findByUserId(userId).id,
+                projectId: sourceProjectId, roleName: RoleName.ROLE_PRIVATE_PROJECT_USER))
+        ResponseEntity<String> summary = bearerGet(learner, token, summaryPath)
+
+        then:
+        summary.statusCode == ok
+        with(new JsonSlurper().parseText(summary.body).selfReporting) {
+            enabled
+            quizId == quiz.quizId
+        }
+        bearerGet(learner, token, infoPath).statusCode == ok
+        bearerGet(learner, secretToken, infoPath).statusCode == forbidden
+        bearerRequest(learner, secretToken, HttpMethod.POST, startPath, context).statusCode == forbidden
+
+        when:
+        ResponseEntity<String> start = bearerRequest(learner, token, HttpMethod.POST, startPath, context)
+
+        then:
+        start.statusCode == ok
+
+        when:
+        Map attempt = new JsonSlurper().parseText(start.body)
+        Integer answerId = attempt.questions[0].answerOptions.find { it.answerOption == 'Answer #1' }.id
+        String attemptPath = "${startPath}/${attempt.id}"
+        ResponseEntity<String> answer = bearerRequest(learner, token, HttpMethod.POST, "${attemptPath}/answers/${answerId}", [isSelected: true])
+        ResponseEntity<String> completion = bearerRequest(learner, token, HttpMethod.POST, "${attemptPath}/complete")
+        String resultPath = "api/quizAttempts/${attempt.id}"
+
+        then:
+        answer.statusCode == ok
+        completion.statusCode == ok
+        new JsonSlurper().parseText(completion.body).passed
+        bearerGet(learner, token, resultPath).statusCode == ok
+        learner.getSingleSkillSummaryForCurrentUser(sourceProjectId, sourceSkill.skillId).points == 100
+
+        when: 'the source project revokes the learner’s invitation membership'
+        sourceAdmin.revokeInviteOnlyProjectAccess(sourceProjectId, learner.userName)
+
+        then:
+        bearerGet(learner, token, infoPath).statusCode == forbidden
+        bearerRequest(learner, token, HttpMethod.POST, startPath, context).statusCode == forbidden
+        bearerGet(learner, token, resultPath).statusCode == forbidden
     }
 
     def "linked quiz results omit the global user tag for a #tokenType token"() {

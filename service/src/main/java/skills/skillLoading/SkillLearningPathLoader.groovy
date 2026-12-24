@@ -19,12 +19,14 @@ import org.apache.commons.lang3.StringUtils
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
+import skills.auth.ProjectQuizAccess
 import skills.controller.result.model.SkillDefGraphRes
 import skills.controller.result.model.SkillsGraphRes
 import skills.services.BadgeUtils
 import skills.services.DependencyValidator
 import skills.services.admin.SkillsDepsService
 import skills.skillLoading.SharedSkillAccessService.ReadAccess
+import skills.skillLoading.model.SelfReportingInfo
 import skills.skillLoading.model.SkillDependencyInfo
 import skills.skillLoading.model.SkillDependencyInfo.SkillRelationship
 import skills.skillLoading.model.SkillSummary
@@ -56,6 +58,9 @@ class SkillLearningPathLoader {
     DependencyValidator dependencyValidator
 
     @Autowired
+    ProjectQuizAccess projectQuizAccess
+
+    @Autowired
     SkillRelDefRepo skillRelDefRepo
 
     @Autowired
@@ -68,13 +73,19 @@ class SkillLearningPathLoader {
     SkillSummary loadSharedSkillSummary(String projectId, String userId, String crossProjectId, String skillId, String subjectId) {
         ReadAccess access = sharedSkillAccessService.resolveReadAccess(projectId, crossProjectId, skillId)
         boolean includeProgress = skillsDepsService.canReadProjectProgress(crossProjectId, userId)
-        if (!includeProgress && access != ReadAccess.Inherited && dependencyValidator.isScopedProxyForLearner(projectId, userId)) {
+        boolean scopedProxy = dependencyValidator.isScopedProxyForLearner(projectId, userId)
+        if (!includeProgress && access != ReadAccess.Inherited && scopedProxy) {
             boolean directShare = access == ReadAccess.ExplicitShare &&
                     skillsDepsService.checkIfSkillInAnotherProjectPartOfLearningPath(projectId, crossProjectId, skillId)
             includeProgress = directShare || sharedSkillAccessService.hasAccessibleGlobalBadgeRequirement(projectId, userId, crossProjectId, skillId)
         }
         // The summary loader keeps its normal eligibility check for full-access reads.
-        return skillsLoader.loadSkillSummary(projectId, userId, crossProjectId, skillId, subjectId, access == ReadAccess.Inherited, includeProgress)
+        SkillSummary summary = skillsLoader.loadSkillSummary(projectId, userId, crossProjectId, skillId, subjectId, access == ReadAccess.Inherited, includeProgress)
+        String quizId = summary.selfReporting?.quizId
+        if (scopedProxy && quizId && !projectQuizAccess.canOpenSharedQuiz(userId, quizId, crossProjectId, skillId)) {
+            summary.selfReporting = new SelfReportingInfo(enabled: false)
+        }
+        return summary
     }
 
     @Transactional(readOnly = true)

@@ -125,14 +125,16 @@ interface QuizToSkillDefRepo extends JpaRepository<QuizToSkillDef, Long> {
                 and quiz.id = assignment.quizRefId and lower(quiz.quizId) = lower(?1)''')
     boolean isQuizLinkedToEnabledSkillInProject(String quizId, String projectId)
 
-    @Query('''select distinct skill.id
+    @Query('''select distinct skill
             from SkillDef skill, QuizToSkillDef assignment, QuizDef quiz
-            where skill.id in ?3 and skill.enabled = 'true'
+            where skill.projectId <> ?2 and skill.type = 'Skill' and skill.enabled = 'true'
                 and assignment.skillRefId = coalesce(skill.copiedFrom, skill.id)
                 and quiz.id = assignment.quizRefId and lower(quiz.quizId) = lower(?1)
                 and exists (select rel.id from SkillRelDef rel where rel.type = 'Dependence'
-                    and rel.child = skill and rel.parent.projectId = ?2 and rel.parent.enabled = 'true')''')
-    List<Integer> findEnabledPrerequisiteSkillRefsForQuiz(String quizId, String projectId, Set<Integer> readableSkillRefs)
+                    and rel.child = skill and rel.parent.projectId = ?2 and rel.parent.enabled = 'true')
+                and exists (select share.id from SkillShareDef share left join share.sharedToProject destination
+                    where share.skill = skill and (share.sharedToProject is null or destination.projectId = ?2))''')
+    List<SkillDef> findEnabledSharedPrerequisitesForQuiz(String quizId, String projectId)
 
     @Query('''select distinct rel.child
             from SkillRelDef rel, QuizToSkillDef assignment, QuizDef quiz

@@ -278,6 +278,11 @@ class SkillsDepsService {
     }
 
     @Transactional(readOnly = true)
+    boolean canTakeSharedPrerequisiteQuiz(String projectId) {
+        return filterAccessibleProjectIds([projectId] as Set<String>, true, false).contains(projectId)
+    }
+
+    @Transactional(readOnly = true)
     boolean canReadProjectProgress(String projectId, String userId) {
         return userInfoService.canReadProjectProgress(projectId, userId)
     }
@@ -296,7 +301,8 @@ class SkillsDepsService {
         return accessibleProjectIds
     }
 
-    private Set<String> filterAccessibleProjectIds(Set<String> projectIds, boolean allowLearnerSessionMembership = false) {
+    private Set<String> filterAccessibleProjectIds(Set<String> projectIds, boolean allowLearnerSessionMembership = false,
+                                                   boolean allowProjectApprover = true) {
         UserInfo currentUser = userInfoService.getCurrentUser()
         String currentUserId = currentUser.username?.toLowerCase()
         boolean isRoot = !currentUser.proxied && hasRootRole(SecurityContextHolder.context.authentication?.authorities)
@@ -306,7 +312,7 @@ class SkillsDepsService {
             (!userCommunityService.isUserCommunityOnlyProject(referencedProjectId) || isCommunityMember) &&
                     (!inviteOnlyProjectService.isInviteOnlyProject(referencedProjectId) ||
                             isRoot || (canUseMembership &&
-                                    inviteOnlyProjectService.canUserAccess(referencedProjectId, currentUserId, true)))
+                                     inviteOnlyProjectService.canUserAccess(referencedProjectId, currentUserId, allowProjectApprover)))
         }.toSet()
     }
 

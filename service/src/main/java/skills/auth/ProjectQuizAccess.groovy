@@ -20,6 +20,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Component
 import skills.services.DependencyValidator
+import skills.services.admin.SkillsDepsService
 import skills.skillLoading.SharedSkillAccessService
 import skills.storage.model.SkillDef
 import skills.storage.model.UserQuizAttempt
@@ -38,6 +39,10 @@ class ProjectQuizAccess {
     DependencyValidator dependencyValidator
     @Autowired
     SharedSkillAccessService sharedSkillAccessService
+    @Autowired
+    SkillsDepsService skillsDepsService
+    @Autowired
+    UserInfoService userInfoService
 
     private boolean isLinkedLocally(UserInfo caller, String quizId) {
         return quizId && quizToSkillDefRepo.isQuizLinkedToEnabledSkillInProject(quizId, caller.proxyingSystemId)
@@ -52,14 +57,24 @@ class ProjectQuizAccess {
     boolean authorizeQuizContext(UserInfo caller, String userId, String quizId, String projectId, String skillId) {
         if (!caller?.proxied) return false
 
-        if (caller.canUseLinkedQuizzes() && projectId && projectId != caller.proxyingSystemId && skillId &&
-                caller.username.equalsIgnoreCase(userId)) {
-            SkillDef skill = skillDefRepo.findByProjectIdAndSkillIdIgnoreCaseAndTypeIn(projectId, skillId, [SkillDef.ContainerType.Skill])
-            if (skill && sharedQuizSkillRefs(caller, quizId).contains(skill.id)) return true
-        }
+        if (caller.canUseLinkedQuizzes() && isSharedQuizContext(caller, userId, quizId, projectId, skillId)) return true
         if (isLinkedLocally(caller, quizId)) return false
 
         throw new AccessDeniedException('The quiz or survey is not linked to an authorized Learning Path prerequisite or Global Badge requirement')
+    }
+
+    boolean canOpenSharedQuiz(String userId, String quizId, String projectId, String skillId) {
+        UserInfo caller = userInfoService.currentUser
+        return caller?.proxied && (caller.canUseLinkedQuizzes() || caller.legacyProjectToken) &&
+                (isSharedQuizContext(caller, userId, quizId, projectId, skillId) || isLinkedLocally(caller, quizId))
+    }
+
+    private boolean isSharedQuizContext(UserInfo caller, String userId, String quizId, String projectId, String skillId) {
+        if (projectId && projectId != caller.proxyingSystemId && skillId && caller.username.equalsIgnoreCase(userId)) {
+            SkillDef skill = skillDefRepo.findByProjectIdAndSkillIdIgnoreCaseAndTypeIn(projectId, skillId, [SkillDef.ContainerType.Skill])
+            return skill != null && sharedQuizSkillRefs(caller, quizId).contains(skill.id)
+        }
+        return false
     }
 
     void authorizeAttempt(UserInfo caller, String quizId, UserQuizAttempt attempt) {
@@ -83,9 +98,15 @@ class ProjectQuizAccess {
         String projectId = caller.proxyingSystemId
         String userId = caller.username
         Set<Integer> allowedSkillRefs = new HashSet<>()
-        Set<Integer> readablePrerequisites = dependencyValidator.readableSharedPrerequisiteIds(projectId, userId)
-        if (readablePrerequisites) {
-            allowedSkillRefs.addAll(quizToSkillDefRepo.findEnabledPrerequisiteSkillRefsForQuiz(quizId, projectId, readablePrerequisites))
+        if (dependencyValidator.isScopedProxyForLearner(projectId, userId)) {
+            Map<String, Boolean> eligibleProjects = [:]
+            for (SkillDef skill : quizToSkillDefRepo.findEnabledSharedPrerequisitesForQuiz(quizId, projectId)) {
+                if (eligibleProjects.computeIfAbsent(skill.projectId) { String sourceProjectId ->
+                    skillsDepsService.canTakeSharedPrerequisiteQuiz(sourceProjectId)
+                }) {
+                    allowedSkillRefs.add(skill.id)
+                }
+            }
         }
         for (SkillDef skill : quizToSkillDefRepo.findEnabledGlobalBadgeSkillsForQuiz(quizId, projectId)) {
             if (sharedSkillAccessService.canReadGlobalBadgeSkill(projectId, userId, skill.projectId, skill.skillId)) {
