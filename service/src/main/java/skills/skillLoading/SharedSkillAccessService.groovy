@@ -68,17 +68,17 @@ class SharedSkillAccessService {
 
     @Transactional(readOnly = true)
     boolean canReadSharedSkillAttachments(String projectId, String userId, List<Integer> skillRefIds) {
-        if (!dependencyValidator.isScopedProxyForLearner(projectId, userId) || !skillsDepsService.canAccessProject(projectId)) {
+        if (!dependencyValidator.isScopedProxyForLearner(projectId, userId) || !skillsDepsService.canReadLearningPathProject(projectId)) {
             return false
         }
         return skillDefRepo.findAllById(skillRefIds).any { SkillDef skill ->
-            if (!skillsDepsService.canAccessProject(skill.projectId)) return false
+            if (!skillsDepsService.canReadLearningPathProject(skill.projectId)) return false
             if (dependencyValidator.isExplicitlyShared(projectId, skill) ||
                     hasAccessibleGlobalBadgeRequirement(projectId, userId, skill.projectId, skill.skillId)) return true
 
             // Legacy summary visibility alone doesn't establish a relationship to this project.
             boolean direct = skillsDepsService.checkIfSkillInAnotherProjectPartOfLearningPath(projectId, skill.projectId, skill.skillId)
-            return !direct && isVisibleInheritedPrerequisite(projectId, skill.projectId, skill.skillId, false)
+            return !direct && isVisibleInheritedPrerequisite(projectId, skill.projectId, skill.skillId)
         }
     }
 
@@ -115,14 +115,13 @@ class SharedSkillAccessService {
         boolean direct = skillsDepsService.checkIfSkillInAnotherProjectPartOfLearningPath(projectId, sourceProjectId, skill.skillId)
         // Legacy globally visible badge content remains readable, but does not grant access to learner records.
         boolean inherited = globalBadgesService.isSkillUsedInGlobalBadge(skill.id) ||
-                (!direct && isVisibleInheritedPrerequisite(projectId, sourceProjectId, skillId, true))
+                (!direct && isVisibleInheritedPrerequisite(projectId, sourceProjectId, skillId))
         SkillsValidator.isTrue(inherited,
                 'The shared skill must be associated with this project through a Learning Path or Global Badge', projectId, skillId)
         return ReadAccess.Inherited
     }
 
-    private boolean isVisibleInheritedPrerequisite(String projectId, String sourceProjectId, String skillId,
-                                                    boolean allowLearnerSessionMembership) {
+    private boolean isVisibleInheritedPrerequisite(String projectId, String sourceProjectId, String skillId) {
         Map<Integer, AccessNode> pending = [:]
         Set<Integer> pendingDependencies = []
         skillRelDefRepo.findCrossProjectPrerequisitesForAccess(projectId).each { AccessNode node -> pending[node.id] = node }
@@ -137,8 +136,7 @@ class SharedSkillAccessService {
             pendingDependencies = []
             frontier = frontier.findAll { Integer id, AccessNode node ->
                 accessibleProjects.computeIfAbsent(node.projectId) { String referencedProjectId ->
-                    allowLearnerSessionMembership ? skillsDepsService.canReadLearningPathProject(referencedProjectId) :
-                            skillsDepsService.canAccessProject(referencedProjectId)
+                    skillsDepsService.canReadLearningPathProject(referencedProjectId)
                 }
             }
             if (frontier.values().any { AccessNode node ->

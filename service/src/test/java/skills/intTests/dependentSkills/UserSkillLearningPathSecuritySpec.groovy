@@ -17,7 +17,9 @@ package skills.intTests.dependentSkills
 
 import groovy.json.JsonSlurper
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.core.io.ClassPathResource
 import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.SkillsFactory
@@ -432,12 +434,17 @@ class UserSkillLearningPathSecuritySpec extends DefaultIntSpec {
     }
 
     @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
-    def "learner-session tokens can open shared prerequisites with membership in the invite-only #protectedProject project"() {
+    def "learner-session tokens can open shared prerequisites and hosted media with membership in the invite-only #protectedProject project"() {
         Map fixture = createLearningPathFixture()
         SkillsService learner = createService(getRandomUsers(1)[0])
         String viewingProjectId = fixture.project.projectId
         String sourceProjectId = fixture.sourceProject.projectId
         Map sourceSkill = fixture.sourceSkills[0]
+        String slidesUrl = skillsService.saveSlidesAttributes(sourceProjectId, sourceSkill.skillId,
+                [file: new ClassPathResource('/testSlides/test-slides-1.pdf')]).url
+        String videoUrl = skillsService.saveSkillVideoAttributes(sourceProjectId, sourceSkill.skillId,
+                [file: new ClassPathResource('/testVideos/create-project.webm')]).videoUrl
+        List<String> mediaPaths = [slidesUrl.substring(1), videoUrl.substring(1)]
         String prerequisiteSummary = "api/projects/${viewingProjectId}/projects/${sourceProjectId}/skills/${sourceSkill.skillId}/summary"
         String learningPath = "api/projects/${viewingProjectId}/skills/${fixture.skills[1].skillId}/learningPath"
         String learnerToken = getLearnerSessionToken(learner, viewingProjectId)
@@ -452,6 +459,7 @@ class UserSkillLearningPathSecuritySpec extends DefaultIntSpec {
 
         then:
         deniedSummary.statusCode == HttpStatus.FORBIDDEN
+        mediaPaths.every { String path -> bearerGet(learner, learnerToken, path).statusCode == HttpStatus.FORBIDDEN }
         deniedPath.statusCode == (protectedProject == 'viewing' ? HttpStatus.FORBIDDEN : HttpStatus.OK)
         if (protectedProject == 'source') {
             assert parseBody(deniedPath).dependencies*.dependsOn*.projectId == [viewingProjectId]
@@ -462,15 +470,24 @@ class UserSkillLearningPathSecuritySpec extends DefaultIntSpec {
         ResponseEntity<String> allowedSummary = bearerGet(learner, learnerToken, prerequisiteSummary)
         ResponseEntity<String> allowedPath = bearerGet(learner, learnerToken, learningPath)
         ResponseEntity<String> projectSummary = bearerGet(learner, projectToken, prerequisiteSummary)
+        ResponseEntity<String> slides = bearerGet(learner, learnerToken, mediaPaths[0])
+        ResponseEntity<String> video = bearerGet(learner, learnerToken, mediaPaths[1])
 
         then:
         allowedSummary.statusCode == HttpStatus.OK
         parseBody(allowedSummary).skill == sourceSkill.name
+        parseBody(allowedSummary).slidesSummary.url == slidesUrl
+        parseBody(allowedSummary).videoSummary.videoUrl == videoUrl
+        slides.statusCode == HttpStatus.OK
+        slides.headers.contentType == MediaType.APPLICATION_PDF
+        video.statusCode == HttpStatus.OK
+        video.headers.contentType == MediaType.parseMediaType('video/webm')
         allowedPath.statusCode == HttpStatus.OK
         parseBody(allowedPath).dependencies*.dependsOn.collect { Map prerequisite ->
             [prerequisite.projectId, prerequisite.skillId]
         }.toSet() == [[viewingProjectId, fixture.skills[0].skillId], [sourceProjectId, sourceSkill.skillId]].toSet()
         projectSummary.statusCode == HttpStatus.FORBIDDEN
+        mediaPaths.every { String path -> bearerGet(learner, projectToken, path).statusCode == HttpStatus.FORBIDDEN }
 
         where:
         protectedProject << ['viewing', 'source']
@@ -479,13 +496,27 @@ class UserSkillLearningPathSecuritySpec extends DefaultIntSpec {
     @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
     def "only a learner-session token can use the learner's membership to traverse an indirect private prerequisite chain"() {
         Map fixture = createNestedBadgeFixture()
-        protectProject(fixture.projects[1].projectId, 'invite-only')
+        String intermediateProjectId = fixture.projects[1].projectId
+        String sourceProjectId = fixture.projects[2].projectId
+        String sourceSkillId = fixture.skills[2][0].skillId
+        String slidesUrl = skillsService.saveSlidesAttributes(sourceProjectId, sourceSkillId,
+                [file: new ClassPathResource('/testSlides/test-slides-1.pdf')]).url
+        String videoUrl = skillsService.saveSkillVideoAttributes(sourceProjectId, sourceSkillId,
+                [file: new ClassPathResource('/testVideos/create-project.webm')]).videoUrl
+        List<String> mediaPaths = [slidesUrl.substring(1), videoUrl.substring(1)]
+        protectProject(intermediateProjectId, 'invite-only')
         SkillsService learner = createService(getRandomUsers(1)[0])
-        grantSourceRole(learner, fixture.projects[1].projectId, RoleName.ROLE_PRIVATE_PROJECT_USER)
         String path = "api/projects/${fixture.projects[0].projectId}/skills/${fixture.skills[2][0].skillId}/learningPath"
         Map query = [crossProjectId: fixture.projects[2].projectId]
+        String learnerToken = getLearnerSessionToken(learner, fixture.projects[0].projectId)
 
         expect:
+        mediaPaths.every { String mediaPath -> bearerGet(learner, learnerToken, mediaPath).statusCode == HttpStatus.FORBIDDEN }
+
+        when:
+        grantSourceRole(learner, intermediateProjectId, RoleName.ROLE_PRIVATE_PROJECT_USER)
+
+        then:
         learner.wsHelper.rawGet(path, query).statusCode == HttpStatus.OK
 
         when:
@@ -495,7 +526,6 @@ class UserSkillLearningPathSecuritySpec extends DefaultIntSpec {
         ResponseEntity<String> indirect = bearerGet(skillsService, token, path, query)
         String summaryPath = "api/projects/${fixture.projects[0].projectId}/projects/${fixture.projects[2].projectId}/skills/${fixture.skills[2][0].skillId}/summary"
         ResponseEntity<String> indirectSummary = bearerGet(skillsService, token, summaryPath)
-        String learnerToken = getLearnerSessionToken(learner, fixture.projects[0].projectId)
         ResponseEntity<String> learnerPath = bearerGet(learner, learnerToken, path, query)
         ResponseEntity<String> learnerSummary = bearerGet(learner, learnerToken, summaryPath)
 
@@ -507,6 +537,8 @@ class UserSkillLearningPathSecuritySpec extends DefaultIntSpec {
         learnerSummary.statusCode == HttpStatus.OK
         parseBody(learnerSummary).skill == fixture.skills[2][0].name
         parseBody(learnerSummary).readOnly
+        mediaPaths.every { String mediaPath -> bearerGet(learner, learnerToken, mediaPath).statusCode == HttpStatus.OK }
+        mediaPaths.every { String mediaPath -> bearerGet(learner, token, mediaPath).statusCode == HttpStatus.FORBIDDEN }
     }
 
     def "inherited progress requires a source-project preview role for another learner"() {
