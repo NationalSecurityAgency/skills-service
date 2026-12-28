@@ -230,7 +230,7 @@ describe('Tag Skills Tests', () => {
 
     });
 
-    it('User suggestion sent to back end', () => {
+    it('Changed user suggestion option is sent using the backend request property', () => {
         cy.intercept('POST', '/admin/projects/proj1/reportSkillEvents').as('saveSkills')
 
         cy.visit('/administrator/projects/proj1/subjects/subj1');
@@ -264,9 +264,43 @@ describe('Tag Skills Tests', () => {
         cy.get('[data-cy="saveBatchSkillEvents"]').click();
 
         cy.wait('@saveSkills').then((interception) => {
-            expect(interception.request.body.suggestionOption).to.equal('TWO');
+            expect(interception.request.body.userSuggestOption).to.equal('TWO');
+            expect(interception.request.body).not.to.have.property('suggestionOption');
         });
 
+        cy.validateTable('[data-cy="skillEventBatchResult"]', [
+            [{ colIndex: 0, value: 'Applied' }, { colIndex: 1, value: 'user1' }, { colIndex: 2, value: 'skill3' }],
+            [{ colIndex: 0, value: 'Applied' }, { colIndex: 1, value: 'user1' }, { colIndex: 2, value: 'skill1' }],
+            [{ colIndex: 0, value: 'Applied' }, { colIndex: 1, value: 'user3' }, { colIndex: 2, value: 'skill3' }],
+            [{ colIndex: 0, value: 'Applied' }, { colIndex: 1, value: 'user3' }, { colIndex: 2, value: 'skill1' }],
+        ], 10, true, null, false);
+    });
+
+    it('Default user suggestion option is sent without changing the selection', () => {
+        cy.intercept('POST', '/admin/projects/proj1/reportSkillEvents').as('saveSkills')
+
+        cy.visit('/administrator/projects/proj1/subjects/subj1');
+        cy.get('[data-cy="manageSkillLink_skill3"]').should('be.visible');
+        cy.get('[data-cy="skillsTable"] [data-p-index="0"] [data-pc-name="pcrowcheckbox"]').click()
+        cy.get('[data-cy="skillActionsBtn"]').click();
+        cy.openDialog('[data-cy="skillsActionsMenu"] [aria-label="Report Skills for Users"]', true)
+
+        cy.get('[data-cy="skillsToAdd"]').contains('Very Great Skill 3')
+        cy.get('[data-cy="firstNextButton"]').click();
+        cy.get('[data-cy="userSuggestOptionsDropdown"]').should('contain.text', 'ONE');
+        cy.get('[data-cy="batchUserList"]').type('user1');
+        cy.get('[data-cy="secondNextButton"]').click();
+        cy.get('[data-cy="confirmMessage"]').contains('Skill events for 1 skill will be added for 1 user');
+        cy.get('[data-cy="saveBatchSkillEvents"]').click();
+
+        cy.wait('@saveSkills').then((interception) => {
+            expect(interception.request.body.userSuggestOption).to.equal('ONE');
+            expect(interception.request.body).not.to.have.property('suggestionOption');
+        });
+
+        cy.validateTable('[data-cy="skillEventBatchResult"]', [
+            [{ colIndex: 0, value: 'Applied' }, { colIndex: 1, value: 'user1' }, { colIndex: 2, value: 'skill3' }, { colIndex: 3, value: 'Skill event was applied' }],
+        ], 10, true, null, false);
     });
 
     it('spaces are not allowed in user id', () => {

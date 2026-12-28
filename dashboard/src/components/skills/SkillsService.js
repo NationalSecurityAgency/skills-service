@@ -311,7 +311,7 @@ export default {
   },
   saveSkillEventBatch(projectId, skillIds, users, timestamp, doNotRequireApproval, selectedSuggestOption) {
     return axios.post(`/admin/projects/${encodeURIComponent(projectId)}/reportSkillEvents`,
-        { skillIds: skillIds, userIds: users, timestamp: timestamp, suggestionOption: selectedSuggestOption })
+        { skillIds: skillIds, userIds: users, timestamp: timestamp, userSuggestOption: selectedSuggestOption })
         .then((remoteRes) => remoteRes.data)
   },
   saveSkillEvent(projectId, skillId, user, timestamp, doNotRequireApproval) {
