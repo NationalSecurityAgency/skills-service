@@ -321,11 +321,13 @@ class EmailVerificationIT extends DefaultIntSpec {
     }
 
     @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
-    def 'repeated signup does not replace a live link'() {
-        String email = getRandomUsers(1, false).first().concat('@user.org')
+    def 'a signup link for an address with URL delimiters survives resending and opens the activation page'() {
+        String email = getRandomUsers(1, false).first().concat('#tag/path@user.org')
         assert createAccount(email, 'First', 'Learner', 'first-password').statusCode == HttpStatus.OK
         WaitFor.wait { greenMail.receivedMessages.length == 1 }
-        String token = getTokenFromEmail(EmailUtils.getEmail(greenMail))[1]
+        EmailUtils.EmailRes initialMessage = EmailUtils.getEmail(greenMail)
+        String token = getTokenFromEmail(initialMessage)[1]
+        String signupLink = getSignupLink(initialMessage)
 
         when:
         ResponseEntity<String> duplicate = createAccount(email, 'Second', 'Learner', 'other-password')
@@ -334,19 +336,32 @@ class EmailVerificationIT extends DefaultIntSpec {
         duplicate.statusCode == HttpStatus.OK
         pendingSignupRepo.findById(email).orElseThrow().token == token
         notificationsRepo.count() == 0
+        initialMessage.recipients == [email]
+        initialMessage.plainText.contains(signupLink)
+        signupLink == "http://localhost:${localPort}/verify-email/${token}"
 
         when:
         PendingFormSignup pending = pendingSignupRepo.findById(email).orElseThrow()
         pending.lastSent = new Date(pending.lastSent.time - 120_000)
         pendingSignupRepo.save(pending)
-        RestTemplateWrapper client = new RestTemplateWrapper()
-        ResponseEntity<String> resend = client.postForEntity("http://localhost:${localPort}/resendEmailVerification/${email}", null, String)
+        ResponseEntity<String> resend = createAccount(email, null, null, null)
 
         then:
         resend.statusCode == HttpStatus.OK
         WaitFor.wait { greenMail.receivedMessages.length == 2 }
-        getTokenFromEmail(EmailUtils.getEmail(greenMail, 1))[1] == token
+        getSignupLink(EmailUtils.getEmail(greenMail, 1)) == signupLink
         !userRepo.existsByUserIdIgnoreCase(email)
+
+        when:
+        RestTemplateWrapper client = new RestTemplateWrapper()
+        ResponseEntity<String> page = client.getForEntity(URI.create(signupLink), String)
+        ResponseEntity<String> verified = client.postForEntity("http://localhost:${localPort}/verifyEmail",
+                [token: token, firstName: 'Verified', lastName: 'Learner', password: 'verified-password'], String)
+
+        then:
+        page.statusCode == HttpStatus.OK
+        verified.statusCode == HttpStatus.OK
+        login(email, 'verified-password').statusCode == HttpStatus.OK
     }
 
     @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
@@ -677,8 +692,12 @@ class EmailVerificationIT extends DefaultIntSpec {
     }
 
     private static List<String> getTokenFromEmail(EmailUtils.EmailRes email) {
-        Matcher href = email.html =~ /href="[^"]+\/verify-email\/([^"\/]+)"/
-        return [email.recipients.first(), href[0][1]]
+        return [email.recipients.first(), URI.create(getSignupLink(email)).path.tokenize('/').last()]
+    }
+
+    private static String getSignupLink(EmailUtils.EmailRes email) {
+        Matcher href = email.html =~ /href="([^"]+\/verify-email\/[^"\/]+)"/
+        return href[0][1]
     }
 
     private ResponseEntity<String> login(String username, String password) {

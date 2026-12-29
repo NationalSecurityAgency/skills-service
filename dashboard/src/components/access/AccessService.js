@@ -156,11 +156,6 @@ export default {
       .post('/verifyEmail', verification, { handleError: false })
       .then((response) => response.data)
   },
-  resendEmailVerification(userId) {
-    return axios
-      .post(`resendEmailVerification/${encodeURIComponent(userId)}`)
-      .then((response) => response.data)
-  },
   sendProjectInvites(projectId, inviteRequest) {
     return axios
       .post(`/admin/projects/${projectId}/invite`, inviteRequest)

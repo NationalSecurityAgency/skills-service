@@ -25,7 +25,7 @@ limitations under the License.
 <div th:remove="tag" th:utext="${htmlHeader}" th:if= "${htmlHeader != null}">[[${htmlHeader}]]</div>
 <p>Hi,</p>
 <p>Use the link below to confirm your email address and choose a password for your SkillTree account. The link will be valid for [[${validTime}]].</p>
-<p><a th:href="@{${publicUrl}+'verify-email/'+${token}}">Finish creating my account</a></p>
+<p><a th:href="@{${verificationUrl}}">Finish creating my account</a></p>
 <p>Regards,</p>
 <p>
     <em>[[${senderName}]] at SkillTree</em> <br />

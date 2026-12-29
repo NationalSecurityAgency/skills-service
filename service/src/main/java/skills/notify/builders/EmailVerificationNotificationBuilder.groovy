@@ -40,10 +40,11 @@ class EmailVerificationNotificationBuilder implements NotificationEmailBuilder {
     @Override
     Res build(Notification notification, Formatting formatParams) {
         def parsed = jsonSlurper.parseText(notification.encodedParams)
-        Context context = buildThymeleafContext(parsed, formatParams)
+        String verificationUrl = "${parsed.publicUrl}verify-email/${parsed.token}"
+        Context context = buildThymeleafContext(parsed, formatParams, verificationUrl)
         try {
             String htmlBody = thymeleafTemplateEngine.process(VERIFY_EMAIL_TEMPLATE, context)
-            String plainText = buildPlainText(parsed, formatParams)
+            String plainText = buildPlainText(parsed, formatParams, verificationUrl)
             return new Res(
                     subject: "Please verify your email address",
                     html: htmlBody,
@@ -56,24 +57,23 @@ class EmailVerificationNotificationBuilder implements NotificationEmailBuilder {
         }
     }
 
-    private Context buildThymeleafContext(Object parsed, Formatting formatting) {
+    private Context buildThymeleafContext(Object parsed, Formatting formatting, String verificationUrl) {
         Context templateContext = new Context()
-        templateContext.setVariable("publicUrl", parsed.publicUrl)
+        templateContext.setVariable("verificationUrl", verificationUrl)
         templateContext.setVariable("validTime", parsed.validTime)
         templateContext.setVariable("senderName", parsed.senderName)
-        templateContext.setVariable("token", parsed.token)
         templateContext.setVariable("htmlHeader", formatting.htmlHeader)
         templateContext.setVariable("htmlFooter", formatting.htmlFooter)
 
         return templateContext
     }
 
-    private String buildPlainText(Object parsed, Formatting formatting) {
+    private String buildPlainText(Object parsed, Formatting formatting, String verificationUrl) {
 
         String pt = "Hi,\n" +
                 "\n" +
                 "\nUse the link below to confirm your email address and choose a password for your SkillTree account. The link will be valid for ${parsed.validTime}.\n" +
-                "\n${parsed.publicUrl}verify-email/${parsed.token}" +
+                "\n${verificationUrl}" +
                 "\n\n" +
                 "\nRegards," +
                 "\n${parsed.senderName} at SkillTree"
