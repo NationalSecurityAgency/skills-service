@@ -119,6 +119,9 @@ class EmailSettingsService {
         }
         props.put('mail.smtp.auth', emailConnectionInfo.authEnabled)
         props.put('mail.smtp.starttls.enable', emailConnectionInfo.tlsEnabled)
+        props.put('mail.smtp.starttls.required', emailConnectionInfo.tlsEnabled)
+        props.put('mail.smtp.ssl.checkserveridentity', emailConnectionInfo.tlsEnabled)
+        props.put('mail.smtps.ssl.checkserveridentity', emailConnectionInfo.tlsEnabled)
         props.put('mail.debug', 'false')
 
         //connectiontimeout doesn't work if connecting to an open socket that is not an smtp server

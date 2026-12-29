@@ -15,6 +15,7 @@
  */
 package skills.notify
 
+import com.icegreen.greenmail.util.ServerSetupTest
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.dao.DataIntegrityViolationException
@@ -53,6 +54,14 @@ class EmailNotifierSpecs extends DefaultIntSpec {
         skillsService.isRoot()
         email = userAttrsRepo.findByUserIdIgnoreCase(skillsService.userName).email
         assert email
+    }
+
+    def 'the email settings test rejects a plaintext relay when TLS is enabled'() {
+        Map settings = [host: 'localhost', port: ServerSetupTest.SMTP.port, protocol: 'smtp', authEnabled: false]
+
+        expect:
+        localRootSkillsService.wsHelper.rootPost('/testEmailSettings', settings + [tlsEnabled: false]).body == true
+        localRootSkillsService.wsHelper.rootPost('/testEmailSettings', settings + [tlsEnabled: true]).body == false
     }
 
     def 'delivery errors for authentication emails do not log message content'() {
