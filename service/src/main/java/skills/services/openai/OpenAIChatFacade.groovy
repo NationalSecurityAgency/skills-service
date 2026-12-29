@@ -16,13 +16,14 @@
 package skills.services.openai
 
 import groovy.json.JsonOutput
+import org.springframework.http.HttpStatus
 import org.springframework.http.codec.ServerSentEvent
 import org.springframework.stereotype.Service
-import reactor.core.publisher.Flux
-import skills.controller.request.model.AiChatRequest
-import skills.auth.UserInfoService
-import org.springframework.http.HttpStatus
 import org.springframework.web.server.ResponseStatusException
+import reactor.core.publisher.Flux
+import skills.auth.UserInfoService
+import skills.controller.request.model.AiChatRequest
+import skills.services.openai.OpenAIContentContextService.ContextPlan
 
 @Service
 class OpenAIChatFacade {
@@ -59,14 +60,16 @@ class OpenAIChatFacade {
         if (!userId) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, 'Authentication required')
         }
-        AiChatRequest preparedRequest = contentContextService.prepareRequest(request)
-        if (!preparedRequest.is(request)) {
-            validator.validate(preparedRequest)
-        }
-        // Admission errors bypass provider translation and retain their 429 response.
-        return Flux.using({ limiter.acquire(userId) }, { OpenAIUsageLimiter.Permit ignored -> Flux.defer {
+        ContextPlan plan = contentContextService.authorize(request)
+        // Subscription-scoped admission covers preparation and streaming. Both admission and
+        // preparation errors bypass provider translation and retain their structured status.
+        return Flux.using({ limiter.acquire(userId) }, { OpenAIUsageLimiter.Permit ignored ->
+            AiChatRequest preparedRequest = contentContextService.prepareRequest(request, plan)
+            if (!preparedRequest.is(request)) {
+                validator.validate(preparedRequest)
+            }
             boolean started = false
-            Flux.defer { provider.streamChat(preparedRequest) }
+            return Flux.defer { provider.streamChat(preparedRequest) }
                     .map { String text ->
                         started = true
                         ServerSentEvent.builder(text).build()
@@ -80,6 +83,6 @@ class OpenAIChatFacade {
                                                         retryAfter: error.headers.getFirst('Retry-After')])
                         return Flux.just(ServerSentEvent.builder(body).event('error').build())
                     }
-        } }, { OpenAIUsageLimiter.Permit permit -> permit.close() })
+        }, { OpenAIUsageLimiter.Permit permit -> permit.close() })
     }
 }

@@ -40,6 +40,75 @@ const validateAnswers = (questionNum, expected, matching = false) => {
 describe('Generate Quiz Tests', () => {
     const tableSelector = '[data-cy="skillsTable"]'
 
+    describe('reference-only quiz generation', () => {
+        beforeEach(() => {
+            cy.intercept('GET', '/public/config', (req) => {
+                req.reply((res) => {
+                    res.body.enableOpenAIIntegration = true
+                    res.send(res.body)
+                })
+            })
+            cy.createProject(1)
+            cy.createSubject(1, 1)
+            cy.createSkill(1, 1, 1, { description: '', numPerformToCompletion: 1 })
+        })
+
+        const visitSkill = () => {
+            cy.visit('/administrator/projects/proj1/subjects/subj1/skills/skill1')
+            cy.get('[data-cy="selfReportMediaCard"]').should('be.visible').and('contain.text', 'Self Report: Disabled')
+            cy.get('[data-cy="quizReferenceLoading"]').should('not.exist')
+            cy.get('[data-cy="skillOverviewDescription"]').should('not.exist')
+        }
+
+        ;['pdf', 'captions', 'transcript'].forEach((source) => {
+            it(`generates and saves a quiz from ${source} without a description`, () => {
+                if (source === 'pdf') {
+                    cy.saveSlidesAttrs(1, 1, { file: 'test-slides-1.pdf' })
+                } else {
+                    cy.saveVideoAttrs(1, 1, {
+                        videoUrl: '/static/videos/create-quiz.mp4',
+                        [source]: source === 'captions'
+                            ? 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nLearn from these captions.\n'
+                            : 'Learn from this saved transcript.',
+                    })
+                }
+                visitSkill()
+                cy.get('[data-cy="generateQuizBtn"]').should('be.visible').click()
+                cy.get('[data-cy="aiMsg-0"]').should('contain.text', 'Select the skill references')
+                cy.get(`[data-cy="aiContext-${source}"] input`).should('be.enabled').check()
+                cy.get('[data-cy="instructionsInput"]').type('AI quiz references without description{enter}')
+                cy.get('[data-cy="aiMsg-2"] [data-cy="finalSegment"]').should('contain.text', completedMsg)
+                cy.get('[data-cy="questionDisplayCard-1"] [data-cy="questionDisplayText"]')
+                    .should('contain.text', 'Which piece can move diagonally in any direction?')
+                cy.get('[data-cy="useGenValueBtn-2"]').click()
+                cy.get('[data-cy="selfReportMediaCard"]').should('contain.text', 'Self Report: Quiz')
+                cy.get('[data-cy="buttonToQuiz"]').click()
+                cy.get('[data-cy="questionDisplayCard-1"] [data-cy="questionDisplayText"]')
+                    .should('contain.text', 'Which piece can move diagonally in any direction?')
+            })
+        })
+
+        ;['none', 'external PDF', 'video without text'].forEach((source) => {
+            it(`does not offer quiz generation without a description or usable references: ${source}`, () => {
+                if (source === 'external PDF') {
+                    cy.saveSlidesAttrs(1, 1, { url: 'https://example.org/slides.pdf' })
+                } else if (source === 'video without text') {
+                    cy.saveVideoAttrs(1, 1, { videoUrl: '/static/videos/create-quiz.mp4' })
+                }
+                visitSkill()
+                cy.get('[data-cy="generateQuizBtn"]').should('not.exist')
+            })
+        })
+
+        it('still requires disabled self reporting when references are available', () => {
+            cy.createSkill(1, 1, 1, { description: '', selfReportingType: 'HonorSystem' })
+            cy.saveSlidesAttrs(1, 1, { file: 'test-slides-1.pdf' })
+            cy.visit('/administrator/projects/proj1/subjects/subj1/skills/skill1')
+            cy.get('[data-cy="selfReportMediaCard"]').should('contain.text', 'Self Report: Honor System')
+            cy.get('[data-cy="generateQuizBtn"]').should('not.exist')
+        })
+    })
+
     it('generates and saves a quiz using the skill PDF captions and transcript together', () => {
         cy.intercept('GET', '/public/config', (req) => {
             req.reply((res) => {

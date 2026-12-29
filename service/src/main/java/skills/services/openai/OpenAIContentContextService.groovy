@@ -16,11 +16,14 @@
 package skills.services.openai
 
 import groovy.json.JsonOutput
+import groovy.transform.Immutable
+import org.springframework.security.access.AccessDeniedException
 import org.springframework.stereotype.Service
 import skills.controller.exceptions.SkillsValidator
 import skills.controller.request.model.AiChatRequest
 import skills.services.VideoCaptionsService
 import skills.services.admin.SkillsDepsService
+import skills.services.openai.OpenAIDocumentContextService.AuthorizedAttachment
 import skills.skillLoading.SharedSkillAccessService
 import skills.storage.model.SkillDef
 import skills.storage.repos.SkillDefRepo
@@ -43,20 +46,42 @@ class OpenAIContentContextService {
         this.skillDefRepo = skillDefRepo
     }
 
-    // Complete identity-sensitive access checks and text retrieval before asynchronous provider execution.
-    AiChatRequest prepareRequest(AiChatRequest request) {
-        List<AiChatRequest.ChatMessage> videoContext = loadVideoContext(request.skillContext)
+    @Immutable
+    static class AuthorizedVideo {
+        Integer skillRefId
+        String projectId
+        String skillId
+        Integer copiedFrom
+        String originalProjectId
+        boolean includeCaptions
+        boolean includeTranscript
+    }
+
+    @Immutable(knownImmutableClasses = [AuthorizedVideo, AuthorizedAttachment])
+    static class ContextPlan {
+        AuthorizedVideo video
+        List<AuthorizedAttachment> attachments
+    }
+
+    // Resolve identity-sensitive policy on the request thread, without retrieving reference content.
+    ContextPlan authorize(AiChatRequest request) {
+        AuthorizedVideo video = authorizeVideo(request.skillContext)
+        return new ContextPlan(video, documentContextService.authorize(request))
+    }
+
+    AiChatRequest prepareRequest(AiChatRequest request, ContextPlan plan) {
+        List<AiChatRequest.ChatMessage> videoContext = loadVideoContext(plan.video)
         AiChatRequest withVideo = videoContext ? new AiChatRequest(
                 messages: videoContext + request.messages,
                 attachmentUuids: request.attachmentUuids,
                 model: request.model, modelTemperature: request.modelTemperature) : request
         // The facade validates the combined PDF/video/history payload against the existing chat limits.
-        return documentContextService.prepareRequest(withVideo)
+        return documentContextService.prepareRequest(withVideo, plan.attachments)
     }
 
-    private List<AiChatRequest.ChatMessage> loadVideoContext(AiChatRequest.SkillContext context) {
+    private AuthorizedVideo authorizeVideo(AiChatRequest.SkillContext context) {
         if (context == null) {
-            return []
+            return null
         }
         SkillsValidator.isNotBlank(context.projectId, 'skillContext.projectId')
         SkillsValidator.isNotBlank(context.skillId, 'skillContext.skillId', context.projectId)
@@ -74,18 +99,41 @@ class OpenAIContentContextService {
 
         // Imported and reused skills resolve media through copiedFrom in the existing video queries.
         // Check the backing project's policy as well, including after access has been revoked.
+        String originalProjectId = null
         if (skill.copiedFrom != null) {
             SkillDef original = skillDefRepo.findById(skill.copiedFrom).orElse(null)
             SkillsValidator.isNotNull(original, 'AI context source skill', sourceProjectId, skill.skillId)
             skillsDepsService.validateLearningPathProjectAccess(original.projectId)
+            originalProjectId = original.projectId
+        }
+
+        return new AuthorizedVideo(skill.id, skill.projectId, skill.skillId, skill.copiedFrom, originalProjectId,
+                context.includeVideoCaptions == true, context.includeVideoTranscript == true)
+    }
+
+    private List<AiChatRequest.ChatMessage> loadVideoContext(AuthorizedVideo reference) {
+        if (reference == null) {
+            return []
+        }
+        SkillDef skill = skillDefRepo.findById(reference.skillRefId).orElse(null)
+        SkillsValidator.isNotNull(skill, 'AI context skill', reference.projectId, reference.skillId)
+        if (skill.projectId != reference.projectId || skill.skillId != reference.skillId ||
+                skill.copiedFrom != reference.copiedFrom) {
+            throw new AccessDeniedException('AI context skill changed after authorization')
+        }
+        if (reference.copiedFrom != null) {
+            SkillDef original = skillDefRepo.findById(reference.copiedFrom).orElse(null)
+            if (original == null || original.projectId != reference.originalProjectId) {
+                throw new AccessDeniedException('AI context source skill changed after authorization')
+            }
         }
 
         List<AiChatRequest.ChatMessage> messages = []
-        if (context.includeVideoCaptions == true) {
+        if (reference.includeCaptions) {
             String captions = videoCaptionsService.getVideoCaptions(skill.projectId, skill.skillId)
             messages.add(sourceMessage('videoCaptions', captions, skill))
         }
-        if (context.includeVideoTranscript == true) {
+        if (reference.includeTranscript) {
             String transcript = videoCaptionsService.getVideoTranscript(skill.projectId, skill.skillId)
             messages.add(sourceMessage('videoTranscript', transcript, skill))
         }

@@ -34,6 +34,8 @@ import GenerateQuizDialog2 from '@/common-components/utilities/learning-conent-g
 import QuizService from '@/components/quiz/QuizService.js'
 import {useAppConfig} from '@/common-components/stores/UseAppConfig.js'
 import { useSubjectSkillsState } from '@/stores/UseSubjectSkillsState.js'
+import SlidesService from '@/components/slides/SlidesService.js'
+import VideoService from '@/components/video/VideoService.js'
 
 const appConfig = useAppConfig()
 const config = useProjConfig()
@@ -82,6 +84,29 @@ const description = computed(function markDownDescription() {
     return skillInfo.value.description
   }
   return null
+})
+
+const hasQuizReferences = ref(false)
+const loadingQuizReferences = ref(false)
+watch(() => [projectId.value, skillInfo.value.skillId, description.value,
+  skillInfo.value.selfReportingType, appConfig.enableOpenAIIntegration], async ([projId, skillId, desc, selfReportType, aiEnabled], previous, onCleanup) => {
+  hasQuizReferences.value = false
+  loadingQuizReferences.value = false
+  if (!aiEnabled || !skillId || desc || (selfReportType && selfReportType !== 'Disabled')) return
+
+  let active = true
+  onCleanup(() => { active = false })
+  loadingQuizReferences.value = true
+  const [slides, video] = await Promise.allSettled([
+    SlidesService.getSkillSettings(projId, skillId, { handleError: false }),
+    VideoService.getVideoSettings(projId, skillId, true, { handleError: false }),
+  ])
+  if (!active) return
+  hasQuizReferences.value = !!(
+    (slides.status === 'fulfilled' && slides.value?.isInternallyHosted && slides.value?.internallyHostedAttachmentUuid) ||
+    (video.status === 'fulfilled' && (video.value?.captions?.trim() || video.value?.transcript?.trim()))
+  )
+  loadingQuizReferences.value = false
 })
 
 const selfReportingTitle = computed(() => {
@@ -291,7 +316,8 @@ const onDialogShow = () => {
           </div>
           <div v-else>
             Self reporting is <b class="text-primary">disabled</b> for this skill.
-            <div v-if="description && appConfig.enableOpenAIIntegration" class="mt-2">
+            <p v-if="loadingQuizReferences" role="status" data-cy="quizReferenceLoading" class="mt-2">Checking saved skill references…</p>
+            <div v-if="(description || hasQuizReferences) && appConfig.enableOpenAIIntegration" class="mt-2">
               <span class="mr-2">Generate a Quiz for this skill using {{ appConfig.aiLabel}} </span>
               <SkillsButton icon="fa-solid fa-wand-magic-sparkles"
                             :label="appConfig.aiLabel"

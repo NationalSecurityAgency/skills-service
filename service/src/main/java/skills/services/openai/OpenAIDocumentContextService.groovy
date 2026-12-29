@@ -16,6 +16,7 @@
 package skills.services.openai
 
 import groovy.json.JsonOutput
+import groovy.transform.Immutable
 import jakarta.annotation.PostConstruct
 import org.apache.pdfbox.Loader
 import org.apache.pdfbox.pdmodel.PDDocument
@@ -28,13 +29,14 @@ import skills.auth.UserInfoService
 import skills.auth.userCommunity.UserCommunityAuthorizationManager
 import skills.controller.exceptions.SkillsValidator
 import skills.controller.request.model.AiChatRequest
-import skills.services.AttachmentService
 import skills.services.admin.InviteOnlyProjectService
 import skills.storage.model.Attachment
+import skills.storage.repos.AttachmentRepo
+import skills.storage.repos.AttachmentRepo.AiDocumentMetadata
 
 @Service
 class OpenAIDocumentContextService {
-    private final AttachmentService attachmentService
+    private final AttachmentRepo attachmentRepo
     private final UserInfoService userInfoService
     private final InviteOnlyProjectService inviteOnlyProjectService
     private final UserCommunityAuthorizationManager communityAuthorizationManager
@@ -51,10 +53,10 @@ class OpenAIDocumentContextService {
     @Value('${skills.openai.documents.maxTotalCharacters}')
     Integer maxTotalCharacters
 
-    OpenAIDocumentContextService(AttachmentService attachmentService, UserInfoService userInfoService,
+    OpenAIDocumentContextService(AttachmentRepo attachmentRepo, UserInfoService userInfoService,
                                 InviteOnlyProjectService inviteOnlyProjectService,
                                 UserCommunityAuthorizationManager communityAuthorizationManager) {
-        this.attachmentService = attachmentService
+        this.attachmentRepo = attachmentRepo
         this.userInfoService = userInfoService
         this.inviteOnlyProjectService = inviteOnlyProjectService
         this.communityAuthorizationManager = communityAuthorizationManager
@@ -69,11 +71,20 @@ class OpenAIDocumentContextService {
         }
     }
 
-    // Resolve security and consume database blobs on the authenticated request thread, within a transaction.
+    @Immutable
+    static class AuthorizedAttachment {
+        Integer id
+        String uuid
+        String projectId
+        String quizId
+        String skillId
+    }
+
+    // Only scalar metadata leaves the authenticated request thread, never entities or open blobs.
     @Transactional(readOnly = true)
-    AiChatRequest prepareRequest(AiChatRequest request) {
+    List<AuthorizedAttachment> authorize(AiChatRequest request) {
         if (!request.attachmentUuids) {
-            return request
+            return []
         }
         SkillsValidator.isTrue(request.attachmentUuids.size() <= maxAttachments,
                 "AI document attachment count must not exceed [${maxAttachments}]")
@@ -88,8 +99,8 @@ class OpenAIDocumentContextService {
             return UUID.fromString(uuid).toString()
         }.unique()
         // Authorize every reference before reading any document content.
-        List<Attachment> attachments = uuids.collect { String uuid ->
-            Attachment attachment = attachmentService.getAttachment(uuid)
+        return uuids.collect { String uuid ->
+            AiDocumentMetadata attachment = attachmentRepo.findAiDocumentMetadataByUuid(uuid)
             SkillsValidator.isNotNull(attachment, 'AI document attachment')
             communityAuthorizationManager.authorizeUserForResources(userId, attachment.projectId, attachment.quizId,
                     null, attachment.projectId ? null : attachment.skillId)
@@ -97,6 +108,26 @@ class OpenAIDocumentContextService {
                     !inviteOnlyProjectService.isPrivateProjRoleOrAdminRole(attachment.projectId, userId) &&
                     !userInfoService.isCurrentUserASuperDuperUser()) {
                 throw new AccessDeniedException('Access is denied')
+            }
+            SkillsValidator.isTrue('application/pdf'.equalsIgnoreCase(attachment.contentType),
+                    'AI document attachments must be PDFs', attachment.projectId, attachment.skillId)
+            return new AuthorizedAttachment(attachment.id, attachment.uuid, attachment.projectId,
+                    attachment.quizId, attachment.skillId)
+        }.asImmutable()
+    }
+
+    // Called only after admission. Blob streams are opened and consumed within this transaction.
+    @Transactional(readOnly = true)
+    AiChatRequest prepareRequest(AiChatRequest request, List<AuthorizedAttachment> references) {
+        if (!references) {
+            return request
+        }
+        List<Attachment> attachments = references.collect { AuthorizedAttachment reference ->
+            Attachment attachment = attachmentRepo.findByUuid(reference.uuid)
+            SkillsValidator.isNotNull(attachment, 'AI document attachment')
+            if (attachment.id != reference.id || attachment.projectId != reference.projectId ||
+                    attachment.quizId != reference.quizId || attachment.skillId != reference.skillId) {
+                throw new AccessDeniedException('AI document attachment changed after authorization')
             }
             SkillsValidator.isTrue('application/pdf'.equalsIgnoreCase(attachment.contentType),
                     'AI document attachments must be PDFs', attachment.projectId, attachment.skillId)

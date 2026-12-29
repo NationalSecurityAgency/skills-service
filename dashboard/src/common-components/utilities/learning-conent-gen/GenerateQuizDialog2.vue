@@ -76,8 +76,10 @@ const { values, meta, handleSubmit, isSubmitting, resetForm, setFieldValue, vali
 })
 
 const generateQuizFromDescription = (skillDescription) => {
-  currentDescription.value = skillDescription
-  const welcomeMsg = 'Hi there! I\'ll generate a quiz based on the *existing skill description*. Feel free to type additional instructions for me or just click the `Generate` button to get started'
+  currentDescription.value = skillDescription || ''
+  const welcomeMsg = currentDescription.value
+    ? 'Hi there! I\'ll generate a quiz based on the *existing skill description*. Feel free to type additional instructions for me or just click the `Generate` button to get started'
+    : 'Hi there! Select the skill references you want me to use to generate a quiz. Feel free to type additional instructions, then click the `Generate` button to get started'
   aiPromptDialogRef.value.addWelcomeMsg(welcomeMsg)
 }
 defineExpose({
@@ -322,13 +324,12 @@ const createFollowOnConvoInstructions = (userEnterInstructions) => {
 }
 
 const createPromptInstructions = (userEnterInstructions) => {
-  let instructionsToSend = ''
+  let descriptionText = 'Use the selected skill references supplied with this request as the source material.'
   if (currentDescription.value) {
     const extractedImagesRes = imgHandler.extractImages(currentDescription.value)
-    const descriptionText = extractedImagesRes.hasImages ? extractedImagesRes.processedText : currentDescription.value
-    instructionsToSend = instructionsGenerator.newQuizInstructions(descriptionText, '5 - 10', userEnterInstructions)
+    descriptionText = extractedImagesRes.hasImages ? extractedImagesRes.processedText : currentDescription.value
   }
-  return instructionsToSend
+  return instructionsGenerator.newQuizInstructions(descriptionText, '5 - 10', userEnterInstructions)
 }
 const toggleEnableEditQuestions = ((id) => {
   enableEditQuestionsIds.value = enableEditQuestionsIds.value.includes(id) ? enableEditQuestionsIds.value.filter(item => item !== id) : [...enableEditQuestionsIds.value, id];

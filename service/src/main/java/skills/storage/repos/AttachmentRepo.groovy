@@ -28,6 +28,26 @@ interface AttachmentRepo extends CrudRepository<Attachment, Integer> {
     @Nullable
     Attachment findByUuid(String uuid)
 
+    // Authorize AI references without selecting or opening the document blob.
+    @Nullable
+    @Query('''select attachment.id as id, attachment.uuid as uuid, attachment.projectId as projectId,
+        attachment.quizId as quizId, attachment.skillId as skillId, attachment.contentType as contentType
+        from Attachment attachment where attachment.uuid = :uuid''')
+    AiDocumentMetadata findAiDocumentMetadataByUuid(@Param('uuid') String uuid)
+
+    interface AiDocumentMetadata {
+        Integer getId()
+        String getUuid()
+        @Nullable
+        String getProjectId()
+        @Nullable
+        String getQuizId()
+        @Nullable
+        String getSkillId()
+        @Nullable
+        String getContentType()
+    }
+
     boolean existsByUuidAndProjectId(String uuid, String projectId)
 
     @Query(value = '''select exists (
