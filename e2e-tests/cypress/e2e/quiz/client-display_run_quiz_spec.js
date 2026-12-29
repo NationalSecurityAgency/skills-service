@@ -106,6 +106,44 @@ describe('Client Display Quiz Tests', () => {
                 .should('be.visible').and('have.text', 'Question 1 - First Answer')
         })
 
+        it('downloads quiz answer attachments without a SkillTree session', () => {
+            cy.createQuizDef(1)
+            cy.createTextInputQuestionDef(1, 1)
+            cy.setQuizShowCorrectAnswers(1, true)
+            cy.createProject(1)
+            cy.createSubject(1, 1)
+            cy.createSkill(1, 1, 1, { selfReportingType: 'Quiz', quizId: 'quiz1', numPerformToCompletion: 1 })
+
+            authenticateIframeWithProjectSecret('proj1', 'embedded-quiz-learner')
+            cy.visit('/__e2e/skills-display-parent?delegatedAuth=true')
+            cy.wrapIframe().find('[data-cy="subjectTile-subj1"] [data-cy="subjectTileBtn"]').click()
+            cy.wrapIframe().find('[data-cy="skillProgress_index-0"] [data-cy="skillProgressTitle"]').click()
+            cy.wrapIframe().find('[data-cy="takeQuizBtn"]').click()
+            cy.wrapIframe().find('[data-cy="startQuizAttempt"]').should('be.enabled').click()
+
+            const answer = '[data-cy="question_1"] [data-cy="textInputAnswer"]'
+            const fixture = 'cypress/attachments/test-pdf.pdf'
+            const draftFile = 'quiz-draft-evidence.pdf'
+            const submittedFile = 'quiz-submitted-evidence.pdf'
+            const completeButton = '[data-cy="completeQuizBtn"]'
+            const attachmentLink = 'a[href^="/api/download/"]'
+            const downloads = Cypress.config('downloadsFolder')
+
+            cy.wrapIframe().find(`${answer} input[type=file]`).selectFile({ contents: fixture, fileName: draftFile }, { force: true })
+            cy.wrapIframe().find(answer).contains(attachmentLink, draftFile).should('be.visible').click()
+            cy.readFile(fixture, 'base64').then((expectedPdf) => {
+                cy.readFile(`${downloads}/${draftFile}`, 'base64').should('eq', expectedPdf)
+
+                cy.wrapIframe().find(`${answer} input[type=file]`).selectFile({ contents: fixture, fileName: submittedFile }, { force: true })
+                cy.wrapIframe().find(answer).contains(attachmentLink, submittedFile).should('be.visible')
+                cy.wrapIframe().find(completeButton).should('be.enabled').click()
+
+                cy.wrapIframe().find('[data-cy="quizRequiresGradingMsg"]').should('be.visible')
+                cy.wrapIframe().find(`${answer} [data-cy="markdownViewer"]`).contains(attachmentLink, submittedFile).should('be.visible').click()
+                cy.readFile(`${downloads}/${submittedFile}`, 'base64').should('eq', expectedPdf)
+            })
+        })
+
         it('renews the embedded session and opens the quiz when the quiz request requires a fresh token', () => {
             cy.createQuizDef(1)
             cy.createQuizQuestionDef(1, 1)

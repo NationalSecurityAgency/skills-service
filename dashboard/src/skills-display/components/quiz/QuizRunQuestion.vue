@@ -29,6 +29,7 @@ import SkillsButton from "@/components/utils/inputForm/SkillsButton.vue";
 import SkillsSpinner from '@/components/utils/SkillsSpinner.vue';
 import QuizRunMatchingComponent from "@/skills-display/components/quiz/QuizRunMatchingComponent.vue";
 import { useHostedVideo } from '@/skills-display/services/UseHostedVideo.js';
+import { useQuizAttachmentDownload } from '@/skills-display/services/UseQuizAttachmentDownload.js';
 
 const VideoPlayer = defineAsyncComponent(() =>
     import('@/common-components/video/VideoPlayer.vue')
@@ -53,6 +54,7 @@ const appConfig = useAppConfig()
 const answerOptions = ref([])
 const answerRating = ref(0)
 const answerText = ref(props.q.questionType === QuestionType.TextInput ? (props.q.answerOptions[0]?.answerText || '') : '')
+const { attachmentDownloadError, downloadQuizAttachment } = useQuizAttachmentDownload()
 
 const videoConfig = computed(() => props.q.mediaAttributes?.videoConf)
 const { usesBearerAuth, playableVideoUrl, videoFilename, videoLoading, videoUnavailable } = useHostedVideo(
@@ -369,7 +371,7 @@ const updateAnswerOrder = (newOrder) => {
               </template>
             </Card>
           </div>
-          <div v-if="isTextInput">
+          <div v-if="isTextInput" @click.capture="downloadQuizAttachment" @auxclick.capture="downloadQuizAttachment">
             <div v-if="needsGrading" class="border rounded-border border-surface px-4">
               <markdown-text
                   :text="answerText"
@@ -394,6 +396,9 @@ const updateAnswerOrder = (newOrder) => {
                              placeholder="Please enter your response here..."
                              :disable-ai-prompt="true"
                              :resizable="true" />
+            <Message v-if="attachmentDownloadError" severity="error" :closable="false" class="mt-2">
+              {{ attachmentDownloadError }}
+            </Message>
           </div>
           <div v-else-if="isRating">
             <SkillsRating @update:modelValue="ratingChanged" class="flex-initial rounded-border py-4 px-6" v-model="answerRating" :stars="numberOfStars" :cancel="false" :name="fieldName"/>
