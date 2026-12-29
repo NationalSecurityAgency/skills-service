@@ -23,6 +23,7 @@ import org.apache.commons.lang3.StringUtils
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Lazy
+import org.springframework.dao.IncorrectResultSizeDataAccessException
 import org.springframework.http.HttpMethod
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration
@@ -40,11 +41,16 @@ import skills.controller.exceptions.SkillsValidator
 import skills.services.admin.ProjAdminService
 import skills.services.inception.InceptionProjectService
 import skills.services.settings.SettingsService
+import skills.storage.model.SkillDef
 import skills.storage.model.UserAttrs
 import skills.storage.model.auth.RoleName
 import skills.storage.model.auth.User
 import skills.storage.model.auth.UserRole
+import skills.storage.repos.AdminGroupDefRepo
+import skills.storage.repos.ProjDefRepo
+import skills.storage.repos.QuizDefRepo
 import skills.storage.repos.QuizToSkillDefRepo
+import skills.storage.repos.SkillDefRepo
 import skills.storage.repos.UserAttrsRepo
 import skills.storage.repos.UserRepo
 import skills.storage.repos.UserRoleRepo
@@ -91,6 +97,18 @@ class UserAuthService {
 
     @Autowired
     QuizToSkillDefRepo quizToSkillDefRepo
+
+    @Autowired
+    ProjDefRepo projDefRepo
+
+    @Autowired
+    QuizDefRepo quizDefRepo
+
+    @Autowired
+    AdminGroupDefRepo adminGroupDefRepo
+
+    @Autowired
+    SkillDefRepo skillDefRepo
 
     @Value('#{"${skills.authorization.verifyEmailAddresses:false}"}')
     Boolean verifyEmailAddresses
@@ -254,7 +272,8 @@ class UserAuthService {
                 List<UserRole> projectAdminRoles = roles.findAll { it.roleName == RoleName.ROLE_PROJECT_ADMIN || it.roleName == RoleName.ROLE_PROJECT_APPROVER }
                 if (projectAdminRoles) {
                     List<String> projectIds = projectAdminRoles.collect { it.projectId }
-                    if (quizToSkillDefRepo.existQuizIdToOneOfTheProjectIdsAssociation(quizId, projectIds)) {
+                    if (quizToSkillDefRepo.existQuizIdToOneOfTheProjectIdsAssociation(quizId, projectIds) &&
+                            matchesQuizRole(quizId, quizId)) {
                         role = new UserRole(userId: projectAdminRoles.first().userId, quizId: quizId, roleName: RoleName.ROLE_QUIZ_READ_ONLY)
                     }
                 }
@@ -264,23 +283,48 @@ class UserAuthService {
         return role
     }
 
-    private static boolean shouldAddRole(UserRole userRole, RequestAttributes requestAttributes) {
+    private boolean shouldAddRole(UserRole userRole, RequestAttributes requestAttributes) {
         if (userRole.roleName in [RoleName.ROLE_PROJECT_ADMIN, RoleName.ROLE_PRIVATE_PROJECT_USER]) {
-            return requestAttributes.isAllowedProject(userRole)
+            return matchesProjectRole(requestAttributes.projectId, userRole.projectId)
         }
         if (userRole.roleName == RoleName.ROLE_PROJECT_APPROVER) {
-            return ApproverRoleDecider.shouldGrantApproverRole(requestAttributes, userRole)
+            return ApproverRoleDecider.shouldGrantApproverRole(requestAttributes, userRole) &&
+                    matchesProjectRole(requestAttributes.projectId, userRole.projectId)
         }
         if (userRole.roleName == RoleName.ROLE_QUIZ_ADMIN) {
-            return AuthUtils.matchesResourceId(requestAttributes.quizId, userRole.quizId)
+            return matchesQuizRole(requestAttributes.quizId, userRole.quizId)
         }
         if (userRole.roleName == RoleName.ROLE_ADMIN_GROUP_OWNER) {
-            return AuthUtils.matchesResourceId(requestAttributes.adminGroupId, userRole.adminGroupId)
+            return matchesResolvedResource(requestAttributes.adminGroupId, userRole.adminGroupId) {
+                adminGroupDefRepo.findByAdminGroupIdIgnoreCase(requestAttributes.adminGroupId)?.adminGroupId
+            }
         }
         if (userRole.roleName == RoleName.ROLE_GLOBAL_BADGE_ADMIN) {
-            return AuthUtils.matchesResourceId(requestAttributes.globalBadgeId, userRole.globalBadgeId)
+            return matchesResolvedResource(requestAttributes.globalBadgeId, userRole.globalBadgeId) {
+                skillDefRepo.findByProjectIdAndSkillIdIgnoreCaseAndType(null, requestAttributes.globalBadgeId, SkillDef.ContainerType.GlobalBadge)?.skillId
+            }
         }
         return true
+    }
+
+    boolean matchesProjectRole(String requestedId, String roleId) {
+        return matchesResolvedResource(requestedId, roleId) { projDefRepo.findByProjectIdIgnoreCase(requestedId)?.projectId }
+    }
+
+    private boolean matchesQuizRole(String requestedId, String roleId) {
+        return matchesResolvedResource(requestedId, roleId) { quizDefRepo.findByQuizIdIgnoreCase(requestedId)?.quizId }
+    }
+
+    private static boolean matchesResolvedResource(String requestedId, String roleId, Closure<String> resolveId) {
+        if (!AuthUtils.matchesResourceId(requestedId, roleId)) {
+            return false
+        }
+        // A role applies only when the database resolves the request to that one stored ID.
+        try {
+            return roleId == resolveId.call()
+        } catch (IncorrectResultSizeDataAccessException ignored) {
+            return false
+        }
     }
 
     @Transactional(readOnly = true)

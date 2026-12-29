@@ -26,11 +26,11 @@ interface QuizSettingsRepo extends CrudRepository<QuizSetting, Long> {
     QuizSetting findBySettingAndQuizRefId(String setting, Integer quizRefId)
 
     @Nullable
-    @Query('''select qS from QuizSetting qS, QuizDef quiz where quiz.id = qS.quizRefId and qS.setting = ?1 and lower(quiz.quizId) = lower(?2)''')
+    @Query('''select qS from QuizSetting qS, QuizDef quiz where quiz.id = qS.quizRefId and qS.setting = ?1 and upper(quiz.quizId) = upper(?2)''')
     QuizSetting findBySettingAndQuizId(String setting, String quizId)
 
     @Nullable
-    @Query('''select qS from QuizSetting qS, QuizDef quiz where quiz.id = qS.quizRefId and qS.setting = ?1 and lower(quiz.quizId) = lower(?2) and qS.userRefId = ?3''')
+    @Query('''select qS from QuizSetting qS, QuizDef quiz where quiz.id = qS.quizRefId and qS.setting = ?1 and upper(quiz.quizId) = upper(?2) and qS.userRefId = ?3''')
     QuizSetting findBySettingAndQuizIdAndUserIdRef(String setting, String quizId, Integer userRefId)
 
     @Nullable

@@ -141,7 +141,8 @@ class BadgeAdminService {
             lockingService.lockGlobalBadges()
         }
 
-        SkillDefWithExtra skillDefinition = skillDefWithExtraRepo.findByProjectIdAndSkillIdIgnoreCaseAndType(projectId, originalBadgeId, type)
+        SkillDefWithExtra skillDefinition = originalBadgeId ?
+                skillDefWithExtraRepo.findByProjectIdAndSkillIdIgnoreCaseAndType(projectId, originalBadgeId, type) : null
 
         final boolean isGlobalBadge = type == SkillDef.ContainerType.GlobalBadge
         final boolean isEdit = skillDefinition
@@ -153,7 +154,8 @@ class BadgeAdminService {
             }
             SkillDef idExists = skillDefRepo.findByProjectIdAndSkillIdIgnoreCaseAndType(projectId, badgeRequest.badgeId, type)
             if (idExists && idExists.id != skillDefinition?.id) {
-                throw new SkillException("Badge with id [${badgeRequest.badgeId}] already exists! Sorry!", projectId, null, ErrorCode.ConstraintViolation)
+                String badgeType = isGlobalBadge ? 'Global Badge' : 'Badge'
+                throw new SkillException("${badgeType} with id [${badgeRequest.badgeId}] already exists! Sorry!", projectId, null, ErrorCode.ConstraintViolation)
             }
         }
         if (!skillDefinition || !skillDefinition.name.equalsIgnoreCase(badgeRequest.name)) {

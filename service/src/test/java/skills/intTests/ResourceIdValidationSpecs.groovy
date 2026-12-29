@@ -20,8 +20,11 @@ import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.QuizDefFactory
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsService
+import skills.services.userActions.DashboardAction
+import skills.services.userActions.DashboardItem
 import skills.storage.model.ProjDef
 import skills.storage.model.QuizDef
+import skills.storage.model.UserActionsHistory
 
 class ResourceIdValidationSpecs extends DefaultIntSpec {
 
@@ -150,6 +153,32 @@ class ResourceIdValidationSpecs extends DefaultIntSpec {
         then:
         SkillsClientException quizError = thrown()
         quizError.httpStatus == HttpStatus.FORBIDDEN
+    }
+
+    def 'dashboard history keeps legacy Unicode IDs distinct'() {
+        SkillsService owner = createService(getRandomUsers(1).first())
+        owner.createProject([projectId: 'Course_1', name: 'Original project'])
+        ProjDef project = projDefRepo.findByProjectId('Course_1')
+        project.projectId = 'Caf\u00e9Project'
+        projDefRepo.save(project)
+        owner.updateProject([projectId: project.projectId, name: 'Updated project'])
+
+        Map history = owner.getUserActionsForProject(project.projectId)
+        UserActionsHistory archived = userActionsHistoryRepo.save(new UserActionsHistory(
+                projectId: 'CAF\u00c9PROJECT', action: DashboardAction.Delete, item: DashboardItem.Settings,
+                itemId: 'setting', userId: history.data.first().userId, actionAttributes: '{"setting":"example"}'))
+
+        expect:
+        owner.getUserActionsForProject(project.projectId).data*.projectId == ['Caf\u00e9Project']
+        owner.getProjectUserActionAttributes(project.projectId, history.data.first().id).newName == 'Updated project'
+        !owner.getUserActionFilterOptionsForProject(project.projectId).itemFilterOptions.contains('Settings')
+
+        when:
+        owner.getProjectUserActionAttributes(project.projectId, archived.id)
+
+        then:
+        SkillsClientException error = thrown()
+        error.resBody.contains('AccessDenied')
     }
 
     private static void verifyIdError(SkillsClientException error, String resourceName) {

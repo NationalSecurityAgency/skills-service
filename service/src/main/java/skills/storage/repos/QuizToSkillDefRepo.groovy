@@ -119,17 +119,17 @@ interface QuizToSkillDefRepo extends JpaRepository<QuizToSkillDef, Long> {
 
     // Displayed imports and reuses inherit the quiz from the same skill reference used by SkillsLoader.
     @Query('''select count(skill.id) > 0
-            from SkillDef skill, QuizToSkillDef assignment, QuizDef quiz
+            from SkillDef skill, QuizToSkillDef assignment
             where skill.projectId = ?2 and skill.type = 'Skill' and skill.enabled = 'true'
                 and assignment.skillRefId = coalesce(skill.copiedFrom, skill.id)
-                and quiz.id = assignment.quizRefId and lower(quiz.quizId) = lower(?1)''')
+                and assignment.quizRefId = (select quiz.id from QuizDef quiz where upper(quiz.quizId) = upper(?1))''')
     boolean isQuizLinkedToEnabledSkillInProject(String quizId, String projectId)
 
     @Query('''select distinct skill
-            from SkillDef skill, QuizToSkillDef assignment, QuizDef quiz
+            from SkillDef skill, QuizToSkillDef assignment
             where skill.projectId <> ?2 and skill.type = 'Skill' and skill.enabled = 'true'
                 and assignment.skillRefId = coalesce(skill.copiedFrom, skill.id)
-                and quiz.id = assignment.quizRefId and lower(quiz.quizId) = lower(?1)
+                and assignment.quizRefId = (select quiz.id from QuizDef quiz where upper(quiz.quizId) = upper(?1))
                 and exists (select rel.id from SkillRelDef rel where rel.type = 'Dependence'
                     and rel.child = skill and rel.parent.projectId = ?2 and rel.parent.enabled = 'true')
                 and exists (select share.id from SkillShareDef share left join share.sharedToProject destination
@@ -137,11 +137,11 @@ interface QuizToSkillDefRepo extends JpaRepository<QuizToSkillDef, Long> {
     List<SkillDef> findEnabledSharedPrerequisitesForQuiz(String quizId, String projectId)
 
     @Query('''select distinct rel.child
-            from SkillRelDef rel, QuizToSkillDef assignment, QuizDef quiz
+            from SkillRelDef rel, QuizToSkillDef assignment
             where rel.type = 'BadgeRequirement' and rel.parent.type = 'GlobalBadge' and rel.parent.enabled = 'true'
                 and rel.child.type = 'Skill' and rel.child.enabled = 'true' and rel.child.projectId <> ?2
                 and assignment.skillRefId = coalesce(rel.child.copiedFrom, rel.child.id)
-                and quiz.id = assignment.quizRefId and lower(quiz.quizId) = lower(?1)''')
+                and assignment.quizRefId = (select quiz.id from QuizDef quiz where upper(quiz.quizId) = upper(?1))''')
     List<SkillDef> findEnabledGlobalBadgeSkillsForQuiz(String quizId, String viewingProjectId)
 
     void deleteBySkillRefId(Integer skillRefId)

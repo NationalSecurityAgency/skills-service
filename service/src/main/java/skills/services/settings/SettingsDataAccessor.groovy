@@ -28,6 +28,7 @@ import skills.services.userActions.UserActionsHistoryService
 import skills.storage.model.Setting
 import skills.storage.model.Setting.SettingType
 import skills.storage.model.auth.User
+import skills.storage.repos.ProjDefRepo
 import skills.storage.repos.SettingRepo
 import skills.storage.repos.UserRepo
 
@@ -44,6 +45,9 @@ class SettingsDataAccessor {
 
     @Autowired
     UserRepo userRepo
+
+    @Autowired
+    ProjDefRepo projDefRepo
 
     @Autowired
     UserActionsHistoryService userActionsHistoryService
@@ -146,17 +150,21 @@ class SettingsDataAccessor {
     }
 
     void deleteProjectSetting(String projectId, String setting) {
+        String storedProjectId = projDefRepo.findByProjectIdIgnoreCase(projectId)?.projectId
+        if (!storedProjectId) {
+            return
+        }
         SettingType type = Setting.SettingType.Project
         userActionsHistoryService.saveUserAction(new UserActionInfo(
                 action: DashboardAction.Delete,
                 item: DashboardItem.Settings,
                 itemId: type,
-                projectId: projectId,
+                projectId: storedProjectId,
                 actionAttributes: [
                         setting: setting
                 ]
         ))
-        settingRepo.deleteProjectSetting(projectId, setting)
+        settingRepo.deleteProjectSetting(storedProjectId, setting)
     }
 
     void deleteUserProjectSetting(String setting, Integer userRefId) {

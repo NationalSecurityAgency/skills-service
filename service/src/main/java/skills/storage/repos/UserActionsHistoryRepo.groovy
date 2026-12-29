@@ -28,6 +28,15 @@ import skills.storage.model.UserActionsHistory
 
 interface UserActionsHistoryRepo extends CrudRepository<UserActionsHistory, Long> {
 
+    // The exact ID is always eligible. ASCII case variants must also agree with the
+    // database's resource lookup; Unicode IDs never get a case-folded scope key.
+    static final String PROJECT_SCOPE = '''(:projectId is null OR action.projectId = :projectId
+        OR (upper(action.projectId) = upper(:projectId)
+            AND translate(action.projectId, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') = :asciiProjectId))'''
+    static final String QUIZ_SCOPE = '''(:quizId is null OR action.quizId = :quizId
+        OR (upper(action.quizId) = upper(:quizId)
+            AND translate(action.quizId, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') = :asciiQuizId))'''
+
     static interface UserActionsPreview {
         Long getId()
         DashboardAction getAction()
@@ -62,8 +71,8 @@ interface UserActionsHistoryRepo extends CrudRepository<UserActionsHistory, Long
                     userAttrs.lastName as lastName
                 from UserActionsHistory action, UserAttrs userAttrs
                 where action.userId = userAttrs.userId
-                    and (:projectId is null OR lower(action.projectId) = :projectId)
-                    and (:quizId is null OR lower(action.quizId) = :quizId)
+                    and ''' + PROJECT_SCOPE + '''
+                    and ''' + QUIZ_SCOPE + '''
                     and (:projectIdFilterNotProvided = 'true' OR lower(action.projectId) like :projectIdFilter)
                     and (:itemFilter is null OR action.item = :itemFilter)
                     and (:userFilterNotProvided = 'true' OR (
@@ -76,7 +85,9 @@ interface UserActionsHistoryRepo extends CrudRepository<UserActionsHistory, Long
                     and (:actionFilter is null OR action.action = :actionFilter)
     ''')
     Page<UserActionsPreview> getActions(@Nullable @Param("projectId") String projectId,
-                                        @Nullable @Param("quizId") String quizId,
+                                         @Nullable @Param("quizId") String quizId,
+                                         @Nullable @Param("asciiProjectId") String asciiProjectId,
+                                         @Nullable @Param("asciiQuizId") String asciiQuizId,
                                         @Nullable @Param("projectIdFilter") String projectIdFilter,
                                         @Nullable @Param("projectIdFilterNotProvided") String projectIdFilterNotProvided,
                                         @Nullable @Param("itemFilter") DashboardItem itemFilter,
@@ -92,20 +103,28 @@ interface UserActionsHistoryRepo extends CrudRepository<UserActionsHistory, Long
     @Nullable
     @Query('''select distinct action.action
                 from UserActionsHistory action
-                where (:projectId is null OR lower(action.projectId) = :projectId)
-                    and (:quizId is null OR lower(action.quizId) = :quizId)
-    ''')
+                where ''' + PROJECT_SCOPE + ' and ' + QUIZ_SCOPE)
     List<DashboardAction> findDistinctDashboardActions(@Nullable @Param("projectId") String projectId,
-                                                        @Nullable @Param("quizId") String quizId)
+                                                         @Nullable @Param("quizId") String quizId,
+                                                         @Nullable @Param("asciiProjectId") String asciiProjectId,
+                                                         @Nullable @Param("asciiQuizId") String asciiQuizId)
 
     @Nullable
     @Query('''select distinct action.item
                 from UserActionsHistory action
-                where (:projectId is null OR lower(action.projectId) = :projectId)
-                    and (:quizId is null OR lower(action.quizId) = :quizId)
-    ''')
+                where ''' + PROJECT_SCOPE + ' and ' + QUIZ_SCOPE)
     List<DashboardItem> findDistinctDashboardItems(@Nullable @Param("projectId") String projectId,
-                                                       @Nullable @Param("quizId") String quizId)
+                                                        @Nullable @Param("quizId") String quizId,
+                                                        @Nullable @Param("asciiProjectId") String asciiProjectId,
+                                                        @Nullable @Param("asciiQuizId") String asciiQuizId)
+
+    @Query('''select action from UserActionsHistory action
+                where action.id = :id and ''' + PROJECT_SCOPE + ' and ' + QUIZ_SCOPE)
+    Optional<UserActionsHistory> findActionInScope(@Param("id") Long id,
+                                                   @Nullable @Param("projectId") String projectId,
+                                                   @Nullable @Param("quizId") String quizId,
+                                                   @Nullable @Param("asciiProjectId") String asciiProjectId,
+                                                   @Nullable @Param("asciiQuizId") String asciiQuizId)
 
     @Modifying
     @Query("UPDATE UserActionsHistory action SET action.projectId = :newProjId WHERE action.projectId = :previousProjId")
