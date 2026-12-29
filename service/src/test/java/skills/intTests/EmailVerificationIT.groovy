@@ -241,15 +241,29 @@ class EmailVerificationIT extends DefaultIntSpec {
         when:
         EmailUtils.EmailRes message = EmailUtils.getEmail(greenMail)
         String token = getTokenFromEmail(message)[1]
+        PendingFormSignup pending = pendingSignupRepo.findById(email).orElseThrow()
+        pending.lastSent = new Date(pending.lastSent.time - 120_000)
+        pendingSignupRepo.save(pending)
+        ResponseEntity<String> alternate = createAccount(email, null, null, null)
+
+        then:
+        message.recipients == [signupAddress]
+        alternate.statusCode == HttpStatus.OK
+        pendingSignupRepo.findById(email).orElseThrow().token == token
+        pendingSignupRepo.findById(email).orElseThrow().recipient == signupAddress
+        greenMail.receivedMessages.length == 1
+        notificationsRepo.count() == 0
+
+        when:
         RestTemplateWrapper anonymous = new RestTemplateWrapper()
         ResponseEntity<String> verified = anonymous.postForEntity("http://localhost:${localPort}/verifyEmail",
                 [token: token, firstName: 'Verified', lastName: 'Learner', password: verifiedPassword], String)
 
         then:
-        message.recipients == [email]
         verified.statusCode == HttpStatus.OK
         login(email, initialPassword).statusCode == HttpStatus.UNAUTHORIZED
         !pendingSignupRepo.existsById(email)
+        userAttrsRepo.findByUserIdIgnoreCase(email).email == signupAddress
 
         when:
         SkillsService learner = createService(email, verifiedPassword)

@@ -112,9 +112,9 @@ class VerifiedFormSignupService {
         Date now = new Date()
         Expiration expiration = passwordManagementService.getTokenExpiration()
         String newToken = UUID.randomUUID().toString()
-        String recipient = attrs ? attrs.email : email
+        String recipient = existing ? attrs.email : address
         if (!pendingSignupRepo.reserveNotification(email, recipient, newToken, expiration.expiresOn, now,
-                new Date(now.time - RESEND_INTERVAL.toMillis()))) {
+                new Date(now.time - RESEND_INTERVAL.toMillis()), existing != null)) {
             return
         }
         PendingFormSignup signup = pendingSignupRepo.findById(email).orElseThrow()
@@ -141,9 +141,9 @@ class VerifiedFormSignupService {
         userAttrsService.lockUser(email)
         User existing = userRepo.findByUserId(email)
         UserAttrs attrs = existing ? userAttrsRepo.findUserAttrsByUserTableRefId(existing.id) : null
-        String recipient = attrs ? attrs.email : email
+        String recipient = signup.recipient
         if (oauth2UserConverterService.hasReservedUserIdSuffix(email) || !canCompleteSignup(email, existing, attrs) ||
-                signup.recipient != recipient) {
+                (existing && attrs.email != recipient)) {
             throw invalidLink()
         }
 
@@ -153,7 +153,7 @@ class VerifiedFormSignupService {
         SkillsValidator.isNotBlank(lastName, 'Last name')
         propsBasedValidator.validateMinStrLength(PublicProps.UiProp.minPasswordLength, 'password', request.password)
         propsBasedValidator.validateMaxStrLength(PublicProps.UiProp.maxPasswordLength, 'password', request.password)
-        UserInfo userInfo = new UserInfo(username: email, email: email, emailVerified: true,
+        UserInfo userInfo = new UserInfo(username: email, email: recipient, emailVerified: true,
                 firstName: firstName, lastName: lastName,
                 nickname: "${firstName} ${lastName}", password: passwordEncoder.encode(request.password))
 

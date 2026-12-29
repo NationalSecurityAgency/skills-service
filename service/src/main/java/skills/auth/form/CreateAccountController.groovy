@@ -107,7 +107,7 @@ class CreateAccountController {
                     'The user ID must match the signup email address')
             SkillsValidator.isTrue(!oauth2UserConverterService?.hasReservedUserIdSuffix(email),
                     'User ID ends with a suffix reserved for OAuth sign-in')
-            verifiedFormSignupService.sendSignupLink(email)
+            verifiedFormSignupService.sendSignupLink(signup.email)
             return RequestResult.success()
         }
         UserInfo userInfo = toUserInfo(signup)

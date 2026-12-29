@@ -25,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional
 import skills.storage.model.auth.PendingFormSignup
 
 interface PendingFormSignupRepo extends CrudRepository<PendingFormSignup, String> {
-    // A live link can be resent only to its originally bound mailbox.
+    // A live link is bound to its original mailbox unless the stored address on a legacy account changes.
     @Modifying
     @Query(value = '''
         INSERT INTO pending_form_signup (email, recipient, token, expires, last_sent) VALUES (?1, ?2, ?3, ?4, ?5)
@@ -36,10 +36,11 @@ interface PendingFormSignupRepo extends CrudRepository<PendingFormSignup, String
                 THEN EXCLUDED.expires ELSE pending_form_signup.expires END,
             recipient = EXCLUDED.recipient,
             last_sent = EXCLUDED.last_sent
-        WHERE pending_form_signup.recipient <> EXCLUDED.recipient OR pending_form_signup.expires <= EXCLUDED.last_sent
-            OR pending_form_signup.last_sent <= ?6
+        WHERE pending_form_signup.expires <= EXCLUDED.last_sent
+            OR (pending_form_signup.recipient = EXCLUDED.recipient AND pending_form_signup.last_sent <= ?6)
+            OR (?7 AND pending_form_signup.recipient <> EXCLUDED.recipient)
         ''', nativeQuery = true)
-    int reserveNotification(String email, String recipient, String token, Date expires, Date now, Date resendCutoff)
+    int reserveNotification(String email, String recipient, String token, Date expires, Date now, Date resendCutoff, boolean legacyAccount)
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Nullable
