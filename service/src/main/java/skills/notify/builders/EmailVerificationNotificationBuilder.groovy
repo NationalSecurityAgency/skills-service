@@ -58,9 +58,7 @@ class EmailVerificationNotificationBuilder implements NotificationEmailBuilder {
 
     private Context buildThymeleafContext(Object parsed, Formatting formatting) {
         Context templateContext = new Context()
-        templateContext.setVariable("recipientName", parsed.recipientName)
         templateContext.setVariable("publicUrl", parsed.publicUrl)
-        templateContext.setVariable("email", parsed.email)
         templateContext.setVariable("validTime", parsed.validTime)
         templateContext.setVariable("senderName", parsed.senderName)
         templateContext.setVariable("token", parsed.token)
@@ -72,10 +70,10 @@ class EmailVerificationNotificationBuilder implements NotificationEmailBuilder {
 
     private String buildPlainText(Object parsed, Formatting formatting) {
 
-        String pt = "Hi ${parsed.recipientName},\n" +
+        String pt = "Hi,\n" +
                 "\n" +
-                "\nWe're happy you created a SkillTree account! Please use the link below to confirm your email address so you can start exploring SkillTree. The link will be valid for ${parsed.validTime}.\n"
-                "\n${parsed.publicUrl}verify-email/${parsed.token}/${parsed.email}" +
+                "\nUse the link below to confirm your email address and choose a password for your SkillTree account. The link will be valid for ${parsed.validTime}.\n" +
+                "\n${parsed.publicUrl}verify-email/${parsed.token}" +
                 "\n\n" +
                 "\nRegards," +
                 "\n${parsed.senderName} at SkillTree"

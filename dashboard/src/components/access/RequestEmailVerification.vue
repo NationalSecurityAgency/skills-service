@@ -26,9 +26,9 @@ const router = useRouter();
 
 const explanationReason = computed(() => {
   if( emailVerificationInfo.reason === 'UserTokenExpired' ) {
-    return 'Your email verification code has expired. Please click the button below to resend a new verification code.';
+    return 'Your signup link has expired. Request a new link to finish creating your account.';
   } else if ( emailVerificationInfo.reason === 'GeneralError' ) {
-    return 'An error occurred while verifying your email address. Please click the button below to resend a new verification code.';
+    return 'This signup link is no longer valid. Request a new link to finish creating your account.';
   }
   return '';
 })
@@ -64,13 +64,16 @@ const resend = () => {
     </div>
 
     <div class="mt-7 text-center">
-      <SkillsButton
+      <SkillsButton v-if="emailVerificationInfo.email"
         variant="outline-primary"
         data-cy="resendConfirmationCodeButton"
         aria-label="Resend Email Confirmation Code"
         icon="fas fa-arrow-circle-right"
         label="Resend Email Confirmation Code"
         @click="resend" />
+      <router-link v-else class="font-semibold text-blue-700 underline" :to="{ name: 'RequestAccount' }">
+        Request a new signup link
+      </router-link>
     </div>
   </AccessPageCard>
 </template>

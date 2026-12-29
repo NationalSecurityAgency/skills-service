@@ -23,14 +23,11 @@ import * as yup from 'yup';
 import { string } from 'yup';
 import AccessPageCard from '@/components/access/AccessPageCard.vue';
 import AccessService from '@/components/access/AccessService.js';
-import {useEmailVerificationInfo} from "@/components/access/UseEmailVerificationInfo.js";
 
 const authState = useAuthState()
 const route = useRoute()
 const router = useRouter()
 const appConfig = useAppConfig()
-const emailVerificationInfo = useEmailVerificationInfo()
-
 const isRootAccount = route.meta.isRootAccount;
 const createInProgress = ref(false);
 const createError = ref('');
@@ -42,9 +39,8 @@ const oAuthOnly = computed(() => {
 const isProgressAndRankingEnabled = computed(() => {
   return appConfig.rankingAndProgressViewsEnabled === true || appConfig.rankingAndProgressViewsEnabled === 'true';
 })
-const verifyEmailAddresses = computed(() => {
-  return appConfig.verifyEmailAddresses === true || appConfig.verifyEmailAddresses === 'true';
-})
+const needsEmailVerification = computed(() => !isRootAccount &&
+  (appConfig.verifyEmailAddresses === true || appConfig.verifyEmailAddresses === 'true'));
 
 onBeforeMount(() => {
   if (!appConfig.isPkiAuthenticated) {
@@ -58,7 +54,9 @@ onBeforeMount(() => {
 const createAccount = (firstName, lastName, email, password) => {
   createInProgress.value = true;
   createError.value = '';
-  authState.signup({isRootAccount, firstName, lastName, email, password}).then(() => {
+  const request = needsEmailVerification.value ? AccessService.requestSignupLink(email) :
+    authState.signup({ isRootAccount, firstName, lastName, email, password });
+  request.then(() => {
     if (isRootAccount) {
         if (route.query.redirect) {
           router.push(route.query.redirect);
@@ -69,7 +67,7 @@ const createAccount = (firstName, lastName, email, password) => {
           const pageName = defaultHomePage === 'progress' ? 'MyProgressPage' : 'AdminHomePage';
           router.push({name: pageName});
         }
-    } else if (verifyEmailAddresses.value) {
+    } else if (needsEmailVerification.value) {
       router.push({name: 'EmailVerificationSent'});
     } else {
       router.push({
@@ -88,15 +86,17 @@ const oAuth2Login = (registrationId) => {
   createInProgress.value = true;
   authState.oAuth2Login(registrationId);
 }
-const schema = yup.object().shape({
-  firstName: string().required().max(appConfig.maxFirstNameLength).label('First Name'),
-  lastName: string().required().max(appConfig.maxFirstNameLength).label('Last Name'),
+const schema = computed(() => yup.object({
   email: string().required().email().min(appConfig.minUsernameLength).label('Email'),
-  password: string().required().min(appConfig.minPasswordLength).max(appConfig.maxPasswordLength).label('Password'),
-  passwordConfirmation: string().required().oneOf([yup.ref('password')], 'Passwords must match').label('Confirm Password'),
-})
+  ...(!needsEmailVerification.value && {
+    firstName: string().required().max(appConfig.maxFirstNameLength).label('First Name'),
+    lastName: string().required().max(appConfig.maxFirstNameLength).label('Last Name'),
+    password: string().required().min(appConfig.minPasswordLength).max(appConfig.maxPasswordLength).label('Password'),
+    passwordConfirmation: string().required().oneOf([yup.ref('password')], 'Passwords must match').label('Confirm Password'),
+  }),
+}));
 
-const { values, meta, handleSubmit, validate, errors } = useForm({
+const { meta, handleSubmit } = useForm({
   validationSchema: schema,
   initialValues: {
     firstName: '',
@@ -118,12 +118,13 @@ const onSubmit = handleSubmit((values) => {
       New <span v-if="isRootAccount">Root </span>Account
     </h1>
     <p class="mx-auto mb-7 mt-4 max-w-108 leading-[1.7] text-gray-600">
-      Enter your details to create your SkillTree account.
+      {{ needsEmailVerification ? 'Enter your email address to get a link to finish creating your account.' : 'Enter your details to create your SkillTree account.' }}
     </p>
 
     <form v-if="!oAuthOnly" class="text-left" @submit="onSubmit">
       <div class="flex w-full flex-col gap-2">
         <SkillsTextInput
+          v-if="!needsEmailVerification"
           id="firstName"
           label="First Name"
           size="small"
@@ -137,6 +138,7 @@ const onSubmit = handleSubmit((values) => {
           </template>
         </SkillsTextInput>
         <SkillsTextInput
+          v-if="!needsEmailVerification"
           id="lastName"
           label="Last Name"
           size="small"
@@ -163,6 +165,7 @@ const onSubmit = handleSubmit((values) => {
           </template>
         </SkillsTextInput>
         <SkillsTextInput
+          v-if="!needsEmailVerification"
           id="password"
           label="New Password"
           size="small"
@@ -177,6 +180,7 @@ const onSubmit = handleSubmit((values) => {
           </template>
         </SkillsTextInput>
         <SkillsTextInput
+          v-if="!needsEmailVerification"
           id="passwordConfirmation"
           label="Confirm New Password"
           size="small"
@@ -195,7 +199,7 @@ const onSubmit = handleSubmit((values) => {
         <SkillsButton
           variant="outline-success"
           type="submit"
-          label="Create Account"
+          :label="needsEmailVerification ? 'Send Signup Link' : 'Create Account'"
           icon="fas fa-arrow-circle-right"
           :loading="createInProgress"
           :disabled="!meta.valid || createInProgress"

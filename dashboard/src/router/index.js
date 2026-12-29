@@ -219,7 +219,7 @@ const routes = [
     },
   },
   {
-    path: '/verify-email/:token/:email',
+    path: '/verify-email/:token/:email?',
     name: 'EmailVerifiedConfirmation',
     component: EmailVerifiedConfirmation,
     props: true,

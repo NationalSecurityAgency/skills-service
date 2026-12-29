@@ -18,8 +18,10 @@ package skills.auth.form
 import groovy.util.logging.Slf4j
 import org.apache.commons.lang3.StringUtils
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Conditional
 import org.springframework.security.crypto.password.PasswordEncoder
+import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
@@ -33,8 +35,10 @@ import skills.controller.PublicPropsBasedValidator
 import skills.controller.exceptions.SkillException
 import skills.controller.result.model.RequestResult
 import skills.services.PasswordManagementService
+import skills.services.UserAttrsService
 import skills.storage.model.auth.User
 import skills.storage.model.auth.UserToken
+import skills.storage.repos.UserAttrsRepo
 
 @Conditional(SecurityMode.FormAuth)
 @Slf4j
@@ -54,6 +58,15 @@ class PasswordResetController {
     @Autowired
     PasswordEncoder passwordEncoder
 
+    @Autowired
+    UserAttrsRepo userAttrsRepo
+
+    @Autowired
+    UserAttrsService userAttrsService
+
+    @Value('${skills.authorization.verifyEmailAddresses:false}')
+    boolean verifyEmailAddresses
+
     @PostMapping("resetPassword")
     RequestResult requestPasswordReset(@RequestPart("userId") String userId) {
         log.info("requesting password reset for [${userId}]")
@@ -65,8 +78,14 @@ class PasswordResetController {
     }
 
     @PostMapping("performPasswordReset")
+    @Transactional
     RequestResult resetPassword(@RequestBody PasswordReset reset) {
         UserToken token = resetService.loadToken(reset.resetToken)
+        if (verifyEmailAddresses && token?.user?.userId == reset.userId && token?.type == PasswordManagementService.RESET_PW_TOKEN_TYPE) {
+            // A legacy signup can remove its old reset tokens while choosing its initial verified password.
+            userAttrsService.lockUser(token.user.userId)
+            token = resetService.loadToken(reset.resetToken)
+        }
         if (!token || !canResetPassword(token.user) || token.user.userId != reset.userId) {
             throw new SkillException("Supplied reset token is not for the specified user")
         }
@@ -92,7 +111,8 @@ class PasswordResetController {
         return RequestResult.success()
     }
 
-    private static boolean canResetPassword(User user) {
-        return user != null && !user.oidcIdentity && StringUtils.isNotBlank(user.password)
+    private boolean canResetPassword(User user) {
+        return user != null && !user.oidcIdentity && StringUtils.isNotBlank(user.password) &&
+                (!verifyEmailAddresses || Boolean.parseBoolean(userAttrsRepo.findUserAttrsByUserTableRefId(user.id)?.emailVerified))
     }
 }

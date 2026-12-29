@@ -142,6 +142,9 @@ class LockingService {
 
     SkillsDBLock lockForUserCreateOrUpdate(String userId) {
         String key = "update_" + userId
+        if (key.codePointCount(0, key.length()) > 255) {
+            key = 'updateUserHash_' + hashLockKey(userId)
+        }
         long started = logLockRequest('lockForUserCreateOrUpdate', key)
         SkillsDBLock lock = postgresQlNativeRepo.insertLockOrSelectExisting(key)
         logLockResult('lockForUserCreateOrUpdate', key, started, lock)

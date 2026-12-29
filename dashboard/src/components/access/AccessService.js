@@ -146,7 +146,12 @@ export default {
   getUserAgreement() {
     return axios.get('/app/userAgreement').then((response) => response.data)
   },
-  verifyEmail(verification) {
+  requestSignupLink(email) {
+    return axios
+      .put('/createAccount', { email }, { handleError: false })
+      .then((response) => response.data)
+  },
+  completeSignup(verification) {
     return axios
       .post('/verifyEmail', verification, { handleError: false })
       .then((response) => response.data)

@@ -18,13 +18,15 @@ package skills.services
 import org.springframework.beans.factory.annotation.Autowired
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.SkillsService
+import skills.storage.model.auth.PendingFormSignup
 import skills.storage.model.auth.User
 import skills.storage.model.auth.UserToken
 import skills.storage.repos.PasswordResetTokenRepo
+import skills.storage.repos.PendingFormSignupRepo
 import skills.storage.repos.UserRepo
 import spock.lang.IgnoreIf
 
-import static skills.services.PasswordManagementService.VERIFY_EMAIL_TOKEN_TYPE
+import static skills.services.PasswordManagementService.RESET_PW_TOKEN_TYPE
 
 class ScheduledUserTokenCleanupSpec extends DefaultIntSpec {
 
@@ -33,6 +35,9 @@ class ScheduledUserTokenCleanupSpec extends DefaultIntSpec {
 
     @Autowired
     UserRepo userRepo
+
+    @Autowired
+    PendingFormSignupRepo pendingSignupRepo
 
     @Autowired(required = false)
     ScheduledUserTokenCleanup cleanup
@@ -45,13 +50,19 @@ class ScheduledUserTokenCleanupSpec extends DefaultIntSpec {
         createAcctService.createUser([firstName: "John", lastName: "Doe", email: "jdoe2@email.foo", password: "password"])
         User user = userRepo.findByUserId('jdoe@email.foo')
         String tokenValue1 = 'xyz123'
-        UserToken expiredToken = new UserToken(user: user, token: tokenValue1, type: VERIFY_EMAIL_TOKEN_TYPE, expires: new Date()-15)
+        UserToken expiredToken = new UserToken(user: user, token: tokenValue1, type: RESET_PW_TOKEN_TYPE, expires: new Date()-15)
         tokenRepo.save(expiredToken)
 
         String tokenValue2 = 'abc456'
-        UserToken nonexpiredToken = new UserToken(user: user, token: tokenValue2, type: VERIFY_EMAIL_TOKEN_TYPE, expires: new Date()-5)
+        UserToken nonexpiredToken = new UserToken(user: user, token: tokenValue2, type: RESET_PW_TOKEN_TYPE, expires: new Date()-5)
         tokenRepo.save(nonexpiredToken)
         UserToken expiredTokenBeforeCleanup = tokenRepo.findByToken(tokenValue1)
+        String expiredEmail = 'expired-signup@email.foo'
+        String recentEmail = 'recent-signup@email.foo'
+        pendingSignupRepo.save(new PendingFormSignup(email: expiredEmail, token: UUID.randomUUID().toString(),
+                expires: new Date() - 15, lastSent: new Date() - 16))
+        pendingSignupRepo.save(new PendingFormSignup(email: recentEmail, token: UUID.randomUUID().toString(),
+                expires: new Date() - 5, lastSent: new Date() - 6))
 
         when:
         cleanup.cleanupExpiredTokens()
@@ -62,5 +73,10 @@ class ScheduledUserTokenCleanupSpec extends DefaultIntSpec {
         expiredTokenBeforeCleanup
         !expiredTokenAfterCleanup
         nonExpiredtokenAfterCleanup
+        !pendingSignupRepo.existsById(expiredEmail)
+        pendingSignupRepo.existsById(recentEmail)
+
+        cleanup:
+        pendingSignupRepo.deleteById(recentEmail)
     }
 }

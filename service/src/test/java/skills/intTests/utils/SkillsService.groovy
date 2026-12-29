@@ -101,8 +101,8 @@ class SkillsService {
         wsHelper.adminPost("/projects/${projectId}/resetClientSecret".toString(), null)
     }
 
-    void verifyEmail(String email, String verificationCode) {
-        wsHelper.rawPost('verifyEmail', [email: email, token: verificationCode])
+    void verifyEmail(String email, String verificationCode, String password, String firstName = 'Skills', String lastName = 'Test') {
+        wsHelper.rawPost('verifyEmail', [email: email, token: verificationCode, password: password, firstName: firstName, lastName: lastName])
     }
 
     String getUserName() {
