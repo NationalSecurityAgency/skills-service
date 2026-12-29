@@ -29,6 +29,8 @@ import org.springframework.transaction.annotation.Transactional
 import org.springframework.util.unit.DataSize
 import org.springframework.web.multipart.MultipartFile
 import skills.auth.ProjectProxyAttachmentAccess
+import skills.auth.ProjectQuizAccess
+import skills.auth.UserAuthService
 import skills.auth.UserInfo
 import skills.auth.UserInfoService
 import skills.controller.exceptions.AttachmentValidator
@@ -39,8 +41,10 @@ import skills.controller.result.model.UploadAttachmentResult
 import skills.services.admin.InviteOnlyProjectService
 import skills.services.admin.UserCommunityService
 import skills.storage.model.Attachment
+import skills.storage.model.UserQuizAttempt
 import skills.storage.repos.AttachmentRepo
 import skills.storage.repos.SkillDefWithExtraRepo
+import skills.storage.repos.UserQuizAttemptRepo
 
 import java.util.regex.Pattern
 
@@ -69,6 +73,17 @@ class AttachmentService {
     @Lazy
     ProjectProxyAttachmentAccess projectProxyAttachmentAccess
 
+    @Autowired
+    @Lazy
+    ProjectQuizAccess projectQuizAccess
+
+    @Autowired
+    UserQuizAttemptRepo userQuizAttemptRepo
+
+    @Autowired
+    @Lazy
+    UserAuthService userAuthService
+
     @Value('${skills.config.allowedAttachmentMimeTypes}')
     List<MediaType> allowedAttachmentMimeTypes;
 
@@ -79,7 +94,8 @@ class AttachmentService {
     UploadAttachmentResult saveAttachment(MultipartFile file,
                                           String projectId,
                                           String quizId,
-                                          String skillId) {
+                                          String skillId,
+                                          Integer quizAttemptId = null) {
         boolean isAtLeastOneIdPresent = !StringUtils.isBlank(projectId) || !StringUtils.isBlank(quizId) || !StringUtils.isBlank(skillId);
         SkillsValidator.isTrue(isAtLeastOneIdPresent,
                 "Attachment must be associated to either a projectId or a quizId or a skillId");
@@ -98,6 +114,7 @@ class AttachmentService {
                 userId: userId,
                 projectId: projectId,
                 quizId: quizId,
+                quizAttemptId: quizAttemptId,
                 skillId: skillId)
         attachment.setContent(BlobProxy.generateProxy(file.inputStream, file.size))
         persistAttachment(attachment);
@@ -175,6 +192,7 @@ class AttachmentService {
 
     private void validateCurrentUserCanReadSourceAttachment(Attachment attachment, String action = 'copy') {
         UserInfo caller = userInfoService.currentUser
+        authorizeQuizAnswerAttachment(attachment, caller)
         if (caller?.proxied && !projectProxyAttachmentAccess.canReadSource(caller, attachment.uuid)) {
             throw new AccessDeniedException('The source attachment is outside the project token scope')
         }
@@ -195,12 +213,28 @@ class AttachmentService {
         }
     }
 
+    private void authorizeQuizAnswerAttachment(Attachment attachment, UserInfo caller) {
+        if (attachment.quizAttemptId == null) {
+            return
+        }
+        UserQuizAttempt attempt = userQuizAttemptRepo.findById(attachment.quizAttemptId.longValue()).orElse(null)
+        if (!attempt || !caller?.username ||
+                (!caller.username.equalsIgnoreCase(attempt.userId) && !userAuthService.canReviewQuiz(caller, attachment.quizId))) {
+            throw new AccessDeniedException('Access is denied')
+        }
+        projectQuizAccess.authorizeAttempt(caller, attachment.quizId, attempt)
+        if (userCommunityService.isUserCommunityOnlyQuiz(attachment.quizId) && !userCommunityService.isUserCommunityMember(caller.username)) {
+            throw new AccessDeniedException('Access is denied')
+        }
+    }
 
     @Transactional
-    Attachment copyAttachmentWithNewUuid(Attachment attachment, String newProjectId = null, String newQuizId = null, String skillId = null) {
+    Attachment copyAttachmentWithNewUuid(Attachment attachment, String newProjectId = null, String newQuizId = null, String skillId = null,
+                                         Integer quizAttemptId = null) {
         validateCurrentUserCanReadSourceAttachment(attachment)
         validateUCRules(attachment, newProjectId, newQuizId, skillId)
         Attachment res = constructNewAttachmentWithNewUuid(attachment, newProjectId, newQuizId, skillId)
+        res.quizAttemptId = quizAttemptId
         persistAttachment(res)
         return res
     }
@@ -232,6 +266,15 @@ class AttachmentService {
         return attachmentRepo.findByUuid(uuid)
     }
 
+    @Transactional(readOnly = true)
+    Attachment getAttachmentForDownload(String uuid) {
+        Attachment attachment = attachmentRepo.findByUuid(uuid)
+        if (attachment) {
+            authorizeQuizAnswerAttachment(attachment, userInfoService.currentUser)
+        }
+        return attachment
+    }
+
     @Transactional
     Integer deleteGlobalBadgeAttachments(String globalBadgeId) {
         return attachmentRepo.deleteBySkillIdAndProjectIdIsNull(globalBadgeId)
@@ -255,7 +298,7 @@ class AttachmentService {
                     boolean onlyDestSkillId = skillId && (!projectId && !quizId)
                     boolean isOnlyDestSkillIdDifferent = onlyDestSkillId && (attachment.quizId || attachment.projectId || (attachment.skillId && attachment.skillId?.equalsIgnoreCase(skillId)))
 
-                    if (isProjDifferent || isQuizDifferent || isSkillDifferent || isOnlyDestSkillIdDifferent) {
+                    if (attachment.quizAttemptId != null || isProjDifferent || isQuizDifferent || isSkillDifferent || isOnlyDestSkillIdDifferent) {
                         // skill id will be updated later in the stack
                         // cannot set it here as skill was not saved yet
                         Attachment newAttachment = copyAttachmentWithNewUuid(attachment, projectId, quizId, doNotSaveSkillId ? null : skillId)
@@ -303,6 +346,7 @@ class AttachmentService {
     @Transactional
     CopyAttachmentRes updateAttachmentsAttrsBasedOnUuidsInMarkdown(CopyAttachmentReq attachmentReq) {
         String newSkillId = attachmentReq.newSkillId ?: attachmentReq.originalSkillId
+        Integer destinationAttemptId = attachmentReq.attemptId > -1 ? attachmentReq.attemptId : null
         CopyAttachmentRes res = new CopyAttachmentRes(markdown: attachmentReq.markdown)
         if (res.markdown) {
             List<String> attachmentUuids = findAttachmentUuids(res.markdown)
@@ -347,12 +391,15 @@ class AttachmentService {
                             || attachmentRepo.isAttachmentInAnotherQuizTextInputAnswer(attachment.uuid, attachmentReq.answerAttemptId)
                     }
 
-                    if (isBetweenDomains || isProjDifferent || isQuizDifferent || isSkillDifferent || isOnlyDestSkillIdDifferent) {
+                    boolean isAttemptDifferent = attachment.quizAttemptId != null && attachment.quizAttemptId != destinationAttemptId
+                    if (isBetweenDomains || isProjDifferent || isQuizDifferent || isSkillDifferent || isOnlyDestSkillIdDifferent || isAttemptDifferent) {
                         // skill id will be updated later in the stack
                         // cannot set it here as skill was not saved yet
-                        Attachment newAttachment = copyAttachmentWithNewUuid(attachment, attachmentReq.projectId, attachmentReq.quizId, newSkillId)
+                        Attachment newAttachment = copyAttachmentWithNewUuid(attachment, attachmentReq.projectId, attachmentReq.quizId, newSkillId, destinationAttemptId)
                         res.markdown = res.markdown.replace("(/api/download/${attachment.uuid})", "(/api/download/${newAttachment.uuid})")
                         res.updated = true
+                    } else if (attachment.quizAttemptId != null) {
+                        authorizeQuizAnswerAttachment(attachment, userInfoService.currentUser)
                     }
 
                     // only override if skill is not already set

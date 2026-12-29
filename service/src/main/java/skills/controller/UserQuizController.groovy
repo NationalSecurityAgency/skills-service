@@ -22,10 +22,12 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.data.domain.PageRequest
 import org.springframework.http.MediaType
 import org.springframework.web.bind.annotation.*
+import org.springframework.web.multipart.MultipartFile
 import skills.auth.UserInfoService
 import skills.auth.aop.AdminOrApproverGetRequestUsersOnlyWhenUserIdSupplied
 import skills.controller.result.model.RequestResult
 import skills.controller.result.model.TableResult
+import skills.controller.result.model.UploadAttachmentResult
 import skills.controller.result.model.UserGradedQuizQuestionsResult
 import skills.quizLoading.QuizRunService
 import skills.quizLoading.model.*
@@ -84,6 +86,15 @@ class UserQuizController {
         String userId = userInfoService.getUserName(quizReportAnswerReq?.userId, true, quizReportAnswerReq?.idType);
         quizRunService.reportQuestionAnswer(userId, quizId, attemptId, answerId, quizReportAnswerReq)
         return RequestResult.success()
+    }
+
+    @RequestMapping(value = "/quizzes/{quizId}/attempt/{attemptId}/answers/{answerId}/upload", method = [RequestMethod.POST, RequestMethod.PUT], produces = "application/json")
+    UploadAttachmentResult uploadQuizAnswerAttachment(@PathVariable("quizId") String quizId,
+                                                      @PathVariable("attemptId") Integer attemptId,
+                                                      @PathVariable("answerId") Integer answerId,
+                                                      @RequestParam("file") MultipartFile file) {
+        String userId = userInfoService.getUserName(null)
+        return quizRunService.uploadAnswerAttachment(userId, quizId, attemptId, answerId, file)
     }
 
     @RequestMapping(value = "/quizzes/{quizId}/attempt/{quizAttempId}/complete", method = [RequestMethod.POST, RequestMethod.PUT], produces = "application/json")

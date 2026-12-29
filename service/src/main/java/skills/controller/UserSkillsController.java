@@ -791,7 +791,7 @@ class UserSkillsController {
                          @RequestParam(name = "alwaysReturnContentDispositionForPdf", required = false, defaultValue = "false") Boolean alwaysReturnContentDispositionForPdf,
                          @RequestHeader(value = "Range", required = false) String rangeHeader,
                          HttpServletResponse response) {
-        Attachment attachment = attachmentService.getAttachment(uuid);
+        Attachment attachment = attachmentService.getAttachmentForDownload(uuid);
         if (attachment == null) {
             throw new SkillException("Attachment for uuid [" + uuid + "] does not exist");
         }

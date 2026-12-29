@@ -116,6 +116,40 @@ describe('Description Quiz Attachments Tests', () => {
         cy.validateAttachmentInDb('quiz_id', 'quiz1')
     });
 
+    it('a learner waits for an attachment upload before submitting an Input Text answer', () => {
+        const learner = 'quiz-learner@skills.org'
+        cy.viewport(1400, 1000)
+        cy.createQuizDef(1)
+        cy.createTextInputQuestionDef(1, 1)
+        cy.register(learner, 'password')
+        cy.logout()
+        cy.login(learner)
+
+        cy.visit('/progress-and-rankings/quizzes/quiz1')
+        cy.get('[data-cy="startQuizAttempt"]').should('be.enabled').click()
+        const answerSelector = '[data-cy="question_1"] [data-cy="textInputAnswer"]'
+        cy.get(`${answerSelector} [data-cy="markdownEditorInput"]`).type('See my supporting file.')
+        cy.get('[data-cy="completeQuizBtn"]').should('be.enabled')
+
+        let releaseUpload
+        const uploadGate = new Cypress.Promise((resolve) => { releaseUpload = resolve })
+        cy.intercept('POST', '/api/quizzes/quiz1/attempt/*/answers/*/upload', (req) => {
+            req.continue(() => uploadGate)
+        })
+        cy.get(`${answerSelector} ${attachmentBtnSelector}`).click()
+        cy.get(`${answerSelector} input[type=file]`).selectFile('cypress/attachments/test-pdf.pdf', { force: true })
+        cy.get('[data-cy="completeQuizBtn"]').should('be.disabled')
+        cy.then(() => { releaseUpload() })
+
+        cy.clickCompleteQuizBtn()
+        cy.get('[data-cy="quizRequiresGradingMsg"]').should('be.visible')
+
+        cy.loginAsAdminUser()
+        cy.visit('/administrator/quizzes/quiz1/grading')
+        cy.get(`[data-cy="gradeBtn_${learner}"]`).should('be.enabled').click()
+        cy.contains('[data-cy="answer_1displayText"] a[href^="/api/download/"]', 'test-pdf.pdf').should('be.visible')
+    })
+
     it('attachments are not enabled for quiz text-based questions grading input', () => {
         cy.viewport(1400, 1000)
         cy.createQuizDef(1);

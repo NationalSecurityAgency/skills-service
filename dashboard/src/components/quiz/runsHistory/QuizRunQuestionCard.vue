@@ -18,6 +18,7 @@ import { computed, ref } from 'vue'
 import MarkdownText from '@/common-components/utilities/markdown/MarkdownText.vue';
 import SelectCorrectAnswer from '@/components/quiz/testCreation/SelectCorrectAnswer.vue';
 import QuestionType from '@/skills-display/components/quiz/QuestionType.js';
+import { useQuizAttachmentDownload } from '@/skills-display/services/UseQuizAttachmentDownload.js';
 import SkillsOverlay from "@/components/utils/SkillsOverlay.vue";
 import { useTimeUtils } from "@/common-components/utilities/UseTimeUtils.js";
 import {useAppConfig} from "@/common-components/stores/UseAppConfig.js";
@@ -41,6 +42,7 @@ const appConfig = useAppConfig()
 const timeUtils = useTimeUtils();
 
 const answerText = ref(props.question.answers[0].answer)
+const { attachmentDownloadError, downloadQuizAttachment } = useQuizAttachmentDownload()
 
 const isSingleChoiceType = computed(() => {
   return props.question.questionType === QuestionType.SingleChoice;
@@ -170,10 +172,14 @@ const onGradeOverridden = (res) => {
           <div v-if="isRatingType" class="flex">
             <Rating class="flex-initial py-4 px-6" v-model="surveyScore" :stars="numberOfStars" readonly :cancel="false"/>
           </div>
-          <div v-if="isTextInputType" class="border border-surface-300 dark:border-surface-500 rounded-border p-4 w-full" data-cy="TextInputAnswer">
+          <div v-if="isTextInputType" class="border border-surface-300 dark:border-surface-500 rounded-border p-4 w-full" data-cy="TextInputAnswer"
+               @click.capture="downloadQuizAttachment" @auxclick.capture="downloadQuizAttachment">
             <MarkdownText
                 :text="answerText"
                 :instance-id="`${question.id}_answer`"/>
+            <Message v-if="attachmentDownloadError" severity="error" :closable="false" class="mt-2">
+              {{ attachmentDownloadError }}
+            </Message>
           </div>
 
           <div v-if="isMatchingType">

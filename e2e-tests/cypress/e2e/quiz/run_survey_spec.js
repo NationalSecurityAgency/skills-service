@@ -331,18 +331,19 @@ describe('Client Display Survey Tests', () => {
 
             cy.get('[data-cy="question_1"] [data-cy="questionsText"]').contains('This is a question # 1')
 
-            cy.get('[data-cy="question_1"] [data-cy="textInputAnswer"]').type('jabberwocky')
+            const answerInput = '[data-cy="question_1"] [data-cy="textInputAnswer"] .toastui-editor-contents[contenteditable="true"]'
+            cy.get(answerInput).type('jabberwocky')
             cy.get('[data-cy="question_1"] [data-cy="descriptionError"]').contains('Answer to question #1 - paragraphs may not contain jabberwocky')
 
             cy.clickCompleteQuizBtn()
             cy.get('[data-cy="question_1"] [data-cy="descriptionError"]').contains('Answer to question #1 - paragraphs may not contain jabberwocky')
             cy.get('[data-cy="questionErrors"]').contains('Answer to question #1 - paragraphs may not contain jabberwocky')
 
-            cy.get('[data-cy="question_1"] [data-cy="textInputAnswer"]').clear().type('a')
+            cy.get(answerInput).type('{selectall}{backspace}a')
             cy.get('[data-cy="question_1"] [data-cy="descriptionError"]').should('not.be.visible')
             cy.get('[data-cy="questionErrors"]').should('not.exist')
 
-            cy.get('[data-cy="question_1"] [data-cy="textInputAnswer"]').type('some jabberwocky some')
+            cy.get(answerInput).type('some jabberwocky some')
             cy.get('[data-cy="question_1"] [data-cy="descriptionError"]').contains('Answer to question #1 - paragraphs may not contain jabberwocky')
             cy.get('[data-cy="questionErrors"]').contains('Answer to question #1 - paragraphs may not contain jabberwocky')
         });

@@ -54,6 +54,8 @@ class Attachment {
 
     String quizId;
 
+    Integer quizAttemptId;
+
     String skillId;
 
     @CreatedDate

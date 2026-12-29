@@ -16,8 +16,8 @@
 import axios from 'axios'
 
 export const useExportUtil = () => {
-  const ajaxDownload = (url, params) => {
-    return axios.get(url, { params, responseType: 'blob' }).then((response) => {
+  const ajaxDownload = (url, params, config = {}) => {
+    return axios.get(url, { ...config, params, responseType: 'blob' }).then((response) => {
       // response.data
       // create file link in browser's memory
       const href = URL.createObjectURL(response.data);
