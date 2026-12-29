@@ -106,6 +106,25 @@ class OAuth2UserConverterServiceSpec extends Specification {
         providerId << ['github', 'gitlab']
     }
 
+    def "#providerId rejects malformed OAuth account ID [#accountId]"() {
+        OAuth2User user = createOAuth2User('email', [
+                id: accountId, name: 'Example Learner', login: 'learner', username: 'learner', email: 'learner@example.org',
+        ])
+
+        when:
+        service.convert(providerId, user)
+
+        then:
+        OAuth2AuthenticationException exception = thrown()
+        exception.error.errorCode == 'invalid_user_info_response'
+        exception.error.description == "The ${providerId} profile must contain a numeric account ID"
+
+        where:
+        [providerId, accountId] << [['github', 'gitlab'], [
+                false, [value: 123], 0, -1, 1.5, '', ' 123 ', '0123', '123abc',
+        ]].combinations()
+    }
+
     def "#providerId keeps profile claims separate from the OIDC account identifier"() {
         Map<String, Object> attributes = [
                 iss: 'https://accounts.example.org',
