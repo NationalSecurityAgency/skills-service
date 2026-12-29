@@ -142,7 +142,7 @@ class InviteOnlyProjectAuthorizationManager implements AuthorizationManager<Requ
         if (grantedAuthority.getRole().roleName == RoleName.ROLE_SUPER_DUPER_USER) {
             return true
         }
-        return projectId.equalsIgnoreCase(grantedAuthority.role.projectId) &&
+        return AuthUtils.matchesResourceId(projectId, grantedAuthority.role.projectId) &&
                 grantedAuthority.role.roleName in [RoleName.ROLE_PRIVATE_PROJECT_USER, RoleName.ROLE_PROJECT_ADMIN, RoleName.ROLE_PROJECT_APPROVER]
     }
 }

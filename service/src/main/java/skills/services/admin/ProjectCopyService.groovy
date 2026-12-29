@@ -917,6 +917,7 @@ class ProjectCopyService {
 
     @Profile
     private void validate(ProjectRequest projectRequest) {
+        IdFormatValidator.validateAsciiId(projectRequest.projectId, 'Project ID', projectRequest.projectId)
         if (!userInfoService.isCurrentUserASuperDuperUser()){
             createdResourceLimitsValidator.validateNumProjectsCreated(userInfoService.getCurrentUserId())
         }

@@ -39,9 +39,9 @@ class ServiceValidatorHelper {
     @Autowired
     AdminGroupDefRepo adminGroupDefRepo
 
-    void validateProjectIdDoesNotExist(String projectId) {
+    void validateProjectIdDoesNotExist(String projectId, Integer currentProjectRefId = null) {
         ProjDef idExist = projDefRepo.findByProjectIdIgnoreCase(projectId)
-        if (idExist) {
+        if (idExist && idExist.id != currentProjectRefId) {
             throw new SkillException("Project with id [${projectId}] already exists! Sorry!", projectId, null, ErrorCode.ConstraintViolation)
         }
     }
@@ -53,9 +53,9 @@ class ServiceValidatorHelper {
         }
     }
 
-    void validateQuizIdDoesNotExist(String quizId) {
+    void validateQuizIdDoesNotExist(String quizId, Integer currentQuizRefId = null) {
         QuizDef idExist = quizDefRepo.findByQuizIdIgnoreCase(quizId)
-        if (idExist) {
+        if (idExist && idExist.id != currentQuizRefId) {
             throw new SkillQuizException("Quiz with id [${quizId}] already exists! Sorry!", quizId, ErrorCode.ConstraintViolation)
         }
     }

@@ -18,16 +18,26 @@ package skills.services
 import groovy.transform.CompileStatic
 import org.apache.commons.lang3.StringUtils
 import skills.controller.exceptions.ErrorCode
+import skills.controller.exceptions.SkillException
+import skills.controller.exceptions.SkillsValidator
+
+import java.util.regex.Pattern
 
 @CompileStatic
 class IdFormatValidator {
+    private static final Pattern ASCII_ID = Pattern.compile('[A-Za-z0-9_]+')
+
+    static void validateAsciiId(String id, String label, String projectId = null) {
+        SkillsValidator.isTrue(id != null && ASCII_ID.matcher(id).matches() && !id.equalsIgnoreCase('undefined'),
+                "${label} must contain only ASCII letters, digits, and underscores and must not be 'undefined'.", projectId)
+    }
 
     static void validate(String id, Boolean allowPercent=false) {
         if (id?.equalsIgnoreCase("undefined")) {
-            throw new skills.controller.exceptions.SkillException("Bad Id [$id] - this is not an allowed value.", null, null, ErrorCode.BadParam)
+            throw new SkillException("Bad Id [$id] - this is not an allowed value.", null, null, ErrorCode.BadParam)
         }
         if (!isAlphanumericOrUnderscoreOrPercent(id, allowPercent)) {
-            throw new skills.controller.exceptions.SkillException("Bad Id [$id] - must be alpha numeric - no spaces or special characters.")
+            throw new SkillException("Bad Id [$id] - must be alpha numeric - no spaces or special characters.")
         }
     }
 

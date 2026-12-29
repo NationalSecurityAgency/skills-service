@@ -175,6 +175,7 @@ class AdminGroupService {
             adminGroupDef.protectedCommunityEnabled = adminGroupDefRequest.enableProtectedUserCommunity
             log.debug("Updated admin group [{}]", adminGroupDef)
         } else {
+            IdFormatValidator.validateAsciiId(adminGroupDefRequest.adminGroupId, 'Admin Group ID')
             serviceValidatorHelper.validateAdminGroupIdDoesNotExist(adminGroupDefRequest.adminGroupId)
             serviceValidatorHelper.validateAdminGroupNameDoesNotExist(adminGroupDefRequest.name, adminGroupDefRequest.adminGroupId)
             adminGroupDef = new AdminGroupDef(

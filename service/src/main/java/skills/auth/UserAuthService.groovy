@@ -265,46 +265,22 @@ class UserAuthService {
     }
 
     private static boolean shouldAddRole(UserRole userRole, RequestAttributes requestAttributes) {
-        boolean shouldAddRole = true
-        if (userRole.roleName == RoleName.ROLE_PROJECT_ADMIN) {
-            shouldAddRole = false
-            String projectId = requestAttributes.projectId
-            if (requestAttributes.projectId && userRole.projectId && projectId.equalsIgnoreCase(userRole.projectId)) {
-                shouldAddRole = true
-            }
+        if (userRole.roleName in [RoleName.ROLE_PROJECT_ADMIN, RoleName.ROLE_PRIVATE_PROJECT_USER]) {
+            return requestAttributes.isAllowedProject(userRole)
         }
         if (userRole.roleName == RoleName.ROLE_PROJECT_APPROVER) {
-            shouldAddRole = ApproverRoleDecider.shouldGrantApproverRole(requestAttributes, userRole)
+            return ApproverRoleDecider.shouldGrantApproverRole(requestAttributes, userRole)
         }
         if (userRole.roleName == RoleName.ROLE_QUIZ_ADMIN) {
-            shouldAddRole = false
-            String quizId = requestAttributes.quizId
-            if (quizId && userRole.quizId && quizId.equalsIgnoreCase(userRole.quizId)) {
-                shouldAddRole = true
-            }
+            return AuthUtils.matchesResourceId(requestAttributes.quizId, userRole.quizId)
         }
         if (userRole.roleName == RoleName.ROLE_ADMIN_GROUP_OWNER) {
-            shouldAddRole = false
-            String adminGroupId = requestAttributes.adminGroupId
-            if (adminGroupId && userRole.adminGroupId && adminGroupId.equalsIgnoreCase(userRole.adminGroupId)) {
-                shouldAddRole = true
-            }
-        }
-        if (userRole.roleName == RoleName.ROLE_PRIVATE_PROJECT_USER) {
-            shouldAddRole = false
-            String projectId = requestAttributes.projectId
-            if (projectId && userRole.projectId && projectId.equalsIgnoreCase(userRole.projectId)) {
-                shouldAddRole = true
-            }
+            return AuthUtils.matchesResourceId(requestAttributes.adminGroupId, userRole.adminGroupId)
         }
         if (userRole.roleName == RoleName.ROLE_GLOBAL_BADGE_ADMIN) {
-            shouldAddRole = false
-            String globalBadgeId = requestAttributes.globalBadgeId
-            if (globalBadgeId && userRole.globalBadgeId && globalBadgeId.equalsIgnoreCase(userRole.globalBadgeId)) {
-                shouldAddRole = true
-            }
+            return AuthUtils.matchesResourceId(requestAttributes.globalBadgeId, userRole.globalBadgeId)
         }
-        return shouldAddRole
+        return true
     }
 
     @Transactional(readOnly = true)
