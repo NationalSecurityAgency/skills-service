@@ -22,8 +22,7 @@ import {useAppConfig} from "@/common-components/stores/UseAppConfig.js";
 import {useLog} from "@/components/utils/misc/useLog.js";
 import {useSkillsDisplayAttributesState} from "@/skills-display/stores/UseSkillsDisplayAttributesState.js";
 import {useSkillsDisplayInfo} from "@/skills-display/UseSkillsDisplayInfo.js";
-
-const signupPath = `${import.meta.env.BASE_URL}verify-email`.toLowerCase()
+import { isEmailLinkPage } from '@/router/EmailLinkTokens.js'
 
 export const useMatomoSupport = defineStore('matomoSupport', () => {
 
@@ -38,6 +37,12 @@ export const useMatomoSupport = defineStore('matomoSupport', () => {
     const initialized = ref(false)
     const isSkillsClient = ref(false)
     const skillsClientProjectId = ref(null)
+    let resumeAfterEmailLink
+
+    const onEmailLinkPage = (location) => {
+        const browserPath = window.location.pathname.slice(import.meta.env.BASE_URL.length - 1)
+        return isEmailLinkPage(location.path) || isEmailLinkPage(browserPath)
+    }
 
     const userId = computed(() => {
         if (log.isTraceEnabled()) {
@@ -73,6 +78,17 @@ export const useMatomoSupport = defineStore('matomoSupport', () => {
 
     const init = (conf = {}) => {
         if (isEnabled.value && !initialized.value) {
+            if (onEmailLinkPage(route)) {
+                if (!resumeAfterEmailLink) {
+                    resumeAfterEmailLink = router.afterEach((to, _from, failure) => {
+                        if (failure || onEmailLinkPage(to)) return
+                        resumeAfterEmailLink()
+                        resumeAfterEmailLink = undefined
+                        if (conf.isSkillsClient || authState.isAuthenticated) init(conf)
+                    })
+                }
+                return
+            }
             if (appConfig.matomoSiteId === null || appConfig.matomoSiteId === undefined) {
                 throw new Error('matomoSiteId is required when matomoUrl is set')
             }
@@ -111,10 +127,7 @@ export const useMatomoSupport = defineStore('matomoSupport', () => {
     }
 
     const trackPageView = (toPath) => {
-        const browserPath = window.location.pathname.toLowerCase()
-        if (toPath.name === 'EmailVerifiedConfirmation' || browserPath === signupPath || browserPath.startsWith(`${signupPath}/`)) {
-            return
-        }
+        if (onEmailLinkPage(toPath)) return
         if (isEnabled.value && initialized.value) {
             const _paq = window._paq = window._paq || [];
             const customUrl = isSkillsClient.value ? buildLink(toPath.path) : window.location

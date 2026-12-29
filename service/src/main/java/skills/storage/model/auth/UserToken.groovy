@@ -19,7 +19,7 @@ import groovy.transform.ToString
 
 import jakarta.persistence.*
 
-@ToString
+@ToString(excludes = 'token')
 @Table(name="user_token")
 @Entity
 class UserToken implements Serializable {

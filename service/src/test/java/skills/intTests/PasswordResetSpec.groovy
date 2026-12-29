@@ -32,6 +32,7 @@ import org.springframework.web.client.RestTemplate
 import org.springframework.web.client.HttpClientErrorException
 import skills.auth.UserAuthService
 import skills.auth.UserInfo
+import skills.controller.exceptions.RestExceptionHandler
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.EmailUtils
 import skills.intTests.utils.RestTemplateWrapper
@@ -44,6 +45,7 @@ import skills.storage.model.auth.UserToken
 import skills.storage.repos.PasswordResetTokenRepo
 import skills.storage.repos.UserAttrsRepo
 import skills.storage.repos.UserRepo
+import skills.utils.LoggerHelper
 import skills.utils.WaitFor
 import spock.lang.IgnoreIf
 
@@ -119,8 +121,35 @@ class PasswordResetSpec extends DefaultIntSpec {
         def msg =emails[0]
         msg.recipients[0].toString() == "randomuser@skills.org"
         msg.subj == "SkillTree Password Reset"
-        msg.html.contains('href="http://localhost:' + localPort + '/reset-password/')
+        msg.html.contains('href="http://localhost:' + localPort + '/reset-password#')
+        msg.plainText.contains("http://localhost:${localPort}/reset-password#")
         msg.fromEmail[0] == "resetspec@skilltreetests"
+    }
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def 'malformed email authentication submissions do not log or echo the request body'() {
+        LoggerHelper logs = new LoggerHelper(RestExceptionHandler)
+        String fixture = 'privateEmailAuthFixture'
+        HttpHeaders headers = new HttpHeaders()
+        headers.contentType = MediaType.APPLICATION_JSON
+        HttpEntity<String> request = new HttpEntity<>(fixture, headers)
+
+        when:
+        template.postForEntity("http://localhost:${localPort}/${endpoint}", request, String)
+
+        then:
+        HttpClientErrorException rejected = thrown()
+        rejected.statusCode == HttpStatus.BAD_REQUEST
+        rejected.responseBodyAsString.contains('Invalid request body')
+        !rejected.responseBodyAsString.contains(fixture)
+        logs.logEvents*.formattedMessage.any { it.contains('Invalid email authentication request body') }
+        logs.logEvents.every { !it.formattedMessage.contains(fixture) && !it.throwableProxy }
+
+        cleanup:
+        logs.stop()
+
+        where:
+        endpoint << ['performPasswordReset', 'verifyEmail']
     }
 
     @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
@@ -384,7 +413,7 @@ class PasswordResetSpec extends DefaultIntSpec {
 
         WaitFor.wait { greenMail.getReceivedMessages().length > 0 }
         def email = EmailUtils.getEmail(greenMail, 0)
-        def match = email.html =~ /href=".*\/reset-password\/([^"]+)"/
+        def match = email.html =~ /href=".*\/reset-password#([^"]+)"/
         String token = match[0][1]
 
         when:
@@ -451,7 +480,7 @@ class PasswordResetSpec extends DefaultIntSpec {
 
         WaitFor.wait { greenMail.getReceivedMessages().length > 0 }
         def email = EmailUtils.getEmail(greenMail, 0)
-        def match = email.html =~ /href=".*\/reset-password\/([^"]+)"/
+        def match = email.html =~ /href=".*\/reset-password#([^"]+)"/
         String token = match[0][1]
         Thread.currentThread().sleep(500) //wait for token to become invalid
 

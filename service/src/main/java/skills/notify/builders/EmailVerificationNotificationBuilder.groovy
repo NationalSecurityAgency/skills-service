@@ -42,19 +42,12 @@ class EmailVerificationNotificationBuilder implements NotificationEmailBuilder {
         def parsed = jsonSlurper.parseText(notification.encodedParams)
         String verificationUrl = "${parsed.publicUrl}verify-email#${parsed.token}"
         Context context = buildThymeleafContext(parsed, formatParams, verificationUrl)
-        try {
-            String htmlBody = thymeleafTemplateEngine.process(VERIFY_EMAIL_TEMPLATE, context)
-            String plainText = buildPlainText(parsed, formatParams, verificationUrl)
-            return new Res(
-                    subject: "Please verify your email address",
-                    html: htmlBody,
-                    plainText: plainText,
-                    userIdsAreEmailAdresses: true,
-            )
-        } catch(Exception e) {
-            e.printStackTrace()
-            throw e
-        }
+        return new Res(
+                subject: "Please verify your email address",
+                html: thymeleafTemplateEngine.process(VERIFY_EMAIL_TEMPLATE, context),
+                plainText: buildPlainText(parsed, formatParams, verificationUrl),
+                userIdsAreEmailAdresses: true,
+        )
     }
 
     private Context buildThymeleafContext(Object parsed, Formatting formatting, String verificationUrl) {

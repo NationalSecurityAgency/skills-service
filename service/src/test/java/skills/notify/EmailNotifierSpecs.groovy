@@ -18,6 +18,7 @@ package skills.notify
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.dao.DataIntegrityViolationException
+import org.slf4j.LoggerFactory
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.EmailUtils
 import skills.settings.EmailSettingsService
@@ -52,6 +53,28 @@ class EmailNotifierSpecs extends DefaultIntSpec {
         skillsService.isRoot()
         email = userAttrsRepo.findByUserIdIgnoreCase(skillsService.userName).email
         assert email
+    }
+
+    def 'delivery errors for authentication emails do not log message content'() {
+        LoggerHelper logs = new LoggerHelper(EmailNotifier)
+        DispatchState dispatch = new DispatchState(wrappedLog: LoggerFactory.getLogger(EmailNotifier))
+        Notification notification = new Notification(id: 123, type: type.name())
+
+        when:
+        boolean delivered = dispatch.doWithErrHandling(notification) {
+            throw new IllegalStateException('private-email-link-fixture')
+        }
+
+        then:
+        !delivered
+        logs.logEvents*.formattedMessage.any { it.contains('Failed to send notification with id [123]') }
+        logs.logEvents.every { !it.formattedMessage.contains('private-email-link-fixture') && !it.throwableProxy }
+
+        cleanup:
+        logs.stop()
+
+        where:
+        type << [Notification.Type.PasswordReset, Notification.Type.VerifyEmail]
     }
 
     def "send email"() {

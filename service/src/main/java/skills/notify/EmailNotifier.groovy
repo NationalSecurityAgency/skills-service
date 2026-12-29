@@ -180,7 +180,7 @@ class EmailNotifier implements Notifier {
                     userIds = [notification.userId]
                 }
 
-                NotificationEmailBuilder.Res emailRes = notificationEmailBuilderManager.build(notification, formatting)
+                NotificationEmailBuilder.Res emailRes = buildEmail(notification, formatting)
                 assert notification.userId?.size() > 0
 
                 if (PatternsUtil.isValidEmail(emailRes.replyToEmail)) {
@@ -235,6 +235,17 @@ class EmailNotifier implements Notifier {
         if (dispatchState.count > 0 || dispatchState.errCount > 0) {
             int seconds = stopWatch.getTime(TimeUnit.SECONDS)
             log.info("${prependToLogs}Dispatched [${dispatchState.count}] notification(s) with [${dispatchState.errCount}] error(s) in [${seconds}] seconds")
+        }
+    }
+
+    private NotificationEmailBuilder.Res buildEmail(Notification notification, Formatting formatting) {
+        try {
+            return notificationEmailBuilderManager.build(notification, formatting)
+        } catch (Exception e) {
+            if (notification.authenticationEmail) {
+                throw new IllegalStateException("Failed to render notification [${notification.id}] of type [${notification.type}] (${e.class.simpleName})")
+            }
+            throw e
         }
     }
 

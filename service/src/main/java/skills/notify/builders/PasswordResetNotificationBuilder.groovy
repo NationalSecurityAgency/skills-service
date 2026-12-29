@@ -40,44 +40,36 @@ class PasswordResetNotificationBuilder implements NotificationEmailBuilder {
     @Override
     Res build(Notification notification, Formatting formatParams) {
         def parsed = jsonSlurper.parseText(notification.encodedParams)
-        Context context = buildThymeleafContext(parsed, formatParams)
-        try {
-            String htmlBody = thymeleafTemplateEngine.process(PASSWORD_RESET_TEMPLATE, context)
-            String plainText = buildPlainText(parsed, formatParams)
-            return new Res(
-                    subject: "SkillTree Password Reset",
-                    html: htmlBody,
-                    plainText: plainText,
-                    userIdsAreEmailAdresses: true,
-            )
-        } catch(Exception e) {
-            e.printStackTrace()
-            throw e
-        }
+        String resetUrl = "${parsed.publicUrl}reset-password#${parsed.token}"
+        Context context = buildThymeleafContext(parsed, formatParams, resetUrl)
+        return new Res(
+                subject: "SkillTree Password Reset",
+                html: thymeleafTemplateEngine.process(PASSWORD_RESET_TEMPLATE, context),
+                plainText: buildPlainText(parsed, formatParams, resetUrl),
+                userIdsAreEmailAdresses: true,
+        )
     }
 
-    private Context buildThymeleafContext(Object parsed, Formatting formatting) {
+    private Context buildThymeleafContext(Object parsed, Formatting formatting, String resetUrl) {
         Context templateContext = new Context()
         templateContext.setVariable("recipientName", parsed.recipientName)
-        templateContext.setVariable("publicUrl", parsed.publicUrl)
-        templateContext.setVariable("email", parsed.email)
+        templateContext.setVariable("resetUrl", resetUrl)
         templateContext.setVariable("validTime", parsed.validTime)
         templateContext.setVariable("senderName", parsed.senderName)
-        templateContext.setVariable("token", parsed.token)
         templateContext.setVariable("htmlHeader", formatting.htmlHeader)
         templateContext.setVariable("htmlFooter", formatting.htmlFooter)
 
         return templateContext
     }
 
-    private String buildPlainText(Object parsed, Formatting formatting) {
+    private String buildPlainText(Object parsed, Formatting formatting, String resetUrl) {
 
         String pt = """
 Hi ${parsed.recipientName},
                 
 You have requested a password reset. Please use the link below to reset your password. The link will be valid for ${parsed.validTime}.
 
-${parsed.publicUrl}reset-password/${parsed.token}
+${resetUrl}
 
 Regards,
 ${parsed.senderName} at SkillTree
