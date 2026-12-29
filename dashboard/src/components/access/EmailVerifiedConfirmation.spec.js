@@ -15,21 +15,37 @@
  */
 import { flushPromises, mount } from '@vue/test-utils';
 import { Field } from 'vee-validate';
+import { createPinia, setActivePinia } from 'pinia';
 import { expect, it, vi } from 'vitest';
+import { createMemoryHistory, createRouter } from 'vue-router';
 import AccessService from './AccessService.js';
 import EmailVerifiedConfirmation from './EmailVerifiedConfirmation.vue';
+import { captureSignupToken, useEmailVerificationInfo } from './UseEmailVerificationInfo.js';
 
 vi.mock('./AccessService.js', () => ({ default: { completeSignup: vi.fn().mockResolvedValue({ success: true }) } }));
-vi.mock('vue-router', () => ({ useRouter: () => ({ replace: vi.fn() }) }));
 vi.mock('@/common-components/stores/UseAppConfig.js', () => ({
   useAppConfig: () => ({ maxFirstNameLength: 40, minPasswordLength: 8, maxPasswordLength: 40 }),
 }));
-vi.mock('./UseEmailVerificationInfo.js', () => ({ useEmailVerificationInfo: () => ({}) }));
+
+const createSignupRouter = () => {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ name: 'EmailVerifiedConfirmation', path: '/verify-email/:token?/:email?', component: EmailVerifiedConfirmation }],
+  });
+  router.beforeEach(captureSignupToken);
+  return router;
+};
 
 it('asks the mailbox owner to choose a password before completing signup', async () => {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const router = createSignupRouter();
+  await router.push('/verify-email#signup-token');
+  expect(router.currentRoute.value.fullPath).toBe('/verify-email');
+
   const wrapper = mount(EmailVerifiedConfirmation, {
-    props: { token: 'signup-token' },
     global: {
+      plugins: [pinia, router],
       stubs: {
         AccessPageCard: { template: '<section><slot /></section>' },
         SkillsTextInput: {
@@ -57,4 +73,14 @@ it('asks the mailbox owner to choose a password before completing signup', async
     token: 'signup-token', firstName: 'Verified', lastName: 'Learner', password: 'new-password',
   }));
   expect(wrapper.get('[data-cy="emailConfirmation"]').text()).toContain('Sign in with the password you just chose.');
+});
+
+it('removes old path-based tokens without making them available to the form', async () => {
+  setActivePinia(createPinia());
+  const router = createSignupRouter();
+
+  await router.push('/verify-email/retired-token');
+
+  expect(router.currentRoute.value.fullPath).toBe('/verify-email');
+  expect(useEmailVerificationInfo().takeSignupToken()).toBe('');
 });

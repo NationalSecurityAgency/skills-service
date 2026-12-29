@@ -19,6 +19,15 @@ import { defineStore } from 'pinia'
 export const useEmailVerificationInfo = defineStore('useEmailVerificationInfo', () => {
     const emailVal = ref('')
     const reasonVal = ref('')
+    let signupToken = ''
+    const setSignupToken = (token) => {
+        signupToken = token
+    }
+    const takeSignupToken = () => {
+        const token = signupToken
+        signupToken = ''
+        return token
+    }
     const setEmail = (newEmail) => {
         emailVal.value = newEmail
     }
@@ -33,6 +42,15 @@ export const useEmailVerificationInfo = defineStore('useEmailVerificationInfo', 
         email,
         setEmail,
         reason,
-        setReason
+        setReason,
+        setSignupToken,
+        takeSignupToken
     }
 })
+
+export const captureSignupToken = (to) => {
+    if (to.name === 'EmailVerifiedConfirmation' && (to.hash || to.params.token)) {
+        useEmailVerificationInfo().setSignupToken(to.hash.slice(1))
+        return { name: 'EmailVerifiedConfirmation', params: { token: '', email: '' }, replace: true }
+    }
+}

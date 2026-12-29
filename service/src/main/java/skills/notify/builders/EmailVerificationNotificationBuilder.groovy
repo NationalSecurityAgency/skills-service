@@ -40,7 +40,7 @@ class EmailVerificationNotificationBuilder implements NotificationEmailBuilder {
     @Override
     Res build(Notification notification, Formatting formatParams) {
         def parsed = jsonSlurper.parseText(notification.encodedParams)
-        String verificationUrl = "${parsed.publicUrl}verify-email/${parsed.token}"
+        String verificationUrl = "${parsed.publicUrl}verify-email#${parsed.token}"
         Context context = buildThymeleafContext(parsed, formatParams, verificationUrl)
         try {
             String htmlBody = thymeleafTemplateEngine.process(VERIFY_EMAIL_TEMPLATE, context)

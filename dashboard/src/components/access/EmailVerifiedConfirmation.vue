@@ -26,10 +26,7 @@ import { useEmailVerificationInfo } from '@/components/access/UseEmailVerificati
 const router = useRouter();
 const appConfig = useAppConfig();
 const emailVerificationInfo = useEmailVerificationInfo();
-const props = defineProps({
-  token: { type: String, required: true },
-  email: { type: String, default: '' },
-});
+const token = emailVerificationInfo.takeSignupToken();
 
 const error = ref('');
 const completed = ref(false);
@@ -45,12 +42,12 @@ const { meta, handleSubmit, isSubmitting } = useForm({
 const completeSignup = handleSubmit(async ({ firstName, lastName, password }) => {
   error.value = '';
   try {
-    await AccessService.completeSignup({ token: props.token, firstName, lastName, password });
+    await AccessService.completeSignup({ token, firstName, lastName, password });
     completed.value = true;
   } catch (err) {
     const { errorCode, explanation } = err.response?.data ?? {};
     if (errorCode === 'InvalidEmailVerificationToken' || errorCode === 'UserTokenExpired') {
-      emailVerificationInfo.setEmail(props.email);
+      emailVerificationInfo.setEmail('');
       emailVerificationInfo.setReason(errorCode === 'UserTokenExpired' ? errorCode : 'GeneralError');
       await router.replace({ name: 'RequestEmailVerification' });
       return;
@@ -70,6 +67,10 @@ const completeSignup = handleSubmit(async ({ firstName, lastName, password }) =>
       <router-link class="inline-block no-underline" :to="{ name: 'Login' }">
         <SkillsButton data-cy="loginPage" icon="fas fa-sign-in-alt" label="Sign in" outlined />
       </router-link>
+    </div>
+    <div v-else-if="!token">
+      <p class="my-4 text-gray-600">This signup link is no longer available. Request a new link to finish creating your account.</p>
+      <router-link class="font-semibold text-blue-700 underline" :to="{ name: 'RequestAccount' }">Request a new signup link</router-link>
     </div>
     <form v-else class="mt-4 flex flex-col gap-2 text-left" @submit="completeSignup">
       <p class="mb-2 leading-[1.7] text-gray-600">Enter your name and choose a password to confirm your email and complete signup.</p>

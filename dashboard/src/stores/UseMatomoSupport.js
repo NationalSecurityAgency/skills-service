@@ -23,6 +23,8 @@ import {useLog} from "@/components/utils/misc/useLog.js";
 import {useSkillsDisplayAttributesState} from "@/skills-display/stores/UseSkillsDisplayAttributesState.js";
 import {useSkillsDisplayInfo} from "@/skills-display/UseSkillsDisplayInfo.js";
 
+const signupPath = `${import.meta.env.BASE_URL}verify-email`.toLowerCase()
+
 export const useMatomoSupport = defineStore('matomoSupport', () => {
 
     const router = useRouter()
@@ -109,6 +111,10 @@ export const useMatomoSupport = defineStore('matomoSupport', () => {
     }
 
     const trackPageView = (toPath) => {
+        const browserPath = window.location.pathname.toLowerCase()
+        if (toPath.name === 'EmailVerifiedConfirmation' || browserPath === signupPath || browserPath.startsWith(`${signupPath}/`)) {
+            return
+        }
         if (isEnabled.value && initialized.value) {
             const _paq = window._paq = window._paq || [];
             const customUrl = isSkillsClient.value ? buildLink(toPath.path) : window.location

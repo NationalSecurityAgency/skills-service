@@ -77,6 +77,7 @@ import ResetNotSupportedPage from '@/components/access/ResetNotSupportedPage.vue
 import RequestAccount from '@/components/access/RequestAccount.vue'
 import UserAgreement from '@/components/access/UserAgreement.vue'
 import EmailVerificationSent from '@/components/access/EmailVerificationSent.vue'
+import { captureSignupToken } from '@/components/access/UseEmailVerificationInfo.js'
 import EmailVerifiedConfirmation from '@/components/access/EmailVerifiedConfirmation.vue'
 import RequestEmailVerification from '@/components/access/RequestEmailVerification.vue'
 import AdminGroupPage from '@/components/access/groups/AdminGroupPage.vue'
@@ -219,10 +220,9 @@ const routes = [
     },
   },
   {
-    path: '/verify-email/:token/:email?',
+    path: '/verify-email/:token?/:email?',
     name: 'EmailVerifiedConfirmation',
     component: EmailVerifiedConfirmation,
-    props: true,
     meta: {
       requiresAuth: false,
       announcer: {
@@ -1085,6 +1085,7 @@ const constructRouter = () => {
     history,
     routes: actualRoutes
   })
+  router.beforeEach(captureSignupToken)
 
   if (isSkillsClient) {
     // override resolve to build the proper deep links to the parent for when users right-click and copy URL or open in new tab/window

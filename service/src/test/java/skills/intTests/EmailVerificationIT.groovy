@@ -421,7 +421,7 @@ class EmailVerificationIT extends DefaultIntSpec {
         notificationsRepo.count() == 0
         initialMessage.recipients == [email]
         initialMessage.plainText.contains(signupLink)
-        signupLink == "http://localhost:${localPort}/verify-email/${token}"
+        signupLink == "http://localhost:${localPort}/verify-email#${token}"
 
         when:
         PendingFormSignup pending = pendingSignupRepo.findById(email).orElseThrow()
@@ -763,7 +763,7 @@ class EmailVerificationIT extends DefaultIntSpec {
         RestTemplateWrapper anonymous = new RestTemplateWrapper()
 
         when:
-        ResponseEntity<String> page = anonymous.getForEntity("http://localhost:${localPort}/verify-email/${token}", String)
+        ResponseEntity<String> page = anonymous.getForEntity(URI.create("http://localhost:${localPort}/verify-email#${token}"), String)
         ResponseEntity<String> incomplete = anonymous.postForEntity("http://localhost:${localPort}/verifyEmail",
                 [token: token, firstName: 'First', lastName: 'Learner'], String)
 
@@ -775,11 +775,11 @@ class EmailVerificationIT extends DefaultIntSpec {
     }
 
     private static List<String> getTokenFromEmail(EmailUtils.EmailRes email) {
-        return [email.recipients.first(), URI.create(getSignupLink(email)).path.tokenize('/').last()]
+        return [email.recipients.first(), URI.create(getSignupLink(email)).fragment]
     }
 
     private static String getSignupLink(EmailUtils.EmailRes email) {
-        Matcher href = email.html =~ /href="([^"]+\/verify-email\/[^"\/]+)"/
+        Matcher href = email.html =~ /href="([^"]+\/verify-email#[^"\/]+)"/
         return href[0][1]
     }
 
