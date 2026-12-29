@@ -59,8 +59,7 @@ import skills.services.quiz.QuizDefService
 import skills.services.quiz.QuizRoleService
 import skills.services.quiz.QuizSettingsService
 import skills.services.slides.QuizSlidesService
-import skills.services.userActions.DashboardAction
-import skills.services.userActions.DashboardItem
+import skills.services.userActions.DashboardActionFilters
 import skills.services.userActions.UserActionsHistoryService
 import skills.services.video.QuizVideoService
 import skills.storage.model.UserQuizAttempt
@@ -552,11 +551,11 @@ class QuizController {
                 null,
                 quizId,
                 null,
-                itemFilter? DashboardItem.valueOf(itemFilter) : null,
+                DashboardActionFilters.parseQuizItemFilter(itemFilter, quizId),
                 userFilter ? URLDecoder.decode(userFilter, StandardCharsets.UTF_8) : null,
                 null,
                 itemIdFilter ? URLDecoder.decode(itemIdFilter, StandardCharsets.UTF_8) : null,
-                actionFilter ? DashboardAction.valueOf(actionFilter) : null)
+                DashboardActionFilters.parseQuizActionFilter(actionFilter, quizId))
     }
 
     @RequestMapping(value = "/{quizId}/dashboardActions/filterOptions", method = RequestMethod.GET, produces = MediaType.APPLICATION_JSON_VALUE)

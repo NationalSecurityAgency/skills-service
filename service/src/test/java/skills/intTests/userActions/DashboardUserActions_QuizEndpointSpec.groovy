@@ -260,4 +260,25 @@ class DashboardUserActions_QuizEndpointSpec extends DefaultIntSpec {
         0     | 1    | "[limit] must be > 0"
     }
 
+    def "quiz user actions reject unsupported filter value - #filterName: #filterValue"() {
+        def q1 = QuizDefFactory.createQuiz(1)
+        skillsService.createQuizDef(q1)
+
+        when:
+        skillsService.wsHelper.adminGet("/quiz-definitions/${q1.quizId}/dashboardActions?limit=10&page=1&orderBy=created&ascending=true&${filterName}=${filterValue}".toString())
+
+        then:
+        SkillsClientException e = thrown(SkillsClientException)
+        e.httpStatus == HttpStatus.BAD_REQUEST
+        e.resBody.contains('"errorCode":"BadParam"')
+        e.resBody.contains(expectedMessage)
+        e.resBody.contains("\"quizId\":\"${q1.quizId}\"")
+
+        where:
+        filterName     | filterValue | expectedMessage
+        "itemFilter"   | "NotAnItem" | "Unsupported itemFilter value, provided=[NotAnItem]"
+        "itemFilter"   | "project"   | "Unsupported itemFilter value, provided=[project]"
+        "actionFilter" | "NotAnAct"  | "Unsupported actionFilter value, provided=[NotAnAct]"
+        "actionFilter" | "create"    | "Unsupported actionFilter value, provided=[create]"
+    }
 }
