@@ -235,7 +235,7 @@ class RootController {
     @DeleteMapping('/deleteRoot/{userId}')
     void deleteRoot(@PathVariable('userId') String userId) {
         SkillsValidator.isTrue(accessSettingsStorageService.getRootAdminCount() > 1, 'At least one root user must exist at all times! Deleting another user will cause no root users to exist!')
-        accessSettingsStorageService.deleteRoot(userId?.toLowerCase())
+        accessSettingsStorageService.deleteRoot(userId?.toLowerCase(Locale.ROOT))
         projAdminService.unpinAllProjectsForRootUser(userId)
     }
 
@@ -271,7 +271,7 @@ class RootController {
                     @PathVariable("roleName") RoleName roleName) {
         String userId = pathUserId ?: queryUserId
         SkillsValidator.isNotBlank(userId, 'User Id')
-        userId = userId.toLowerCase()
+        userId = userId.toLowerCase(Locale.ROOT)
         if (roleName == RoleName.ROLE_SUPER_DUPER_USER) {
             deleteRoot(userId)
             projAdminService.unpinAllProjectsForRootUser(userId)
@@ -493,7 +493,7 @@ class RootController {
                 throw new SkillException("User [$userKey] does not exist")
             }
         } else {
-            return userKey
+            return userKey?.toLowerCase(Locale.ROOT)
         }
     }
 

@@ -76,7 +76,7 @@ class GlobalBadgeRoleService {
         ensureValidRole(roleName, badgeResult.badgeId)
         String userId = userNameService.normalizeUserId(userIdParam)
         String currentUser = userInfoService.getCurrentUserId()
-        if (currentUser?.toLowerCase() == userId?.toLowerCase()) {
+        if (currentUser?.toLowerCase(Locale.ROOT) == userId?.toLowerCase(Locale.ROOT)) {
             throw new SkillException("Cannot add roles to myself. userId=[${userId}]", ErrorCode.AccessDenied)
         }
         Boolean addingAsLocalAdmin = adminGroupId == null && roleName == RoleName.ROLE_GLOBAL_BADGE_ADMIN;
@@ -102,12 +102,12 @@ class GlobalBadgeRoleService {
     void deleteGlobalBadgeAdminRole(String userIdParam, String badgeId, RoleName roleName) {
         GlobalBadgeResult badgeResult = findGlobalBadgeResult(badgeId)
         ensureValidRole(roleName, badgeResult.badgeId)
-        String userId = userIdParam?.toLowerCase()
+        String userId = userIdParam?.toLowerCase(Locale.ROOT)
         String currentUser = userInfoService.getCurrentUserId()
         Integer numberOfOwners = userRoleRepo.countUserRolesByGlobalBadgeId(badgeId, [RoleName.ROLE_GLOBAL_BADGE_ADMIN, RoleName.ROLE_SUPER_DUPER_USER])
         Boolean canDeleteSelf = numberOfOwners > 1
 
-        if (currentUser?.toLowerCase() == userId?.toLowerCase() && !canDeleteSelf) {
+        if (currentUser?.toLowerCase(Locale.ROOT) == userId && !canDeleteSelf) {
             throw new SkillException("Cannot delete roles for myself when there are no other admins. userId=[${userId}], globalBadgeName=[${badgeResult.name}]", ErrorCode.AccessDenied)
         }
         accessSettingsStorageService.deleteGlobalBadgeAdminUserRole(userId, badgeResult.badgeId, roleName)

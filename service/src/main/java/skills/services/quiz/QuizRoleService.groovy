@@ -67,7 +67,7 @@ class QuizRoleService {
         ensureValidRole(roleName, quizDef.quizId)
         String userId = userNameService.normalizeUserId(userIdParam)
         String currentUser = userInfoService.getCurrentUserId()
-        if (currentUser?.toLowerCase() == userId?.toLowerCase()) {
+        if (currentUser?.toLowerCase(Locale.ROOT) == userId?.toLowerCase(Locale.ROOT)) {
             throw new SkillQuizException("Cannot add roles to myself. userId=[${userId}]", quizId, ErrorCode.AccessDenied)
         }
         Boolean addingAsLocalAdmin = adminGroupId == null && roleName == RoleName.ROLE_QUIZ_ADMIN;
@@ -98,13 +98,13 @@ class QuizRoleService {
     void deleteQuizRole(String userIdParam, String quizId, RoleName roleName) {
         QuizDef quizDef = findQuizDef(quizId)
         ensureValidRole(roleName, quizDef.quizId)
-        String userId = userIdParam?.toLowerCase()
+        String userId = userIdParam?.toLowerCase(Locale.ROOT)
         String currentUser = userInfoService.getCurrentUserId()
 
         Integer numberOfAdmins = userRoleRepo.countUserRolesByQuizIdAndUserRoles(quizId, [RoleName.ROLE_QUIZ_ADMIN, RoleName.ROLE_SUPER_DUPER_USER])
         Boolean canDeleteSelf = numberOfAdmins > 1
 
-        if (currentUser?.toLowerCase() == userId?.toLowerCase() && !canDeleteSelf) {
+        if (currentUser?.toLowerCase(Locale.ROOT) == userId && !canDeleteSelf) {
             throw new SkillQuizException("Cannot delete roles for myself when there are no other admins. userId=[${userId}]", quizId, ErrorCode.AccessDenied)
         }
         accessSettingsStorageService.deleteQuizUserRole(userId, quizDef.quizId, roleName)
