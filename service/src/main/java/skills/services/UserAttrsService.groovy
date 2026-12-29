@@ -61,12 +61,12 @@ class UserAttrsService {
 
         if (!userAttrs) {
             // no userAttrs existed, creating for the first time
-            userAttrs = new UserAttrs(userId: userId?.toLowerCase(), userIdForDisplay: userId)
+            userAttrs = new UserAttrs(userId: userId?.toLowerCase(), userIdForDisplay: userId, userTagsLastUpdated: new Date(0))
             updateUserAttrs = true
-            updateUserTags = true
+            updateUserTags = userInfo.userTags != null
         } else {
             updateUserAttrs = shouldUpdateUserAttrs(userInfo, userAttrs)
-            updateUserTags = shouldUpdateUserTags(userAttrs)
+            updateUserTags = userInfo.userTags != null && shouldUpdateUserTags(userAttrs)
 
             if (log.isTraceEnabled()) {
                 use(TimeCategory) {

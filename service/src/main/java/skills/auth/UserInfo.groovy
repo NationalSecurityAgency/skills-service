@@ -44,7 +44,8 @@ class UserInfo implements UserDetails {
     boolean legacyProjectToken = false
     boolean emailVerified = false
     String proxyingSystemId
-    Map<String, Object> userTags = [:]
+    // Null means the source did not supply tags; an empty map explicitly clears them.
+    Map<String, Object> userTags
 
     // These tokens can take quizzes within their project scope, including eligible cross-project skills,
     // and view their own results in Skills Display.

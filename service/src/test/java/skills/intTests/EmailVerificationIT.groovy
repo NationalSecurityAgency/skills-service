@@ -278,7 +278,7 @@ class EmailVerificationIT extends DefaultIntSpec {
     }
 
     @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
-    def 'refreshing learner attributes during a progress lookup preserves email verification'() {
+    def 'a progress lookup preserves learner tags and email verification'() {
         String email = getRandomUsers(1, false).first().concat('@user.org')
         String password = 'registration-password'
         userAuthService.createUser(new UserInfo(username: email, email: email, emailVerified: true,
@@ -289,6 +289,7 @@ class EmailVerificationIT extends DefaultIntSpec {
         UserAttrs attrs = userAttrsRepo.findByUserIdIgnoreCase(email)
         attrs.userTagsLastUpdated = new Date() - 1
         userAttrsRepo.save(attrs)
+        userTagRepo.save(new UserTag(userId: email, key: 'community', value: 'member'))
 
         when:
         Map summary = learner.getSkillsSummaryForCurrentUser(project.projectId)
@@ -297,8 +298,9 @@ class EmailVerificationIT extends DefaultIntSpec {
         summary.projectId == project.projectId
         login(email, password).statusCode == HttpStatus.OK
         UserAttrs refreshed = userAttrsRepo.findByUserIdIgnoreCase(email)
-        refreshed.userTagsLastUpdated.after(attrs.userTagsLastUpdated)
+        refreshed.userTagsLastUpdated == attrs.userTagsLastUpdated
         refreshed.emailVerified == 'true'
+        userTagRepo.findAllByUserIdAndKey(email, 'community')*.value == ['member']
     }
 
     @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
