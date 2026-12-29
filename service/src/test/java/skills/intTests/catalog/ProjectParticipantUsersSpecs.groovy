@@ -28,6 +28,7 @@ import skills.services.userActions.DashboardAction
 import skills.services.userActions.DashboardItem
 import skills.storage.model.ProjectParticipation
 import skills.storage.model.ProjectParticipation.BackfillStatus
+import skills.storage.model.UserAttrs
 import skills.storage.model.UserTag
 import skills.storage.repos.ProjectParticipationRepo
 import skills.storage.repos.UserTagRepo
@@ -143,6 +144,32 @@ class ProjectParticipantUsersSpecs extends CatalogIntSpec {
         outOfRangePage.totalCount == 2
         outOfRangePage.data == []
         [fullPage, emptyFirstPage, outOfRangePage]*.totalPoints == [200, 200, 200]
+    }
+
+    def "project user pagination sorts by display ID with user ID as the tie-breaker"() {
+        Map fixture = nativeFixture()
+        String projectId = fixture.project.projectId
+        List<String> users = getRandomUsers(3).sort(false)
+        List<String> displayIds = ['Alpha', 'Zulu', 'Alpha']
+        users.eachWithIndex { String user, int index ->
+            createService(user).initializeProjectProgress(projectId)
+            UserAttrs attrs = userAttrsRepo.findByUserIdIgnoreCase(user)
+            attrs.userIdForDisplay = displayIds[index]
+            userAttrsRepo.save(attrs)
+        }
+
+        when:
+        List<Map> pages = (1..2).collect { int page -> skillsService.getProjectUsers(projectId, 2, page, 'userIdForDisplay', ascending) }
+        List<Map> rows = pages.collectMany { it.data }
+
+        then:
+        pages*.count == [3, 3]
+        pages.collect { it.data.size() } == [2, 1]
+        rows*.userId == (ascending ? [users[0], users[2], users[1]] : [users[1], users[0], users[2]])
+        rows*.userIdForDisplay == (ascending ? ['Alpha', 'Alpha', 'Zulu'] : ['Zulu', 'Alpha', 'Alpha'])
+
+        where:
+        ascending << [true, false]
     }
 
     def "project name tag and positive progress filters match Excel including small and zero totals"() {
