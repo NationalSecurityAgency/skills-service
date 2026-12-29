@@ -213,12 +213,15 @@ class EmailVerificationIT extends DefaultIntSpec {
 
     @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
     def 'only the password chosen at email confirmation can sign in'() {
-        String email = getRandomUsers(1, false).first().concat('+signup@user.org')
+        Locale originalLocale = Locale.getDefault()
+        Locale.setDefault(Locale.forLanguageTag('tr-TR'))
+        String email = getRandomUsers(1, false).first().concat('+istanbul@user.org')
+        String signupAddress = email.toUpperCase(Locale.ROOT)
         String initialPassword = 'registration-password'
         String verifiedPassword = 'verified-password'
 
         when:
-        ResponseEntity<String> signup = createAccount(email.toUpperCase(Locale.ROOT), 'New', 'User', initialPassword, email)
+        ResponseEntity<String> signup = createAccount(signupAddress, 'New', 'User', initialPassword, email)
 
         then:
         signup.statusCode == HttpStatus.OK
@@ -246,6 +249,10 @@ class EmailVerificationIT extends DefaultIntSpec {
         then:
         learner.getCurrentUser().userId == email
         learner.getCurrentUser().first == 'Verified'
+        login(signupAddress, verifiedPassword).statusCode == HttpStatus.OK
+
+        cleanup:
+        Locale.setDefault(originalLocale)
     }
 
     @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })

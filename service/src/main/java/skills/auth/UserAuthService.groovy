@@ -115,7 +115,7 @@ class UserAuthService {
         RequestAttributes requestAttributes = AuthUtils.getRequestAttributes()
         User user = userRepository.findByUserId(userId?.toLowerCase())
         if (user) {
-            UserAttrs userAttrs = userAttrsRepo.findByUserIdIgnoreCase(userId?.toLowerCase())
+            UserAttrs userAttrs = userAttrsRepo.findUserAttrsByUserTableRefId(user.id)
             userInfo = createUserInfo(user, userAttrs, requestAttributes)
             if (verifyEmailAddresses) {
                 userInfo.accountNonLocked = userInfo.emailVerified

@@ -51,6 +51,8 @@ import skills.services.VerifiedFormSignupService
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 
+import static skills.auth.AuthUtils.normalizeLocalUserId
+
 //@Conditional(SecurityConfiguration.FormAuth)
 @RestController
 @RequestMapping("/")
@@ -99,9 +101,9 @@ class CreateAccountController {
         if (verifyEmailAddresses) {
             SkillsValidator.isTrue(VerifiedFormSignupService.isSignupEmail(signup.email),
                     'A single valid email address is required for signup')
-            String email = signup.email.toLowerCase(Locale.ROOT)
+            String email = normalizeLocalUserId(signup.email)
             // Validate before looking up an account so a rejected signup does not reveal whether the ID exists.
-            SkillsValidator.isTrue(signup.username == null || signup.username.toLowerCase(Locale.ROOT) == email,
+            SkillsValidator.isTrue(signup.username == null || normalizeLocalUserId(signup.username) == email,
                     'The user ID must match the signup email address')
             SkillsValidator.isTrue(!oauth2UserConverterService?.hasReservedUserIdSuffix(email),
                     'User ID ends with a suffix reserved for OAuth sign-in')
@@ -109,7 +111,7 @@ class CreateAccountController {
             return RequestResult.success()
         }
         UserInfo userInfo = toUserInfo(signup)
-        if (userAuthService.userExists(userInfo.username)) {
+        if (userAuthService.userExists(normalizeLocalUserId(userInfo.username))) {
             log.info("ignoring account creation request for an existing user")
             return RequestResult.success()
         }
@@ -166,6 +168,7 @@ class CreateAccountController {
         if (!userInfo.usernameForDisplay) {
             userInfo.usernameForDisplay = userInfo.username
         }
+        userInfo.username = normalizeLocalUserId(userInfo.username)
     }
 
     // used only for OAuth and PKI

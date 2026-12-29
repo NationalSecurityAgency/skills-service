@@ -79,6 +79,10 @@ class AuthUtils {
 
     static final String QUIZ_TOKEN_PROJECT = AuthUtils.name + '.quizTokenProject'
 
+    static String normalizeLocalUserId(String userId) {
+        return userId?.toLowerCase(Locale.ROOT)
+    }
+
     static String getProjectIdForProtection(HttpServletRequest request) {
         return getPathVariable(request, 'projectId', PROJECT_PROTECTION_MATCHERS) ?: (String) request.getAttribute(QUIZ_TOKEN_PROJECT)
     }

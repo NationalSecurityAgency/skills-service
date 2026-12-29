@@ -37,6 +37,8 @@ import skills.storage.repos.PasswordResetTokenRepo
 import skills.utils.Expiration
 import skills.utils.ExpirationUtils
 
+import static skills.auth.AuthUtils.normalizeLocalUserId
+
 @Slf4j
 @Component
 @Conditional(SecurityMode.FormAuth)
@@ -102,7 +104,7 @@ class PasswordManagementService {
         }
 
         Notifier.NotificationRequest request = new Notifier.NotificationRequest(
-                userIds: [email],
+                userIds: [normalizeLocalUserId(email)],
                 type: notificationType,
                 keyValParams: [
                     recipientName            : name,

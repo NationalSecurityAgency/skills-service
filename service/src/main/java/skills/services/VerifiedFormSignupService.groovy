@@ -46,6 +46,8 @@ import skills.utils.PatternsUtil
 
 import java.time.Duration
 
+import static skills.auth.AuthUtils.normalizeLocalUserId
+
 @Component
 @Conditional(SecurityMode.FormAuth)
 class VerifiedFormSignupService {
@@ -100,7 +102,7 @@ class VerifiedFormSignupService {
             return
         }
         SkillsValidator.isTrue(featureService.isEmailVerificationFeatureEnabled(), 'Email verification is unavailable')
-        String email = address.toLowerCase(Locale.ROOT)
+        String email = normalizeLocalUserId(address)
         User existing = userRepo.findByUserId(email)
         UserAttrs attrs = existing ? userAttrsRepo.findUserAttrsByUserTableRefId(existing.id) : null
         if (oauth2UserConverterService.hasReservedUserIdSuffix(email) || !canCompleteSignup(email, existing, attrs)) {
@@ -127,7 +129,7 @@ class VerifiedFormSignupService {
             throw invalidLink()
         }
         PendingFormSignup signup = pendingSignupRepo.findByToken(request.token)
-        if (!signup || (request.email != null && signup.email != request.email.toLowerCase(Locale.ROOT))) {
+        if (!signup || (request.email != null && signup.email != normalizeLocalUserId(request.email))) {
             throw invalidLink()
         }
         if (!signup.expires.after(new Date())) {
@@ -174,7 +176,7 @@ class VerifiedFormSignupService {
         }
         return !existing.oidcIdentity && StringUtils.isNotBlank(existing.password) && attrs &&
                 !Boolean.parseBoolean(attrs.emailVerified) && isSignupEmail(attrs.email) &&
-                attrs.email.toLowerCase(Locale.ROOT) == email
+                normalizeLocalUserId(attrs.email) == email
     }
 
     private static SkillException invalidLink() {

@@ -39,6 +39,8 @@ import skills.storage.model.auth.UserToken
 import skills.storage.repos.UserAttrsRepo
 import skills.storage.repos.UserRepo
 
+import static skills.auth.AuthUtils.normalizeLocalUserId
+
 @Conditional(SecurityMode.FormAuth)
 @Slf4j
 @RestController()
@@ -68,9 +70,9 @@ class PasswordResetController {
 
     @PostMapping("resetPassword")
     RequestResult requestPasswordReset(@RequestPart("userId") String userId) {
-        log.info("requesting password reset for [${userId}]")
-        User user = userRepo.findByUserId(userId)
+        User user = userRepo.findByUserId(normalizeLocalUserId(userId))
         if (canResetPassword(user)) {
+            log.info('Requesting password reset for [{}]', user.userId)
             resetService.createResetPasswordTokenAndNotifyUser(user)
         }
         return RequestResult.success()
@@ -80,7 +82,7 @@ class PasswordResetController {
     @Transactional
     RequestResult resetPassword(@RequestBody PasswordReset reset) {
         UserToken token = resetService.loadToken(reset.resetToken)
-        if (!token || token.user.userId != reset.userId) {
+        if (!token || token.user.userId != normalizeLocalUserId(reset.userId)) {
             throw new SkillException("Supplied reset token is not for the specified user")
         }
         // Serialize password changes with token reissuance, other resets, and completion of legacy signup.
@@ -98,7 +100,7 @@ class PasswordResetController {
             throw new SkillException("Reset token has expired")
         }
 
-        log.info("reseting password for user [${reset.userId}]")
+        log.info('Resetting password for [{}]', token.user.userId)
         propsBasedValidator.validateMinStrLength(PublicProps.UiProp.minPasswordLength, "new_password", reset.password)
         propsBasedValidator.validateMaxStrLength(PublicProps.UiProp.maxPasswordLength, "new_password", reset.password)
 

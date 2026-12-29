@@ -237,6 +237,37 @@ class PasswordResetSpec extends DefaultIntSpec {
         login(email, 'original-password').statusCode == HttpStatus.UNAUTHORIZED
     }
 
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def 'signup and password reset treat letter I consistently in a Turkish JVM'() {
+        Locale originalLocale = Locale.getDefault()
+        Locale.setDefault(Locale.forLanguageTag('tr-TR'))
+        String email = getRandomUsers(1, false).first().concat('+istanbul@skills.org')
+        String signupAddress = email.toUpperCase(Locale.ROOT)
+
+        when:
+        ResponseEntity<String> signup = createAccount(signupAddress, 'Local', 'Learner', 'original-password')
+        Map request = rootSkillsService.requestPasswordReset(signupAddress)
+
+        then:
+        signup.statusCode == HttpStatus.OK
+        request.success
+        WaitFor.wait { greenMail.receivedMessages.length == 1 }
+
+        when:
+        EmailUtils.EmailRes message = EmailUtils.getEmail(greenMail)
+        UserToken token = passwordResetTokenRepo.findByUserIdAndType(email, PasswordManagementService.RESET_PW_TOKEN_TYPE)
+        Map result = rootSkillsService.wsHelper.rawPost('performPasswordReset',
+                [userId: signupAddress, password: 'changed-password', resetToken: token.token])
+
+        then:
+        message.recipients == [email]
+        result.success
+        login(signupAddress, 'changed-password').statusCode == HttpStatus.OK
+
+        cleanup:
+        Locale.setDefault(originalLocale)
+    }
+
     @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
     def "account creation without email verification does not disclose whether an account exists"() {
         String existingEmail = 'existing@skills.org'

@@ -305,7 +305,8 @@ class UserInfoController {
 
     @RequestMapping(value = "/users/validExistingDashboardUserId/{userId}", method = RequestMethod.GET, produces = "application/json")
     Boolean isValidExistingDashboardUserId(@PathVariable("userId") String userId) {
-        return userRepo.findByUserId(userId?.toLowerCase()) != null
+        String lookupId = authMode == AuthMode.FORM ? AuthUtils.normalizeLocalUserId(userId) : userId?.toLowerCase()
+        return userRepo.findByUserId(lookupId) != null
     }
 
     @DBUpgradeSafe
