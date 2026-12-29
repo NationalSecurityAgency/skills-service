@@ -34,10 +34,9 @@ import skills.storage.model.UserAttrs
 import skills.storage.model.auth.User
 import skills.storage.model.auth.UserToken
 import skills.storage.repos.PasswordResetTokenRepo
+import skills.storage.repos.UserAttrsRepo
 import skills.utils.Expiration
 import skills.utils.ExpirationUtils
-
-import static skills.auth.AuthUtils.normalizeLocalUserId
 
 @Slf4j
 @Component
@@ -53,6 +52,9 @@ class PasswordManagementService {
 
     @Autowired
     UserAttrsService attrsService
+
+    @Autowired
+    UserAttrsRepo userAttrsRepo
 
     @Autowired
     FeatureService featureService
@@ -74,7 +76,7 @@ class PasswordManagementService {
     @Transactional()
     void createResetPasswordTokenAndNotifyUser(User user) {
         attrsService.lockUser(user.userId)
-        UserAttrs attrs = attrsService.findByUserId(user.userId)
+        UserAttrs attrs = userAttrsRepo.findUserAttrsByUserTableRefId(user.id)
         UserToken token = tokenRepo.findByUserIdAndType(user.userId, RESET_PW_TOKEN_TYPE)
         Expiration expiration = getTokenExpiration()
         if (!token) {
@@ -104,7 +106,8 @@ class PasswordManagementService {
         }
 
         Notifier.NotificationRequest request = new Notifier.NotificationRequest(
-                userIds: [normalizeLocalUserId(email)],
+                userIds: [email],
+                userIdsAreEmailAddresses: true,
                 type: notificationType,
                 keyValParams: [
                     recipientName            : name,

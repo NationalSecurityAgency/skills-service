@@ -113,7 +113,7 @@ class EmailNotifier implements Notifier {
 
         List<String> batch = []
         notificationRequest.userIds.each { String userId ->
-            batch.add(userId.toLowerCase())
+            batch.add(notificationRequest.userIdsAreEmailAddresses ? userId : userId.toLowerCase())
             if (batch.size() == maxRecipients) {
                 saveNotification(new ArrayList(batch))
                 batch.clear()

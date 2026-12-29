@@ -260,7 +260,7 @@ class PasswordResetSpec extends DefaultIntSpec {
                 [userId: signupAddress, password: 'changed-password', resetToken: token.token])
 
         then:
-        message.recipients == [email]
+        message.recipients == [signupAddress]
         result.success
         login(signupAddress, 'changed-password').statusCode == HttpStatus.OK
 
