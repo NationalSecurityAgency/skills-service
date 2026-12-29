@@ -75,6 +75,8 @@ const quizInfo = ref({});
 const quizResult = ref(null);
 const quizAttemptId = ref(null);
 const reportAnswerPromises = ref({});
+const questionsUploadingAttachments = ref(new Set())
+const hasPendingAttachmentUploads = computed(() => questionsUploadingAttachments.value.size > 0)
 const saveError = ref('');
 const splashScreen = ref({
   show: false,
@@ -401,6 +403,7 @@ const initializeFormData = (copy) => {
   })
   checkIfAnswerChangedForValidation.reset()
   reportAnswerPromises.value = {}
+  questionsUploadingAttachments.value.clear()
   resetForm({ values: { questions: formQuestions }, errors: {} });
 }
 const updateSelectedAnswers = (questionSelectedAnswer) => {
@@ -429,7 +432,17 @@ const updateMatchedAnswer = (matchedAnswer) => {
     matchedAnswer.reportAnswerPromise.catch(() => {})
   }
 }
+const updateAttachmentUpload = (questionId, uploading) => {
+  if (uploading) {
+    questionsUploadingAttachments.value.add(questionId)
+  } else {
+    questionsUploadingAttachments.value.delete(questionId)
+  }
+}
 const completeTestRun = () => {
+  if (hasPendingAttachmentUploads.value || isSubmitting.value) {
+    return
+  }
   isAttemptAlreadyInProgress.value = true;
   submitTestRun()
 }
@@ -629,6 +642,8 @@ const onResize = (newWidth) => {
                   @selected-answer="updateSelectedAnswers"
                   @answer-matched="updateMatchedAnswer"
                   :quizComplete="!!quizResult"
+                  :quiz-submitting="isSubmitting"
+                  @attachment-uploading="updateAttachmentUpload(q.id, $event)"
                   @answer-text-changed="updateSelectedAnswers"
                   @fill-in-the-blank-changed="updateSelectedAnswers"/>
             </div>
@@ -637,13 +652,16 @@ const onResize = (newWidth) => {
           <QuizRunValidationWarnings v-if="!meta.valid && meta.touched && !quizResult?.gradedRes?.needsGrading" :errors-to-show="errorsToShow" />
           <Message v-if="saveError" severity="error" :closable="false" data-cy="quizSaveError">{{ saveError }}</Message>
 
+          <Message v-if="hasPendingAttachmentUploads && !quizResult" severity="info" :closable="false">
+            Wait for attachments to finish uploading before completing the {{ quizInfo.quizType.toLowerCase() }}.
+          </Message>
           <div v-if="!quizResult" class="text-left mt-8 flex flex-wrap">
             <SkillsOverlay :show="isCompleting" opacity="0.6">
               <SkillsButton severity="success" outlined
                             :label="`Complete ${quizInfo.quizType}`"
                             icon="fas fa-check-double"
                             @click="completeTestRun"
-                            :disabled="isCompleting"
+                            :disabled="isSubmitting || hasPendingAttachmentUploads"
                             :aria-label="`Done with ${quizInfo.quizType}`"
                             class="text-uppercase font-weight-bold skills-theme-btn"
                             data-cy="completeQuizBtn">

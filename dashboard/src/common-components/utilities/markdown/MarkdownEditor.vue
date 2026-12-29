@@ -134,7 +134,7 @@ const props = defineProps({
     }
   }
 })
-const emit = defineEmits(['value-changed'])
+const emit = defineEmits(['value-changed', 'attachment-uploading'])
 const themeHelper = useThemesHelper()
 const idForToastUIEditor = props.id || props.name
 //  build editor options
@@ -429,8 +429,9 @@ const allowedAttachmentMimeTypes = appConfig.allowedAttachmentMimeTypes
 
 const hasNewAttachment = ref(false)
 const byteFormat = useByteFormat()
+let activeAttachmentUploads = 0
 function attachFile(event) {
-  if (!props.allowAttachments) {
+  if (!props.allowAttachments || props.disabled) {
     return
   }
   const files = event?.dataTransfer?.files ? event?.dataTransfer?.files : event?.target?.files
@@ -444,15 +445,32 @@ function attachFile(event) {
       if (file.size <= maxAttachmentSize) {
         const data = new FormData()
         data.append('file', file)
+        activeAttachmentUploads += 1
+        if (activeAttachmentUploads === 1) {
+          emit('attachment-uploading', true)
+        }
         FileUploadService.upload(props.uploadUrl, data, (response) => {
-          addFileLink(response.data.href, response.data.filename)
-          fileInputRef.value.value = ''
+          if (toastuiEditor.value) {
+            addFileLink(response.data.href, response.data.filename)
+            // Publish the link before allowing the parent to submit, even if editor changes are debounced.
+            if (value.value !== fetchValue()) {
+              handleOnChange()
+            }
+          }
+          if (fileInputRef.value) {
+            fileInputRef.value.value = ''
+          }
         }, (err) => {
           const explanation = err?.response?.data?.explanation
           if (explanation) {
             attachmentError.value = `Error uploading file [${file.name}] - ${err?.response?.data?.explanation}`
           } else {
             attachmentError.value = `Error uploading file [${file.name}] - ${err?.message}`
+          }
+        }).finally(() => {
+          activeAttachmentUploads -= 1
+          if (activeAttachmentUploads === 0) {
+            emit('attachment-uploading', false)
           }
         })
       } else {

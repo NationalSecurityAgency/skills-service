@@ -42,10 +42,11 @@ const props = defineProps({
   validate: Function,
   userCommunity: String,
   quizComplete: Boolean,
+  quizSubmitting: Boolean,
 })
 
 const isLoading = ref(true);
-const emit = defineEmits(['answer-text-changed', 'selected-answer', 'answer-matched', 'fill-in-the-blank-changed'])
+const emit = defineEmits(['answer-text-changed', 'selected-answer', 'answer-matched', 'fill-in-the-blank-changed', 'attachment-uploading'])
 
 const appConfig = useAppConfig()
 
@@ -381,6 +382,8 @@ const updateAnswerOrder = (newOrder) => {
                              data-cy="textInputAnswer"
                              label="Answer"
                              @value-changed="textAnswerChanged"
+                             @attachment-uploading="emit('attachment-uploading', $event)"
+                             :disabled="quizSubmitting || quizComplete"
                              :show-label="false"
                              :name="fieldName"
                              :user-community="userCommunity"
