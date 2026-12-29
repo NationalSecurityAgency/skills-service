@@ -2407,6 +2407,13 @@ class SkillsService {
         String url = "/quizzes/${quizId}/attempt/${attemptId}/answers/${answerId}"
         return wsHelper.apiPost(url, params)
     }
+
+    Map uploadQuizAnswerAttachment(String quizId, Integer attemptId, Integer answerId, String filename, String contents) {
+        Resource file = GroovyToJavaByteUtils.toByteArrayResource(contents, filename)
+        String url = "/quizzes/${quizId}/attempt/${attemptId}/answers/${answerId}/upload"
+        return wsHelper.apiUpload(url, [file: file], true)
+    }
+
     def completeQuizAttempt(String quizId, Integer attemptId, String userId = null) {
         String url = "/quizzes/${quizId}/attempt/${attemptId}/complete"
         return wsHelper.apiPost(url, userId ? [userId : userId] : null)

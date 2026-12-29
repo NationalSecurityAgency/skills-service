@@ -31,6 +31,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionTemplate
+import org.springframework.web.multipart.MultipartFile
 import skills.PublicProps
 import skills.auth.ProjectQuizAccess
 import skills.auth.UserInfo
@@ -44,6 +45,7 @@ import skills.controller.result.model.MyQuizAttempt
 import skills.controller.result.model.QuizAttemptRowResult
 import skills.controller.result.model.QuizSkillResult
 import skills.controller.result.model.TableResult
+import skills.controller.result.model.UploadAttachmentResult
 import skills.quizLoading.model.*
 import skills.services.AccessSettingsStorageService
 import skills.services.CustomValidationResult
@@ -640,7 +642,15 @@ class QuizRunService {
     }
 
     @Transactional
-    void reportQuestionAnswer(String userId, String quizId, Integer quizAttemptId, Integer answerDefId, QuizReportAnswerReq quizReportAnswerReq) {
+    UploadAttachmentResult uploadAnswerAttachment(String userId, String quizId, Integer quizAttemptId, Integer answerDefId, MultipartFile file) {
+        UserQuizAttempt attempt = lockAndValidateAnswerAttempt(userId, quizId, quizAttemptId, answerDefId)
+        QuizValidator.isTrue(!shouldQuizBeFailed(attempt), "Deadline for [${quizAttemptId}] has expired", quizId)
+        QuizValidator.isTrue(getAnswerDefPartialInfo(quizId, answerDefId).questionType == QuizQuestionType.TextInput,
+                "Attachments can only be uploaded for Input Text questions", quizId)
+        return attachmentService.saveAttachment(file, null, quizId, null)
+    }
+
+    private UserQuizAttempt lockAndValidateAnswerAttempt(String userId, String quizId, Integer quizAttemptId, Integer answerDefId) {
         lockingService.lockUserQuizAttempt(quizAttemptId)
 
         if (!quizAttemptRepo.existsByUserIdAndIdAndQuizId(userId, quizAttemptId, quizId)) {
@@ -660,7 +670,12 @@ class QuizRunService {
         if (!quizAnswerRepo.doesAnswerBelongToQuizAttempt(quizAttemptId, answerDefId)) {
             throw new SkillQuizException("Provided answer id [${answerDefId}] does not exist for [${quizAttemptId}] quiz attempt", ErrorCode.BadParam)
         }
+        return attempt
+    }
 
+    @Transactional
+    void reportQuestionAnswer(String userId, String quizId, Integer quizAttemptId, Integer answerDefId, QuizReportAnswerReq quizReportAnswerReq) {
+        UserQuizAttempt attempt = lockAndValidateAnswerAttempt(userId, quizId, quizAttemptId, answerDefId)
         if (shouldQuizBeFailed(attempt)) {
             failQuizAttempt(userId, quizId, quizAttemptId)
             throw new SkillQuizException("Deadline for [${quizAttemptId}] has expired", ErrorCode.BadParam)

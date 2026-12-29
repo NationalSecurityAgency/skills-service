@@ -81,6 +81,52 @@ class QuizApi_AuthSpecs extends DefaultIntSpec {
         skillsClientException.httpStatus == HttpStatus.FORBIDDEN
     }
 
+    def "learner cannot upload an attachment to another learner's active quiz attempt"() {
+        Map quiz = QuizDefFactory.createQuiz(1)
+        skillsService.createQuizDef(quiz)
+        skillsService.createQuizQuestionDef(QuizDefFactory.createTextInputQuestion(1, 1))
+
+        List<String> users = getRandomUsers(2)
+        SkillsService owner = createService(users[0])
+        SkillsService otherLearner = createService(users[1])
+        Map attempt = owner.startQuizAttempt(quiz.quizId).body
+        Integer answerId = attempt.questions[0].answerOptions[0].id
+        long attachmentCount = attachmentRepo.count()
+
+        when:
+        otherLearner.uploadQuizAnswerAttachment(quiz.quizId, attempt.id, answerId, 'answer.pdf', 'Supporting evidence')
+
+        then:
+        SkillsClientException ex = thrown()
+        ex.httpStatus == HttpStatus.BAD_REQUEST
+        ex.message.contains("Provided attempt id [${attempt.id}] does not exist for")
+        attachmentRepo.count() == attachmentCount
+    }
+
+    def "learner cannot upload an attachment to their completed quiz attempt"() {
+        Map quiz = QuizDefFactory.createQuiz(1)
+        skillsService.createQuizDef(quiz)
+        skillsService.createQuizQuestionDef(QuizDefFactory.createTextInputQuestion(1, 1))
+
+        SkillsService learner = createService(getRandomUsers(1).first())
+        Map attempt = learner.startQuizAttempt(quiz.quizId).body
+        Integer answerId = attempt.questions[0].answerOptions[0].id
+        learner.reportQuizAnswer(quiz.quizId, attempt.id, answerId, [isSelected: true, answerText: 'My answer'])
+        learner.completeQuizAttempt(quiz.quizId, attempt.id)
+        skillsService.gradeAnswer(learner.userName, quiz.quizId, attempt.id, answerId, true)
+        assert learner.getCurrentUserSingleQuizAttempt(attempt.id).status == 'PASSED'
+        long attachmentCount = attachmentRepo.count()
+
+        when:
+        learner.uploadQuizAnswerAttachment(quiz.quizId, attempt.id, answerId, 'answer.pdf', 'Supporting evidence')
+
+        then:
+        SkillsClientException ex = thrown()
+        ex.httpStatus == HttpStatus.BAD_REQUEST
+        ex.message.contains("Provided attempt id [${attempt.id}] is not in progress")
+        attachmentRepo.count() == attachmentCount
+    }
+
     def "get quiz attempt info - user must project admin (in case skill-quiz association) OR quiz admin in order to supply user id - not authorized user"() {
         def quiz = QuizDefFactory.createQuiz(1, "Fancy Description")
         skillsService.createQuizDef(quiz)

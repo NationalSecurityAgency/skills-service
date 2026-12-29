@@ -164,10 +164,10 @@ class WSHelper {
         return multipartPost(url, params, throwException)
     }
 
-    def apiUpload(String endpoint, Map params = null) {
+    def apiUpload(String endpoint, Map params = null, boolean throwException = false) {
         String url = "${skillsService}/api${endpoint}"
         log.info("MULTIPART POST: {}", url)
-        return multipartPost(url, params)
+        return multipartPost(url, params, throwException)
     }
 
     def rootContextUpload(String endpoint, Map params = null) {

@@ -64,6 +64,7 @@ class ProjectProxyAuthorizationManager implements AuthorizationManager<RequestAu
     private static final RequestMatcher QUIZ_ATTEMPT_READ = PathPatternRequestMatcher.pathPattern('/api/quizAttempts/{attemptId}')
     private static final RequestMatcher QUIZ_ATTEMPT_WRITES = new OrRequestMatcher([
             '/api/quizzes/{quizId}/attempt', '/api/quizzes/{quizId}/attempt/{attemptId}/answers/{answerId}',
+            '/api/quizzes/{quizId}/attempt/{attemptId}/answers/{answerId}/upload',
             '/api/quizzes/{quizId}/attempt/{attemptId}/complete', '/api/quizzes/{quizId}/attempt/{attemptId}/fail',
     ].collectMany { String pattern ->
         [HttpMethod.POST, HttpMethod.PUT].collect { HttpMethod method -> (RequestMatcher) PathPatternRequestMatcher.pathPattern(method, pattern) }
