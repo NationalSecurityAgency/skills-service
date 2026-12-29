@@ -17,47 +17,58 @@ package skills.intTests
 
 import com.github.tomakehurst.wiremock.WireMockServer
 import com.github.tomakehurst.wiremock.client.WireMock
+import com.nimbusds.jose.JOSEObjectType
+import com.nimbusds.jose.JWSAlgorithm
+import com.nimbusds.jose.JWSHeader
+import com.nimbusds.jose.crypto.RSASSASigner
+import com.nimbusds.jose.jwk.JWKSet
+import com.nimbusds.jose.jwk.RSAKey
+import com.nimbusds.jose.jwk.gen.RSAKeyGenerator
+import com.nimbusds.jwt.JWTClaimsSet
+import com.nimbusds.jwt.SignedJWT
 import groovy.json.JsonOutput
-import groovy.json.JsonSlurper
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
-import org.springframework.mock.web.MockHttpSession
+import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
+import org.springframework.http.client.ClientHttpRequestFactory
+import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.security.crypto.password.PasswordEncoder
-import org.springframework.security.web.FilterChainProxy
 import org.springframework.test.context.DynamicPropertyRegistrar
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.TestPropertySource
-import org.springframework.test.web.servlet.MockMvc
-import org.springframework.test.web.servlet.MvcResult
-import org.springframework.test.web.servlet.setup.MockMvcBuilders
-import org.springframework.web.context.WebApplicationContext
+import org.springframework.util.MultiValueMap
 import org.springframework.web.util.UriComponentsBuilder
 import org.springframework.web.util.UriUtils
 import skills.auth.UserAuthService
 import skills.auth.UserInfo
 import skills.intTests.utils.DefaultIntSpec
+import skills.intTests.utils.RestTemplateWrapper
 import skills.intTests.utils.SkillsService
+import skills.storage.model.auth.User
 import skills.storage.repos.UserRepo
 import spock.lang.IgnoreIf
 
+import java.net.http.HttpClient
 import java.security.MessageDigest
+import java.time.Instant
 
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson
 import static com.github.tomakehurst.wiremock.client.WireMock.post
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig
 import static java.nio.charset.StandardCharsets.UTF_8
-import static org.springframework.security.web.context.HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 
 @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
 @Import(ProviderConfig)
 @TestPropertySource(properties = [
+        'spring.autoconfigure.exclude=',
+        'spring.session.jdbc.initialize-schema=always',
         'spring.security.oauth2.client.registration.gitlab.client-id=skilltree-test',
         'spring.security.oauth2.client.registration.gitlab.client-secret=test-secret',
         'spring.security.oauth2.client.registration.gitlab.authorization-grant-type=authorization_code',
@@ -67,14 +78,21 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         'spring.security.oauth2.client.provider.gitlab.token-uri=${test.oauth-provider-url}/token',
         'spring.security.oauth2.client.provider.gitlab.user-info-uri=${test.oauth-provider-url}/user',
         'spring.security.oauth2.client.provider.gitlab.user-name-attribute=username',
+        'spring.security.oauth2.client.registration.github.client-id=skilltree-test',
+        'spring.security.oauth2.client.registration.github.client-secret=test-secret',
+        'spring.security.oauth2.client.provider.github.authorization-uri=${test.oauth-provider-url}/authorize',
+        'spring.security.oauth2.client.provider.github.token-uri=${test.oauth-provider-url}/token',
+        'spring.security.oauth2.client.provider.github.user-info-uri=${test.oauth-provider-url}/github/user',
+        'spring.security.oauth2.client.provider.github.user-name-attribute=login',
+        'spring.security.oauth2.client.registration.auth0.client-id=skilltree-test-auth0',
+        'spring.security.oauth2.client.registration.auth0.client-secret=test-secret',
+        'spring.security.oauth2.client.registration.auth0.scope=openid,profile,email',
+        'spring.security.oauth2.client.provider.auth0.issuer-uri=${test.oauth-provider-url}/auth0',
 ])
 class OAuthLoginCallbackIT extends DefaultIntSpec {
 
-    @Autowired
-    WebApplicationContext webContext
-
-    @Autowired
-    FilterChainProxy springSecurityFilterChain
+    private static final String AUTH0_SUBJECT = 'auth0|legacy-learner'
+    private static final int OAUTH_ACCOUNT_ID = 123
 
     @Autowired
     WireMockServer oauthProvider
@@ -88,10 +106,7 @@ class OAuthLoginCallbackIT extends DefaultIntSpec {
     @Autowired
     UserRepo userRepo
 
-    MockMvc mvc
-
     def setup() {
-        mvc = MockMvcBuilders.webAppContextSetup(webContext).addFilters(springSecurityFilterChain).build()
         oauthProvider.resetAll()
         oauthProvider.stubFor(post(urlEqualTo('/token')).willReturn(okJson('''
             {"access_token":"provider-access-token","token_type":"Bearer","expires_in":300}
@@ -100,87 +115,221 @@ class OAuthLoginCallbackIT extends DefaultIntSpec {
 
     def 'a conflicting OAuth callback rejects sign-in before saving an authenticated session'() {
         String providerUsername = getRandomUsers(1, false).first().toLowerCase(Locale.ROOT)
-        String digest = MessageDigest.getInstance('SHA-256')
-                .digest("${oauthProvider.baseUrl()}/user\n123".getBytes(UTF_8)).encodeHex().toString()
-        String localUserId = "oauth-${digest}-gitlab"
+        String localUserId = migrationBinding('gitlab', '/user')
         userAuthService.createUser(new UserInfo(username: localUserId, firstName: 'Local', lastName: 'Learner',
                 email: "${providerUsername}@example.org", password: passwordEncoder.encode('local-password')))
         SkillsService localUser = createService(localUserId, 'local-password', 'Local', 'Learner')
-        stubProfile([id: 123, username: providerUsername, email: 'provider@example.org', name: 'Provider Learner'])
+        stubProfile([id: OAUTH_ACCOUNT_ID, username: providerUsername, email: 'provider@example.org', name: 'Provider Learner'])
+        RestTemplateWrapper session = newBrowserSession()
 
         when:
-        MvcResult callback = signIn()
+        ResponseEntity<String> callback = signIn(session)
 
         then:
         oauthProvider.verify(1, getRequestedFor(urlEqualTo('/user')))
-        callback.response.status == 401
-        callback.request.getSession(false)?.getAttribute(SPRING_SECURITY_CONTEXT_KEY) == null
+        callback.statusCode == HttpStatus.UNAUTHORIZED
+        getUserInfo(session) == null
         localUser.getCurrentUser().first == 'Local'
     }
 
     def 'GitLab sign-in keeps the account when its profile changes'() {
-        stubProfile([id: 123, username: 'example-learner', email: 'example@example.org', name: 'Example Learner'])
+        stubProfile([id: OAUTH_ACCOUNT_ID, username: 'example-learner', email: 'example@example.org', name: 'Example Learner'])
+        RestTemplateWrapper firstSession = newBrowserSession()
+        RestTemplateWrapper secondSession = newBrowserSession()
 
         when:
-        MvcResult firstLogin = signIn()
-        Map original = getUserInfo(firstLogin)
-        stubProfile([id: 123, username: 'updated-learner', email: 'updated@example.org', name: 'Updated Learner'])
-        MvcResult secondLogin = signIn()
-        Map updated = getUserInfo(secondLogin)
+        ResponseEntity<String> firstLogin = signIn(firstSession)
+        Map original = getUserInfo(firstSession)
+        stubProfile([id: OAUTH_ACCOUNT_ID, username: 'updated-learner', email: 'updated@example.org', name: 'Updated Learner'])
+        ResponseEntity<String> secondLogin = signIn(secondSession)
+        Map updated = getUserInfo(secondSession)
 
         then:
-        firstLogin.response.status == 302
-        secondLogin.response.status == 302
+        firstLogin.statusCode == HttpStatus.FOUND
+        secondLogin.statusCode == HttpStatus.FOUND
         original.userIdForDisplay == 'example-learner'
         updated.userIdForDisplay == 'updated-learner'
         updated.first == 'Updated'
         updated.userId == original.userId
-        getUserInfo(firstLogin).userId == original.userId
+        getUserInfo(firstSession).userId == original.userId
         userRepo.findByUserId(original.userId as String).oauthIdentity == original.userId
     }
 
     def 'GitLab sign-in requires an immutable account ID'() {
         stubProfile([username: 'example-learner', email: 'example@example.org', name: 'Example Learner'])
+        RestTemplateWrapper session = newBrowserSession()
 
         when:
-        MvcResult callback = signIn()
+        ResponseEntity<String> callback = signIn(session)
 
         then:
         oauthProvider.verify(1, getRequestedFor(urlEqualTo('/user')))
-        callback.response.status == 401
-        callback.request.getSession(false)?.getAttribute(SPRING_SECURITY_CONTEXT_KEY) == null
+        callback.statusCode == HttpStatus.UNAUTHORIZED
+        getUserInfo(session) == null
     }
 
-    private void stubProfile(Map<String, Object> profile) {
-        oauthProvider.stubFor(WireMock.get(urlEqualTo('/user'))
+    def '#registrationId callback preserves a linked legacy account and its project admin role'() {
+        String legacyUserId = "${getRandomUsers(1, false).first().toLowerCase(Locale.ROOT)}-${registrationId}"
+        String projectId = 'legacyProject'
+        userAuthService.createUser(new UserInfo(username: legacyUserId, firstName: 'Legacy', lastName: 'Learner',
+                email: "${legacyUserId}@example.org", password: passwordEncoder.encode('local-password')))
+        SkillsService legacyUser = createService(legacyUserId, 'local-password', 'Legacy', 'Learner')
+        legacyUser.createProject([projectId: projectId, name: 'Legacy Project'])
+        User legacyAccount = userRepo.findByUserId(legacyUserId)
+        legacyAccount.password = null
+        legacyAccount.oauthIdentity = migrationBinding(registrationId, namespacePath)
+        userRepo.save(legacyAccount)
+        stubProfile([id: OAUTH_ACCOUNT_ID, sub: AUTH0_SUBJECT, username: 'provider-learner', login: 'provider-learner',
+                     nickname: 'provider-learner', email: 'provider@example.org', name: 'Provider Learner'], profilePath)
+        RestTemplateWrapper session = newBrowserSession()
+
+        when:
+        ResponseEntity<String> callback = signIn(session, registrationId)
+
+        then:
+        callback.statusCode == HttpStatus.FOUND
+        oauthProvider.verify(1, getRequestedFor(urlEqualTo(profilePath)))
+        if (registrationId == 'auth0') {
+            oauthProvider.verify(1, postRequestedFor(urlEqualTo('/auth0/token')))
+            oauthProvider.verify(1, getRequestedFor(urlEqualTo('/auth0/jwks')))
+        }
+        Map currentUser = getUserInfo(session)
+        currentUser.userId == legacyUserId
+        currentUser.userIdForDisplay == 'provider-learner'
+        getJson(session, '/app/projects', List)*.projectId == [projectId]
+        List<Map> roles = getJson(session, "/admin/projects/${projectId}/users/${legacyUserId}/roles", List)
+        roles*.userId == [legacyUserId]
+        roles*.roleName == ['ROLE_PROJECT_ADMIN']
+
+        where:
+        registrationId | namespacePath   | profilePath
+        'gitlab'       | '/user'         | '/user'
+        'github'       | '/github/user'  | '/github/user'
+        'auth0'        | '/auth0'        | '/auth0/user'
+    }
+
+    def 'editing an OAuth profile keeps the session tied to the account binding'() {
+        stubProfile([id: OAUTH_ACCOUNT_ID, username: 'example-learner', email: 'example@example.org', name: 'Example Learner'])
+        RestTemplateWrapper session = newBrowserSession()
+        assert signIn(session).statusCode == HttpStatus.FOUND
+        String userId = getUserInfo(session).userId
+
+        when:
+        ResponseEntity<Map> profileUpdate = session.postForEntity(serviceUri('/app/userInfo').toString(),
+                [first: 'Edited', last: 'Learner', nickname: 'Updated nickname'], Map)
+
+        then:
+        profileUpdate.statusCode == HttpStatus.OK
+        profileUpdate.body.success
+        Map editedProfile = getUserInfo(session)
+        editedProfile.userId == userId
+        editedProfile.first == 'Edited'
+        editedProfile.nickname == 'Updated nickname'
+
+        when:
+        User account = userRepo.findByUserId(userId)
+        account.oauthIdentity = null
+        userRepo.save(account)
+
+        then:
+        getUserInfo(session) == null
+        session.getForEntity(serviceUri('/app/projects'), String).statusCode == HttpStatus.UNAUTHORIZED
+    }
+
+    private void stubProfile(Map<String, Object> profile, String path = '/user') {
+        oauthProvider.stubFor(WireMock.get(urlEqualTo(path))
                 .withHeader('Authorization', equalTo('Bearer provider-access-token'))
                 .willReturn(okJson(JsonOutput.toJson(profile))))
     }
 
-    private MvcResult signIn() {
-        MvcResult authorization = mvc.perform(get('/oauth2/authorization/gitlab'))
-                .andExpect(status().is3xxRedirection()).andReturn()
-        String encodedState = UriComponentsBuilder.fromUriString(authorization.response.redirectedUrl)
-                .build().queryParams.getFirst('state')
-        String state = UriUtils.decode(encodedState, UTF_8)
-        MockHttpSession session = authorization.request.getSession(false) as MockHttpSession
-
-        return mvc.perform(get('/login/oauth2/code/gitlab').session(session)
-                .param('code', 'provider-code').param('state', state)).andReturn()
+    private String migrationBinding(String registrationId, String namespacePath) {
+        // Use the same inputs an administrator supplies in the migration guide.
+        boolean oidc = registrationId == 'auth0'
+        String subject = oidc ? AUTH0_SUBJECT : OAUTH_ACCOUNT_ID.toString()
+        String digest = MessageDigest.getInstance('SHA-256')
+                .digest("${oauthProvider.baseUrl()}${namespacePath}\n${subject}".getBytes(UTF_8)).encodeHex().toString()
+        return "${oidc ? 'oidc' : 'oauth'}-${digest}-${registrationId}"
     }
 
-    private Map getUserInfo(MvcResult login) {
-        MockHttpSession session = login.request.getSession(false) as MockHttpSession
-        String body = mvc.perform(get('/app/userInfo').session(session))
-                .andExpect(status().isOk()).andReturn().response.contentAsString
-        return new JsonSlurper().parseText(body) as Map
+    private void stubAuth0Token(String nonce) {
+        RSAKey signingKey = new RSAKeyGenerator(2048).keyID('auth0-test-key').generate()
+        Instant now = Instant.now()
+        JWTClaimsSet claims = new JWTClaimsSet.Builder()
+                .issuer("${oauthProvider.baseUrl()}/auth0")
+                .subject(AUTH0_SUBJECT)
+                .audience('skilltree-test-auth0')
+                .issueTime(Date.from(now))
+                .expirationTime(Date.from(now.plusSeconds(300)))
+                .claim('nonce', nonce)
+                .build()
+        SignedJWT token = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256)
+                .keyID(signingKey.keyID).type(JOSEObjectType.JWT).build(), claims)
+        token.sign(new RSASSASigner(signingKey))
+        oauthProvider.stubFor(WireMock.get(urlEqualTo('/auth0/jwks'))
+                .willReturn(okJson(new JWKSet(signingKey.toPublicJWK()).toString())))
+        oauthProvider.stubFor(post(urlEqualTo('/auth0/token')).willReturn(okJson(JsonOutput.toJson([
+                access_token: 'provider-access-token', token_type: 'Bearer', expires_in: 300,
+                scope: 'openid profile email', id_token: token.serialize(),
+        ]))))
+    }
+
+    private ResponseEntity<String> signIn(RestTemplateWrapper session, String registrationId = 'gitlab') {
+        ResponseEntity<String> authorization = session.getForEntity(serviceUri("/oauth2/authorization/${registrationId}"), String)
+        assert authorization.statusCode == HttpStatus.FOUND
+        MultiValueMap<String, String> query = UriComponentsBuilder.fromUri(authorization.headers.location).build(true).queryParams
+        String state = query.getFirst('state')
+        assert state
+        if (registrationId == 'auth0') {
+            String nonce = query.getFirst('nonce')
+            assert nonce
+            stubAuth0Token(UriUtils.decode(nonce, UTF_8))
+        }
+        return session.getForEntity(serviceUri("/login/oauth2/code/${registrationId}?code=provider-code&state=${state}"), String)
+    }
+
+    private static RestTemplateWrapper newBrowserSession() {
+        // Keep redirects visible while reusing the test client's cookie and CSRF handling.
+        return new RestTemplateWrapper() {
+            @Override
+            ClientHttpRequestFactory getHttpRequestFactory() {
+                return new JdkClientHttpRequestFactory(HttpClient.newHttpClient())
+            }
+        }
+    }
+
+    private Map getUserInfo(RestTemplateWrapper session) {
+        return getJson(session, '/app/userInfo', Map)
+    }
+
+    private <T> T getJson(RestTemplateWrapper session, String path, Class<T> responseType) {
+        ResponseEntity<T> response = session.getForEntity(serviceUri(path), responseType)
+        assert response.statusCode == HttpStatus.OK
+        return response.body
+    }
+
+    private URI serviceUri(String path) {
+        return URI.create("http://localhost:${localPort}${path}")
     }
 
     @TestConfiguration
     static class ProviderConfig {
-        @Bean(initMethod = 'start', destroyMethod = 'stop')
+        @Bean(destroyMethod = 'stop')
         WireMockServer oauthProvider() {
-            return new WireMockServer(wireMockConfig().dynamicPort())
+            WireMockServer server = new WireMockServer(wireMockConfig().dynamicPort())
+            server.start()
+            String issuer = "${server.baseUrl()}/auth0"
+            server.stubFor(WireMock.get(urlEqualTo('/auth0/.well-known/openid-configuration'))
+                    .willReturn(okJson(JsonOutput.toJson([
+                            issuer: issuer,
+                            authorization_endpoint: "${issuer}/authorize",
+                            token_endpoint: "${issuer}/token",
+                            jwks_uri: "${issuer}/jwks",
+                            userinfo_endpoint: "${issuer}/user",
+                            response_types_supported: ['code'],
+                            subject_types_supported: ['public'],
+                            id_token_signing_alg_values_supported: ['RS256'],
+                    ]))))
+            return server
         }
 
         @Bean
