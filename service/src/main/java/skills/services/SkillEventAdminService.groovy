@@ -377,8 +377,7 @@ class SkillEventAdminService {
         // Keep failed attempts for quiz history. If a quiz admin later regrades one
         // as passing, it can award skill credit and re-add the learner to the project.
         List<String> quizStatuses = cancelPendingQuizGrading ? ['PASSED', 'NEEDS_GRADING'] : ['PASSED']
-        // Deleting quiz attempts removes their answer records, not uploaded attachments.
-        // Existing attachment links may remain usable. Asynchronous cleanup is planned.
+        // Attempt-scoped attachments are deleted with the attempt. Shared quiz attachments are retained.
         List<UserQuizAttemptRepo.DeletedProjectCleanupAttempt> deletedAttempts = attemptIds ?
                 userQuizAttemptRepo.deleteAttemptsForProjectAndUser(projectId, userId, quizStatuses, attemptIds) : []
         recordQuizAttemptDeletions(deletedAttempts, projectId, userId, cancelPendingQuizGrading ? 'Remove User' : 'Delete All Skill Events')

@@ -1615,6 +1615,28 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         bearerGet(member, delegatedToken, path).statusCode == HttpStatus.FORBIDDEN
     }
 
+    def "quiz answer attachments require a token for the learner who owns the attempt"() {
+        List<String> users = getRandomUsers(2)
+        SkillsService learner = createService(users[0])
+        SkillsService otherLearner = createService(users[1])
+        Map project = SkillsFactory.createProject()
+        Map quiz = QuizDefFactory.createQuiz()
+        skillsService.createQuizDef(quiz)
+        skillsService.createQuizQuestionDef(QuizDefFactory.createTextInputQuestion())
+        skillsService.createProjectAndSubjectAndSkills(project, SkillsFactory.createSubject(), [quizSkill(quiz.quizId)])
+
+        Map attempt = learner.startQuizAttempt(quiz.quizId).body
+        Integer answerId = attempt.questions[0].answerOptions[0].id
+        Map file = learner.uploadQuizAnswerAttachment(quiz.quizId, attempt.id, answerId, 'answer.pdf', 'Supporting evidence')
+        String path = "api/download/${file.uuid}"
+        String learnerProjectToken = projectToken(skillsService, project.projectId, learner.userName)
+        String otherLearnerProjectToken = projectToken(skillsService, project.projectId, otherLearner.userName)
+
+        expect:
+        bearerGet(learner, learnerProjectToken, path).body == 'Supporting evidence'
+        bearerGet(otherLearner, otherLearnerProjectToken, path).statusCode == HttpStatus.FORBIDDEN
+    }
+
     def "copying an attachment into a linked quiz requires proxy access to the original"() {
         SkillsService owner = createService(getRandomUsers(1).first())
         Map project = SkillsFactory.createProject(1)

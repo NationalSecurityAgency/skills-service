@@ -109,6 +109,18 @@ class UserAuthService {
     }
 
     @Transactional(readOnly = true)
+    boolean canReviewQuiz(UserInfo userInfo, String quizId) {
+        if (!userInfo?.username || userInfo.proxied) {
+            return false
+        }
+        RequestAttributes quizRead = new RequestAttributes(quizId: quizId, httpMethod: HttpMethod.GET.toString())
+        List<UserRole> roles = userRoleRepo.findAllByUserId(userInfo.username.toLowerCase())
+        return convertRoles(roles, quizRead).any { GrantedAuthority authority ->
+            authority.authority in [RoleName.ROLE_QUIZ_ADMIN.name(), RoleName.ROLE_QUIZ_READ_ONLY.name(), RoleName.ROLE_SUPER_DUPER_USER.name()]
+        }
+    }
+
+    @Transactional(readOnly = true)
     @Profile
     UserInfo loadByUserId(String userId) {
         UserInfo userInfo = null

@@ -127,6 +127,48 @@ class QuizApi_AuthSpecs extends DefaultIntSpec {
         attachmentRepo.count() == attachmentCount
     }
 
+    def "only the learner and quiz reviewers can download an answer attachment"() {
+        Map quiz = QuizDefFactory.createQuiz(1)
+        skillsService.createQuizDef(quiz)
+        skillsService.createQuizQuestionDef(QuizDefFactory.createTextInputQuestion(1, 1))
+        Map sharedFile = skillsService.uploadAttachment('instructions.pdf', 'Shared quiz instructions', null, null, quiz.quizId)
+
+        List<String> users = getRandomUsers(3)
+        SkillsService learner = createService(users[0])
+        SkillsService otherLearner = createService(users[1])
+        SkillsService linkedProjectAdmin = createService(users[2])
+        Map project = createProject(1)
+        Map quizSkill = createSkill(1, 1, 1) + [selfReportingType: SkillDef.SelfReportingType.Quiz, quizId: quiz.quizId]
+        skillsService.createProjectAndSubjectAndSkills(project, createSubject(1, 1), [quizSkill])
+        skillsService.addProjectAdmin(project.projectId, linkedProjectAdmin.userName)
+
+        Map attempt = learner.startQuizAttempt(quiz.quizId).body
+        Integer answerId = attempt.questions[0].answerOptions[0].id
+        Map privateFile = learner.uploadQuizAnswerAttachment(quiz.quizId, attempt.id, answerId, 'answer.pdf', 'Supporting evidence')
+        String answerText = "[Evidence](${privateFile.href})"
+
+        when: 'a different learner tries to download the file before the answer is submitted'
+        otherLearner.downloadAttachment(privateFile.href)
+
+        then:
+        SkillsClientException beforeSubmission = thrown()
+        beforeSubmission.httpStatus == HttpStatus.FORBIDDEN
+        learner.downloadAttachmentAsText(privateFile.href) == 'Supporting evidence'
+
+        when:
+        learner.reportQuizAnswer(quiz.quizId, attempt.id, answerId, [isSelected: true, answerText: answerText])
+        learner.completeQuizAttempt(quiz.quizId, attempt.id)
+        otherLearner.downloadAttachment(privateFile.href)
+
+        then:
+        SkillsClientException afterSubmission = thrown()
+        afterSubmission.httpStatus == HttpStatus.FORBIDDEN
+        learner.downloadAttachmentAsText(privateFile.href) == 'Supporting evidence'
+        skillsService.downloadAttachmentAsText(privateFile.href) == 'Supporting evidence'
+        linkedProjectAdmin.downloadAttachmentAsText(privateFile.href) == 'Supporting evidence'
+        otherLearner.downloadAttachmentAsText(sharedFile.href) == 'Shared quiz instructions'
+    }
+
     def "get quiz attempt info - user must project admin (in case skill-quiz association) OR quiz admin in order to supply user id - not authorized user"() {
         def quiz = QuizDefFactory.createQuiz(1, "Fancy Description")
         skillsService.createQuizDef(quiz)

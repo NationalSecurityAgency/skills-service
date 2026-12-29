@@ -647,7 +647,7 @@ class QuizRunService {
         QuizValidator.isTrue(!shouldQuizBeFailed(attempt), "Deadline for [${quizAttemptId}] has expired", quizId)
         QuizValidator.isTrue(getAnswerDefPartialInfo(quizId, answerDefId).questionType == QuizQuestionType.TextInput,
                 "Attachments can only be uploaded for Input Text questions", quizId)
-        return attachmentService.saveAttachment(file, null, quizId, null)
+        return attachmentService.saveAttachment(file, null, quizId, null, attempt.id)
     }
 
     private UserQuizAttempt lockAndValidateAnswerAttempt(String userId, String quizId, Integer quizAttemptId, Integer answerDefId) {
