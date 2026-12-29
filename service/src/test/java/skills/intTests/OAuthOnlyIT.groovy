@@ -1,0 +1,178 @@
+/**
+ * Copyright 2026 SkillTree
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package skills.intTests
+
+import com.github.tomakehurst.wiremock.WireMockServer
+import com.github.tomakehurst.wiremock.client.WireMock
+import groovy.json.JsonOutput
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.context.annotation.Import
+import org.springframework.http.MediaType
+import org.springframework.mock.web.MockHttpSession
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+import org.springframework.security.core.context.SecurityContextImpl
+import org.springframework.security.crypto.password.PasswordEncoder
+import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken
+import org.springframework.test.context.TestPropertySource
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.MvcResult
+import org.springframework.test.web.servlet.setup.MockMvcBuilders
+import org.springframework.web.context.WebApplicationContext
+import org.springframework.web.util.UriComponentsBuilder
+import org.springframework.web.util.UriUtils
+import skills.auth.UserAuthService
+import skills.auth.UserInfo
+import skills.intTests.utils.DefaultIntSpec
+import spock.lang.IgnoreIf
+
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
+import static java.nio.charset.StandardCharsets.UTF_8
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity
+import static org.springframework.security.web.context.HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*
+
+@IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+@Import(OAuthLoginCallbackIT.ProviderConfig)
+@TestPropertySource(properties = [
+        'skills.authorization.oAuthOnly=true',
+        'spring.security.oauth2.client.registration.gitlab.client-id=skilltree-test',
+        'spring.security.oauth2.client.registration.gitlab.client-secret=test-secret',
+        'spring.security.oauth2.client.registration.gitlab.authorization-grant-type=authorization_code',
+        'spring.security.oauth2.client.registration.gitlab.redirect-uri={baseUrl}/login/oauth2/code/{registrationId}',
+        'spring.security.oauth2.client.registration.gitlab.scope=read_user',
+        'spring.security.oauth2.client.provider.gitlab.authorization-uri=${test.oauth-provider-url}/authorize',
+        'spring.security.oauth2.client.provider.gitlab.token-uri=${test.oauth-provider-url}/token',
+        'spring.security.oauth2.client.provider.gitlab.user-info-uri=${test.oauth-provider-url}/user',
+        'spring.security.oauth2.client.provider.gitlab.user-name-attribute=username',
+])
+class OAuthOnlyIT extends DefaultIntSpec {
+
+    @Autowired
+    WebApplicationContext webContext
+
+    @Autowired
+    WireMockServer oauthProvider
+
+    @Autowired
+    UserAuthService userAuthService
+
+    @Autowired
+    PasswordEncoder passwordEncoder
+
+    MockMvc mvc
+
+    @Override
+    def doSetup() {
+        // The default test client signs in with a password.
+        dataResetHelper.resetData()
+        mvc = MockMvcBuilders.webAppContextSetup(webContext).apply(springSecurity()).build()
+    }
+
+    def 'OAuth-only mode rejects password login even for an existing local account'() {
+        String username = getRandomUsers(1, false).first().concat('@example.org')
+        String password = 'local-password'
+        userAuthService.createUser(new UserInfo(username: username, email: username,
+                firstName: 'Local', lastName: 'Learner', password: passwordEncoder.encode(password)))
+
+        expect:
+        MvcResult login = mvc.perform(post('/performLogin').with(csrf())
+                .param('username', username).param('password', password))
+                .andExpect(status().isUnauthorized()).andReturn()
+        mvc.perform(get('/root/isRoot').session(login.request.getSession(false) as MockHttpSession))
+                .andExpect(status().isUnauthorized())
+    }
+
+    def 'OAuth-only mode invalidates a password session from before the switch on #path'() {
+        String username = getRandomUsers(1, false).first().concat('@example.org')
+        UserInfo user = userAuthService.createUser(new UserInfo(username: username, email: username,
+                firstName: 'Local', lastName: 'Learner', password: passwordEncoder.encode('local-password')))
+        MockHttpSession session = new MockHttpSession(webContext.servletContext)
+        session.setAttribute(SPRING_SECURITY_CONTEXT_KEY, new SecurityContextImpl(
+                UsernamePasswordAuthenticationToken.authenticated(user, null, user.authorities)))
+
+        expect:
+        mvc.perform(get(path).session(session)).andExpect(status().isUnauthorized())
+        session.invalid
+
+        where:
+        path << ['/root/isRoot', '/api/webNotifications']
+    }
+
+    def 'OAuth-only mode rejects password account creation, including first-root setup'() {
+        String username = getRandomUsers(1, false).first().concat('@example.org')
+        String signup = JsonOutput.toJson([email: username, firstName: 'Local', lastName: 'Learner', password: 'local-password'])
+
+        expect:
+        mvc.perform(put(path).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(signup))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath('$.errorCode').value('AccessDenied'))
+        mvc.perform(get('/app/users/validExistingDashboardUserId/{userId}', username))
+                .andExpect(status().isOk()).andExpect(content().string('false'))
+        mvc.perform(get('/public/config')).andExpect(jsonPath('$.needToBootstrap').value(true))
+
+        where:
+        path << ['/createAccount', '/createRootAccount']
+    }
+
+    def 'OAuth sign-in supports first-root setup in OAuth-only mode'() {
+        String providerUsername = getRandomUsers(1, false).first().toLowerCase(Locale.ROOT)
+        oauthProvider.stubFor(WireMock.post(urlEqualTo('/token')).willReturn(okJson('''
+            {"access_token":"provider-access-token","token_type":"Bearer","expires_in":300}
+        ''')))
+        oauthProvider.stubFor(WireMock.get(urlEqualTo('/user')).willReturn(okJson(JsonOutput.toJson([
+                username: providerUsername, email: "${providerUsername}@example.org", name: 'Provider Learner',
+        ]))))
+        MvcResult authorization = mvc.perform(get('/oauth2/authorization/gitlab'))
+                .andExpect(status().is3xxRedirection()).andReturn()
+        String encodedState = UriComponentsBuilder.fromUriString(authorization.response.redirectedUrl)
+                .build().queryParams.getFirst('state')
+        MockHttpSession session = authorization.request.getSession(false) as MockHttpSession
+
+        when:
+        mvc.perform(get('/login/oauth2/code/gitlab').session(session)
+                .param('code', 'provider-code').param('state', UriUtils.decode(encodedState, UTF_8)))
+                .andExpect(status().is3xxRedirection())
+
+        then:
+        mvc.perform(get('/app/userInfo').session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath('$.userId').value("${providerUsername}-gitlab".toString()))
+
+        when:
+        mvc.perform(post('/grantFirstRoot').session(session).with(csrf())).andExpect(status().isOk())
+
+        then:
+        mvc.perform(get('/root/isRoot').session(session))
+                .andExpect(status().isOk()).andExpect(content().string('true'))
+        mvc.perform(get('/public/config')).andExpect(jsonPath('$.needToBootstrap').value(false))
+
+        when: 'a profile update stores the converted OAuth session'
+        mvc.perform(put('/app/userInfo').session(session).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content(JsonOutput.toJson([first: 'Updated'])))
+                .andExpect(status().isOk()).andExpect(jsonPath('$.success').value(true))
+        SecurityContextImpl storedContext = session.getAttribute(SPRING_SECURITY_CONTEXT_KEY) as SecurityContextImpl
+
+        then: 'the converted session still authenticates as the same OAuth user'
+        storedContext.authentication instanceof UsernamePasswordAuthenticationToken
+        storedContext.authentication.credentials instanceof OAuth2AuthenticationToken
+        mvc.perform(get('/app/userInfo').session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath('$.userId').value("${providerUsername}-gitlab".toString()))
+                .andExpect(jsonPath('$.first').value('Updated'))
+    }
+}
