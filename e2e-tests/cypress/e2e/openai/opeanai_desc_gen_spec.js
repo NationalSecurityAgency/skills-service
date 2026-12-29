@@ -25,6 +25,77 @@ import {
 
 describe('Generate Desc Tests', () => {
 
+    describe('saved skill references', () => {
+        const openSkillAssistant = () => {
+            cy.visit('/administrator/projects/proj1/subjects/subj1/skills/skill1')
+            cy.get('[data-cy="editSkillButton_skill1"]').click()
+            cy.get('[data-cy="aiButton"]').click()
+            cy.get('[data-cy="aiContextLoading"]').should('not.exist')
+            cy.get('[data-cy="aiSkillContext"]').should('be.visible')
+        }
+        beforeEach(() => {
+            cy.intercept('GET', '/public/config', (req) => {
+                req.reply((res) => {
+                    res.body.enableOpenAIIntegration = true
+                    res.send(res.body)
+                })
+            })
+            cy.createProject(1)
+            cy.createSubject(1, 1)
+            cy.createSkill(1, 1, 1, { description: 'Practice using saved learning materials.' })
+        })
+        for (let selection = 0; selection < 8; selection++) {
+            it(`sends independently selected skill references ${selection} on initial and follow-up requests`, () => {
+                cy.saveSlidesAttrs(1, 1, { file: 'test-slides-1.pdf' })
+                cy.saveVideoAttrs(1, 1, {
+                    videoUrl: '/static/videos/create-quiz.mp4',
+                    captions: 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nReference captions for learning.\n',
+                    transcript: 'Reference transcript for learning.',
+                })
+                openSkillAssistant()
+                const sources = ['pdf', 'captions', 'transcript']
+                sources.forEach((source, index) => {
+                    cy.get(`[data-cy="aiContext-${source}"] input`).should('be.enabled').and('not.be.checked')
+                    if (selection & (1 << index)) cy.get(`[data-cy="aiContext-${source}"] input`).check()
+                })
+                const expected = `PDF=${selection & 1 ? 'yes' : 'no'}; captions=${selection & 2 ? 'yes' : 'no'}; transcript=${selection & 4 ? 'yes' : 'no'}.`
+                cy.get('[data-cy="instructionsInput"]').type('AI skill reference selection - generate a description{enter}')
+                cy.get('[data-cy="aiMsg-2"] [data-cy="generatedSegment"]').should('contain.text', expected)
+                cy.get('[data-cy="aiMsg-2"] [data-cy="finalSegment"]').should('contain.text', completedMsg)
+                sources.forEach((source) => cy.get(`[data-cy="aiContext-${source}"] input`).should('be.disabled'))
+                cy.get('[data-cy="instructionsInput"]').should('be.enabled').type('AI skill reference selection - refine the description{enter}')
+                cy.get('[data-cy="aiMsg-4"] [data-cy="generatedSegment"]').should('contain.text', expected)
+                cy.get('[data-cy="aiMsg-4"] [data-cy="finalSegment"]').should('contain.text', completedMsg)
+                cy.get('[data-cy="useGenValueBtn-4"]').click()
+                cy.get('[data-cy="markdownEditorInput"] .toastui-editor-ww-container').should('contain.text', expected)
+                cy.clickSaveDialogBtn()
+                cy.get('[data-cy="skillOverviewDescription"]').should('contain.text', expected)
+            })
+        }
+        it('explains unavailable references and unsupported external PDF links', () => {
+            cy.saveSlidesAttrs(1, 1, { url: 'https://example.org/slides.pdf' })
+            openSkillAssistant()
+            cy.get('[data-cy="aiSkillContext"]').should('contain.text', 'External PDF links are not supported.')
+                .and('contain.text', 'No saved video captions.').and('contain.text', 'No saved video transcript.')
+            ;['pdf', 'captions', 'transcript'].forEach((source) => {
+                cy.get(`[data-cy="aiContext-${source}"] input`).should('be.disabled').and('not.be.checked')
+            })
+            cy.get('[data-cy="instructionsInput"]').type('AI skill reference selection - no available sources{enter}')
+            cy.get('[data-cy="aiMsg-2"] [data-cy="generatedSegment"]').should('contain.text', 'PDF=no; captions=no; transcript=no.')
+        })
+        it('keeps other references usable when video settings cannot be loaded', () => {
+            cy.saveSlidesAttrs(1, 1, { file: 'test-slides-1.pdf' })
+            cy.intercept('GET', '/admin/projects/proj1/skills/skill1/video', { statusCode: 500, body: {} })
+            openSkillAssistant()
+            cy.get('[data-cy="aiSkillContext"]').should('contain.text', 'Could not load video settings.')
+            cy.get('[data-cy="aiContext-pdf"] input').should('be.enabled').check()
+            cy.get('[data-cy="aiContext-captions"] input').should('be.disabled')
+            cy.get('[data-cy="aiContext-transcript"] input').should('be.disabled')
+            cy.get('[data-cy="instructionsInput"]').type('AI skill reference selection - available PDF only{enter}')
+            cy.get('[data-cy="aiMsg-2"] [data-cy="generatedSegment"]').should('contain.text', 'PDF=yes; captions=no; transcript=no.')
+        })
+    })
+
     const imageDescriptionEditor = '[data-cy="markdownEditorInput"] .toastui-editor-ww-container'
     const assertDescriptionImages = (selector, expectedSources, allowUnmappedPlaceholders = false) => {
         cy.get(selector).scrollIntoView().should('be.visible')

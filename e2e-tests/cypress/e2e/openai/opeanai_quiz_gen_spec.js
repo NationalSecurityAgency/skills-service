@@ -40,6 +40,39 @@ const validateAnswers = (questionNum, expected, matching = false) => {
 describe('Generate Quiz Tests', () => {
     const tableSelector = '[data-cy="skillsTable"]'
 
+    it('generates and saves a quiz using the skill PDF captions and transcript together', () => {
+        cy.intercept('GET', '/public/config', (req) => {
+            req.reply((res) => {
+                res.body.enableOpenAIIntegration = true
+                res.send(res.body)
+            })
+        })
+        cy.createProject(1)
+        cy.createSubject(1, 1)
+        cy.createSkill(1, 1, 1, { description: 'Practice learning with saved references.', numPerformToCompletion: 1 })
+        cy.saveSlidesAttrs(1, 1, { file: 'test-slides-1.pdf' })
+        cy.saveVideoAttrs(1, 1, {
+            videoUrl: '/static/videos/create-quiz.mp4',
+            captions: 'WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nLearn from these captions.\n',
+            transcript: 'Learn from this saved transcript.',
+        })
+        cy.visit('/administrator/projects/proj1/subjects/subj1/skills/skill1')
+        cy.get('[data-cy="generateQuizBtn"]').click()
+        cy.get('[data-cy="aiContextLoading"]').should('not.exist')
+        ;['pdf', 'captions', 'transcript'].forEach((source) => {
+            cy.get(`[data-cy="aiContext-${source}"] input`).should('be.enabled').check()
+        })
+        cy.get('[data-cy="instructionsInput"]').type('AI quiz skill references regression{enter}')
+        cy.get('[data-cy="aiMsg-2"] [data-cy="finalSegment"]').should('contain.text', completedMsg)
+        cy.get('[data-cy="questionDisplayCard-1"] [data-cy="questionDisplayText"]')
+            .should('contain.text', 'Which piece can move diagonally in any direction?')
+        cy.get('[data-cy="useGenValueBtn-2"]').click()
+        cy.get('[data-cy="selfReportMediaCard"]').should('contain.text', 'Self Report: Quiz')
+        cy.get('[data-cy="buttonToQuiz"]').click()
+        cy.get('[data-cy="questionDisplayCard-1"] [data-cy="questionDisplayText"]')
+            .should('contain.text', 'Which piece can move diagonally in any direction?')
+    })
+
     it('generate a new quiz for a skill from the skill details page', () => {
         cy.intercept('GET', '/public/config', (req) => {
             req.reply((res) => {
@@ -371,7 +404,7 @@ describe('Generate Quiz Tests', () => {
             req.reply();
         }).as('genQuiz1');
         cy.get('[data-cy="instructionsInput"]').type('Quiz chess{enter}')
-        cy.get('@genQuiz1').then(() => {
+        cy.wait('@genQuiz1').then(() => {
             expect(requestBody.messages).to.have.length(1);
             expect(requestBody.messages[0].role).to.equal('User')
             expect(requestBody.messages[0].content).to.contain('Generate 5 - 10 questions, unless otherwise specified in the user instructions');
@@ -393,7 +426,7 @@ describe('Generate Quiz Tests', () => {
             req.reply();
         }).as('genQuiz2');
         cy.get('[data-cy="instructionsInput"]').type('Quiz chess{enter}')
-        cy.get('@genQuiz2').then(() => {
+        cy.wait('@genQuiz2').then(() => {
             expect(requestBody.messages).to.have.length(3);
             expect(requestBody.messages[0].role).to.equal('User')
             expect(requestBody.messages[0].content).to.contain('Generate 5 - 10 questions, unless otherwise specified in the user instructions');

@@ -30,6 +30,7 @@
         <commons.io.version>2.22.0</commons.io.version>
 
         <poi.version>5.5.1</poi.version>
+        <pdfbox.version>3.0.8</pdfbox.version>
 
         <guava.version>33.6.0-jre</guava.version>
 

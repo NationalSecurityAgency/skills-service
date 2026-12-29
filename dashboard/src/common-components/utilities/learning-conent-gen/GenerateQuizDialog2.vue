@@ -29,6 +29,10 @@ import ThinkingIndicator from "@/common-components/utilities/learning-conent-gen
 
 const model = defineModel()
 const props = defineProps({
+  skillContext: {
+    type: Object,
+    default: null
+  },
   communityValue: {
     type: String,
     default: null
@@ -338,6 +342,7 @@ const handleQuestionUpdated = (updatedQuestion, historyItem) => {
 
 <template>
   <ai-prompt-dialog
+      :skill-context="skillContext"
       ref="aiPromptDialogRef"
       v-model="model"
       :before-generation-started-fn="beforeGenerationStarted"

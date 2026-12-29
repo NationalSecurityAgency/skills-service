@@ -31,14 +31,17 @@ class OpenAIChatFacade {
     private final OpenAIProviderErrors errors
     private final OpenAIUsageLimiter limiter
     private final UserInfoService userInfoService
+    private final OpenAIContentContextService contentContextService
 
     OpenAIChatFacade(OpenAIRequestValidator validator, OpenAIService provider, OpenAIProviderErrors errors,
-                     OpenAIUsageLimiter limiter, UserInfoService userInfoService) {
+                     OpenAIUsageLimiter limiter, UserInfoService userInfoService,
+                     OpenAIContentContextService contentContextService) {
         this.validator = validator
         this.provider = provider
         this.errors = errors
         this.limiter = limiter
         this.userInfoService = userInfoService
+        this.contentContextService = contentContextService
     }
 
     OpenAIService.AvailableModels getModels() {
@@ -56,10 +59,14 @@ class OpenAIChatFacade {
         if (!userId) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, 'Authentication required')
         }
+        AiChatRequest preparedRequest = contentContextService.prepareRequest(request)
+        if (!preparedRequest.is(request)) {
+            validator.validate(preparedRequest)
+        }
         // Admission errors bypass provider translation and retain their 429 response.
         return Flux.using({ limiter.acquire(userId) }, { OpenAIUsageLimiter.Permit ignored -> Flux.defer {
             boolean started = false
-            Flux.defer { provider.streamChat(request) }
+            Flux.defer { provider.streamChat(preparedRequest) }
                     .map { String text ->
                         started = true
                         ServerSentEvent.builder(text).build()

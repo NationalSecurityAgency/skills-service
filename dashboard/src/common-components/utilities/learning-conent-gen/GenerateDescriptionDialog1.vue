@@ -27,6 +27,10 @@ import {useAppConfig} from "@/common-components/stores/UseAppConfig.js";
 
 const model = defineModel()
 const props = defineProps({
+  skillContext: {
+    type: Object,
+    default: null
+  },
   communityValue: {
     type: String,
     default: null
@@ -143,6 +147,7 @@ const handleAddPrefix = async (historyItem, missingPrefix) => {
   <ai-prompt-dialog
       ref="aiPromptDialogRef"
       v-model="model"
+      :skill-context="skillContext"
       :create-instructions-fn="createPromptInstructions"
       :chunk-handler-fn="handleGeneratedChunk"
       :generation-completed-fn="handleGenerationCompleted"

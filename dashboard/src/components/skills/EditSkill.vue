@@ -429,6 +429,7 @@ const onSelectedIcon = (selectedIcon) => {
     <self-reporting-type-input @self-reporting-type-changed="selfReportingType = $event" :initial-skill-data="initialSkillData" :is-edit="isEdit" class="mt-1"/>
 
     <markdown-editor
+      :ai-skill-context="isEdit || isCopy ? { projectId: route.params.projectId, skillId: skill.skillId } : null"
       :upload-url="`/admin/projects/${route.params.projectId}/upload`"
       :allow-community-elevation="true"
       class="mt-8"

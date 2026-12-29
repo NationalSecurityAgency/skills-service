@@ -16,8 +16,8 @@
 import axios from 'axios';
 
 export default {
-    getSkillSettings(projId, skillId) {
-        return axios.get(`/admin/projects/${projId}/skills/${skillId}/slides`)
+    getSkillSettings(projId, skillId, config = {}) {
+        return axios.get(`/admin/projects/${projId}/skills/${skillId}/slides`, config)
             .then((response) => response.data);
     },
     getQuizSettings(quizId) {

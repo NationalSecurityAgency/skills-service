@@ -33,12 +33,17 @@ import AiPromptDialogFooter from "@/common-components/utilities/learning-conent-
 import {useDialogUtils} from "@/components/utils/inputForm/UseDialogUtils.js";
 import { useSkillsAnnouncer } from '@/common-components/utilities/UseSkillsAnnouncer.js'
 import InputSanitizer from "@/components/utils/InputSanitizer.js";
+import AiSkillContextSelector from '@/common-components/utilities/learning-conent-gen/AiSkillContextSelector.vue'
 
 
 const model = defineModel()
 // Include slotted previews (such as quiz question cards), chat, and change notes.
 provide(restrictedMarkdownImagesKey, true)
 const props = defineProps({
+  skillContext: {
+    type: Object,
+    default: null,
+  },
   createInstructionsFn: {
     type: Function,
     required: true
@@ -125,6 +130,8 @@ const aiModelsState = useAiModelsState()
 const instructionsGenerator = useInstructionGenerator()
 const dialogUtils = useDialogUtils()
 const announcer = useSkillsAnnouncer()
+const referenceParams = ref({})
+const loadingReferences = ref(!!props.skillContext)
 
 const addWelcomeMsg = (welcomeMsg) => {
   if (log.isDebugEnabled()) {
@@ -299,6 +306,7 @@ const genWithStreaming = (messages) => {
   lastPromptCancelled.value = false
   scrollInstructionsIntoView()
   const promptParams = {
+    ...referenceParams.value,
     messages,
     model: aiModelsState.selectedModel.model,
     modelTemperature: aiModelsState.modelTemperature,
@@ -409,7 +417,7 @@ const isLoading = computed(() => aiModelsState.loadingModels)
 const showChat = computed(() => !isLoading.value && !aiModelsState.failedToLoad)
 const finalMsgSeverity = (historyItem) => historyItem.failedToGenerate ? 'error' : historyItem.cancelled ? 'warn' : 'info'
 
-const isSendEnabled = computed(() => !isAddingPrefix.value && (
+const isSendEnabled = computed(() => !loadingReferences.value && !isAddingPrefix.value && (
     isGenerating.value || (props.allowInitialSubmitWithoutInput && chatHistory.value?.length === 1) || instructions.value?.trim()?.length > 0
 ))
 
@@ -437,6 +445,9 @@ const hasFooter = computed(() => appConfig.openaiFooterMsg || hasPoweredByInfo.v
                   aria-label="Scroll to Bottom"
                   :outlined="false"/>
     <ai-models-selector />
+    <ai-skill-context-selector v-if="skillContext" v-show="showChat" v-model="referenceParams"
+                               :skill-context="skillContext" :disabled="chatHistory.length > 1"
+                               @loading="loadingReferences = $event" class="mt-3" />
     <div v-if="showChat" class="py-5 flex flex-col" style="min-height: 70vh">
       <slot name="aboveChatHistory" />
       <div id="chatHistory"
@@ -521,7 +532,7 @@ const hasFooter = computed(() => appConfig.openaiFooterMsg || hasPoweredByInfo.v
               v-model="instructions"
               class="w-full"
               :placeholder="instructionsPlaceholder"
-              :disabled="isGenerating"
+              :disabled="isGenerating || loadingReferences"
               @keydown.enter="onInputEnter"
               data-cy="instructionsInput"
               autofocus/>

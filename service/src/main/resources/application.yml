@@ -121,6 +121,12 @@ skills:
   clientLibVersion: @maven.build.timestamp@
   openai:
     host: null
+    documents:
+      # PDFs are extracted server-side; all limits reject rather than silently truncate.
+      maxAttachments: 5
+      maxTotalBytes: 10485760
+      maxPagesPerDocument: 100
+      maxTotalCharacters: 200000
     stream:
       # Request provider token-usage metadata and log it when chat completes.
       stream-usage: true
@@ -130,9 +136,9 @@ skills:
       allowedModels: []
       # Entire JSON body in bytes (10 MiB), enforced before deserialization.
       maxRequestBytes: 10485760
-      # Includes every message in the submitted conversation history.
+      # Includes submitted history and server-prepared document messages.
       maxMessages: 1000
-      # Character limits count UTF-16 code units in client message content.
+      # Character limits count UTF-16 code units, including prepared document context.
       maxMessageCharacters: 1000000
       maxTotalMessageCharacters: 5000000
       # Sent as max_completion_tokens; must be supported by the selected model.

@@ -27,7 +27,18 @@ class AiChatRequest {
         String content
     }
 
+    static class SkillContext {
+        String projectId
+        String skillId
+        // Viewing project remains projectId when referencing a shared skill in another project.
+        String crossProjectId
+        Boolean includeVideoCaptions = false
+        Boolean includeVideoTranscript = false
+    }
+
     List<ChatMessage> messages
+    List<String> attachmentUuids = []
+    SkillContext skillContext
 
     String model
     Double modelTemperature

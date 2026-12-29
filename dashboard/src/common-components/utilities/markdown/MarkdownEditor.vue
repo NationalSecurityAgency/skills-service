@@ -56,6 +56,10 @@ const projectCommunityReplacement = useProjectCommunityReplacement()
 const log = useLog()
 
 const props = defineProps({
+  aiSkillContext: {
+    type: Object,
+    default: null
+  },
   value: String,
   name: {
     type: String,
@@ -547,6 +551,7 @@ defineExpose({
         ref="generateDescriptionDialogRef"
         v-model="showGenerateDescriptionDialog"
         :type="aiPromptType"
+        :skill-context="aiSkillContext"
         :community-value="communityValue"
         @generated-desc="updateDescription"
         @show="onDialogShow" />

@@ -301,6 +301,7 @@ const onDialogShow = () => {
             </div>
           </div>
           <generate-quiz-dialog2
+              :skill-context="{ projectId: route.params.projectId, skillId: skill.skillId }"
               v-if="showGenerateQuizDialog"
               ref="generateQuizDialogRef"
               v-model="showGenerateQuizDialog"

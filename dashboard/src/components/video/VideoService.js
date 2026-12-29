@@ -26,9 +26,9 @@ export default {
     return axios.delete(url)
       .then((response) => response.data);
   },
-  getVideoSettings(container, item, isSkill = true) {
+  getVideoSettings(container, item, isSkill = true, config = {}) {
     const url = isSkill ? `/admin/projects/${container}/skills/${item}/video` : `/admin/quiz-definitions/${container}/questions/${item}/video`
-    return axios.get(url)
+    return axios.get(url, config)
       .then((response) => response.data);
   },
 };
