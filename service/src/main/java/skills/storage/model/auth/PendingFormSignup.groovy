@@ -25,6 +25,7 @@ class PendingFormSignup {
     @Id
     String email
 
+    String recipient
     String token
     Date expires
     Date lastSent

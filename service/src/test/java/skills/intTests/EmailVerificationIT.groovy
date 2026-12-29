@@ -332,7 +332,8 @@ class EmailVerificationIT extends DefaultIntSpec {
     @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
     def 'a matching legacy account completes signup with a fresh link and a new password'() {
         String email = getRandomUsers(1, false).first().concat('@user.org')
-        userAuthService.createUser(new UserInfo(username: email, email: email, password: passwordEncoder.encode('old-password')))
+        String recipient = email.toUpperCase(Locale.ROOT)
+        userAuthService.createUser(new UserInfo(username: email, email: recipient, password: passwordEncoder.encode('old-password')))
         UserAttrs attrs = userAttrsRepo.findByUserIdIgnoreCase(email)
         attrs.userTagsLastUpdated = new Date() - 30
         userAttrsRepo.save(attrs)
@@ -352,6 +353,7 @@ class EmailVerificationIT extends DefaultIntSpec {
         retired.statusCode == HttpStatus.BAD_REQUEST
         resend.statusCode == HttpStatus.OK
         WaitFor.wait { greenMail.receivedMessages.length == 1 }
+        EmailUtils.getEmail(greenMail).recipients == [recipient]
 
         when:
         String token = getTokenFromEmail(EmailUtils.getEmail(greenMail))[1]
@@ -361,9 +363,42 @@ class EmailVerificationIT extends DefaultIntSpec {
         verified.statusCode == HttpStatus.OK
         login(email, 'old-password').statusCode == HttpStatus.UNAUTHORIZED
         login(email, 'new-password').statusCode == HttpStatus.OK
+        userAttrsRepo.findByUserIdIgnoreCase(email).email == recipient
         userRepo.findByUserId(email).id == oldLink.user.id
         userTagRepo.findAllByUserId(email)*.value == ['keep']
         !tokenRepo.findByToken(oldReset.token)
+    }
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def 'a legacy signup link is invalid after the stored mailbox changes case'() {
+        String email = getRandomUsers(1, false).first().concat('@user.org')
+        userAuthService.createUser(new UserInfo(username: email, email: email, password: passwordEncoder.encode('old-password')))
+        RestTemplateWrapper client = new RestTemplateWrapper()
+        String resendUrl = "http://localhost:${localPort}/resendEmailVerification/${email}"
+        assert client.postForEntity(resendUrl, null, String).statusCode == HttpStatus.OK
+        WaitFor.wait { greenMail.receivedMessages.length == 1 }
+        String originalToken = getTokenFromEmail(EmailUtils.getEmail(greenMail))[1]
+        UserAttrs attrs = userAttrsRepo.findByUserIdIgnoreCase(email)
+        attrs.email = email.toUpperCase(Locale.ROOT)
+        userAttrsRepo.save(attrs)
+
+        when:
+        ResponseEntity<String> verification = client.postForEntity("http://localhost:${localPort}/verifyEmail",
+                [firstName: 'Verified', lastName: 'Learner', password: 'new-password', token: originalToken], String)
+
+        then:
+        verification.statusCode == HttpStatus.BAD_REQUEST
+        verification.body.contains('InvalidEmailVerificationToken')
+        login(email, 'new-password').statusCode == HttpStatus.UNAUTHORIZED
+
+        when:
+        ResponseEntity<String> resend = client.postForEntity(resendUrl, null, String)
+
+        then:
+        resend.statusCode == HttpStatus.OK
+        WaitFor.wait { greenMail.receivedMessages.length == 2 }
+        pendingSignupRepo.findById(email).orElseThrow().recipient == attrs.email
+        pendingSignupRepo.findById(email).orElseThrow().token != originalToken
     }
 
     @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })

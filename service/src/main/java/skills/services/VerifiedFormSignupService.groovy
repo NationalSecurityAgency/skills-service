@@ -112,14 +112,15 @@ class VerifiedFormSignupService {
         Date now = new Date()
         Expiration expiration = passwordManagementService.getTokenExpiration()
         String newToken = UUID.randomUUID().toString()
-        if (!pendingSignupRepo.reserveNotification(email, newToken, expiration.expiresOn, now,
+        String recipient = attrs ? attrs.email : email
+        if (!pendingSignupRepo.reserveNotification(email, recipient, newToken, expiration.expiresOn, now,
                 new Date(now.time - RESEND_INTERVAL.toMillis()))) {
             return
         }
         PendingFormSignup signup = pendingSignupRepo.findById(email).orElseThrow()
         String validFor = signup.token == newToken ? expiration.validFor :
                 DurationFormatUtils.formatDurationWords(signup.expires.time - now.time, true, true)
-        passwordManagementService.sendTokenNotification(email, null, Notification.Type.VerifyEmail.toString(), signup.token, validFor)
+        passwordManagementService.sendTokenNotification(signup.recipient, null, Notification.Type.VerifyEmail.toString(), signup.token, validFor)
     }
 
     @Transactional
@@ -140,7 +141,9 @@ class VerifiedFormSignupService {
         userAttrsService.lockUser(email)
         User existing = userRepo.findByUserId(email)
         UserAttrs attrs = existing ? userAttrsRepo.findUserAttrsByUserTableRefId(existing.id) : null
-        if (oauth2UserConverterService.hasReservedUserIdSuffix(email) || !canCompleteSignup(email, existing, attrs)) {
+        String recipient = attrs ? attrs.email : email
+        if (oauth2UserConverterService.hasReservedUserIdSuffix(email) || !canCompleteSignup(email, existing, attrs) ||
+                signup.recipient != recipient) {
             throw invalidLink()
         }
 
@@ -159,7 +162,6 @@ class VerifiedFormSignupService {
             userInfoValidator.validate(userInfo)
             existing.password = userInfo.password
             attrs.emailVerified = Boolean.TRUE.toString()
-            attrs.email = email
             attrs.firstName = InputSanitizer.sanitizeNoSafeList(firstName)
             attrs.lastName = InputSanitizer.sanitizeNoSafeList(lastName)
             attrs.nickname = InputSanitizer.sanitizeNoSafeList(userInfo.nickname)

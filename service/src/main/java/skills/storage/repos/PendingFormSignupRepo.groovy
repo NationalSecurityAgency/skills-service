@@ -25,17 +25,21 @@ import org.springframework.transaction.annotation.Transactional
 import skills.storage.model.auth.PendingFormSignup
 
 interface PendingFormSignupRepo extends CrudRepository<PendingFormSignup, String> {
-    // Keep a live link usable when someone requests another email; only renew expired challenges.
+    // A live link can be resent only to its originally bound mailbox.
     @Modifying
     @Query(value = '''
-        INSERT INTO pending_form_signup (email, token, expires, last_sent) VALUES (?1, ?2, ?3, ?4)
+        INSERT INTO pending_form_signup (email, recipient, token, expires, last_sent) VALUES (?1, ?2, ?3, ?4, ?5)
         ON CONFLICT (email) DO UPDATE SET
-            token = CASE WHEN pending_form_signup.expires <= EXCLUDED.last_sent THEN EXCLUDED.token ELSE pending_form_signup.token END,
-            expires = CASE WHEN pending_form_signup.expires <= EXCLUDED.last_sent THEN EXCLUDED.expires ELSE pending_form_signup.expires END,
+            token = CASE WHEN pending_form_signup.recipient <> EXCLUDED.recipient OR pending_form_signup.expires <= EXCLUDED.last_sent
+                THEN EXCLUDED.token ELSE pending_form_signup.token END,
+            expires = CASE WHEN pending_form_signup.recipient <> EXCLUDED.recipient OR pending_form_signup.expires <= EXCLUDED.last_sent
+                THEN EXCLUDED.expires ELSE pending_form_signup.expires END,
+            recipient = EXCLUDED.recipient,
             last_sent = EXCLUDED.last_sent
-        WHERE pending_form_signup.expires <= EXCLUDED.last_sent OR pending_form_signup.last_sent <= ?5
+        WHERE pending_form_signup.recipient <> EXCLUDED.recipient OR pending_form_signup.expires <= EXCLUDED.last_sent
+            OR pending_form_signup.last_sent <= ?6
         ''', nativeQuery = true)
-    int reserveNotification(String email, String token, Date expires, Date now, Date resendCutoff)
+    int reserveNotification(String email, String recipient, String token, Date expires, Date now, Date resendCutoff)
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Nullable
