@@ -34,6 +34,7 @@ import skills.SpringBootApp
 import skills.auth.UserAuthService
 import skills.auth.UserInfo
 import skills.intTests.utils.*
+import skills.notify.EmailNotifier
 import skills.services.PasswordManagementService
 import skills.storage.model.UserAttrs
 import skills.storage.model.UserTag
@@ -42,6 +43,7 @@ import skills.storage.model.auth.UserToken
 import skills.storage.repos.PasswordResetTokenRepo
 import skills.storage.repos.PendingFormSignupRepo
 import skills.storage.repos.UserRepo
+import skills.utils.LoggerHelper
 import skills.utils.WaitFor
 import spock.lang.IgnoreIf
 
@@ -98,6 +100,7 @@ class EmailVerificationIT extends DefaultIntSpec {
 
     @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
     def "verify email address is sent"() {
+        LoggerHelper logs = new LoggerHelper(EmailNotifier)
         skillsServiceFactory.createService(
                 "first@user.org",
                 'aaaaaaaa',
@@ -117,6 +120,11 @@ class EmailVerificationIT extends DefaultIntSpec {
         emailRes.html.contains('The link will be valid for 2 hours.')
         emailRes.plainText.contains('confirm your email address and choose a password')
         !emailRes.html.contains('first@user.org')
+        logs.logEvents*.formattedMessage.any { it.contains('Please verify your email address') }
+        !logs.logEvents*.formattedMessage.any { it.contains(getSignupLink(emailRes)) }
+
+        cleanup:
+        logs.stop()
     }
 
     @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })

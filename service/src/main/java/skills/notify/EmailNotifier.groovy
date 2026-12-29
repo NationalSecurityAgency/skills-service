@@ -190,7 +190,6 @@ class EmailNotifier implements Notifier {
                 }
 
                 log.info("Sending notification: from [{}], to [{}], subject [{}]", fromEmail, userIds, emailRes.subject)
-                log.debug("sending notification [{}] to [{}]", emailRes.html, userIds)
                 List<String> failedUserIds = []
 
                 if (!emailRes.singleEmailToAllRecipients) {
@@ -264,7 +263,8 @@ class EmailNotifier implements Notifier {
             Date keepAfterDate = retainFailedNotificationsForNumSecs.seconds.ago
             if (notification.created.before(keepAfterDate)) {
                 removeNotificationImmediately(notification.id)
-                log.error("Removed notification because it failed and exceeded max retention of [${retainFailedNotificationsForNumSecs}] seconds! Notificaiton=[{}]", notification)
+                log.error('Removed failed notification [{}] of type [{}] after exceeding its retention of [{}] seconds',
+                        notification.id, notification.type, retainFailedNotificationsForNumSecs)
                 removed = true
             }
         }

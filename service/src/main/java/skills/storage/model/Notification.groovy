@@ -24,7 +24,7 @@ import jakarta.persistence.*
 
 @Entity
 @Table(name="notifications")
-@ToString(includeNames = true)
+@ToString(includeNames = true, excludes = 'encodedParams')
 @EntityListeners(AuditingEntityListener)
 class Notification {
 

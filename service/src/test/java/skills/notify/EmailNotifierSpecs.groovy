@@ -292,7 +292,7 @@ class EmailNotifierSpecs extends DefaultIntSpec {
                 keyValParams: [simpleParam: 'param value']
         ))
 
-        assert WaitFor.wait(120) { loggerHelper.logEvents.findAll { it.message.startsWith("Removed notification because it failed and exceeded max retention of [30] seconds") }.size() == 2 }
+        assert WaitFor.wait(120) { loggerHelper.logEvents.count { it.formattedMessage.startsWith('Removed failed notification [') } == 2 }
 
         assert WaitFor.wait(10) { notificationsRepo.count() == 0 }
 
