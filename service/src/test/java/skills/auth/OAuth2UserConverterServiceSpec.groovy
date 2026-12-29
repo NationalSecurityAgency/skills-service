@@ -15,10 +15,14 @@
  */
 package skills.auth
 
-import org.springframework.security.core.GrantedAuthority
+import org.springframework.security.core.authority.SimpleGrantedAuthority
+import org.springframework.security.oauth2.client.registration.ClientRegistration
+import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository
+import org.springframework.security.oauth2.core.AuthorizationGrantType
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException
 import org.springframework.security.oauth2.core.oidc.OidcIdToken
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser
+import org.springframework.security.oauth2.core.user.DefaultOAuth2User
 import org.springframework.security.oauth2.core.user.OAuth2User
 import skills.auth.form.FormSecurityConfiguration
 import skills.auth.form.oauth2.OAuth2UserConverterService
@@ -28,171 +32,85 @@ import java.time.Instant
 
 class OAuth2UserConverterServiceSpec extends Specification {
 
-    def "Github OAuth Converter"() {
-        OAuth2UserConverterService service = new OAuth2UserConverterService()
-        service.lookup = new FormSecurityConfiguration().oAuth2UserConverterMap()
+    OAuth2UserConverterService service = new OAuth2UserConverterService()
 
+    def setup() {
+        service.lookup = new FormSecurityConfiguration().oAuth2UserConverterMap()
+        service.clientRegistrationRepository = new InMemoryClientRegistrationRepository(
+                oauthRegistration('github', 'https://api.github.com/user'),
+                oauthRegistration('gitlab', 'https://gitlab.example.org/api/v4/user'))
+    }
+
+    def "Github OAuth Converter"() {
         final String providerId = 'github'
-        final String uuid = UUID.randomUUID().toString()
         final String userName = 'joeuser'
         final String firstName = 'Joe'
         final String lastName = 'User'
         final String fullName = "${firstName} ${lastName}"
         final String email = "${userName}@email.com"
         Map<String, Object> attributes = [
+                id: 123,
                 name: fullName,
                 login: userName,
                 email: email,
         ]
 
-        OAuth2User oAuth2User = createOAuth2User(uuid, attributes)
-        UserInfo expected = new UserInfo(
-                username: "${uuid}-${providerId}",
-                usernameForDisplay: userName,
-                email: email,
-                firstName: firstName,
-                lastName: lastName
-        )
-
         when:
-        UserInfo result = service.convert(providerId, oAuth2User)
+        UserInfo result = service.convert(providerId, createOAuth2User('login', attributes))
 
         then:
-        result == expected
+        result.username ==~ /oauth-[0-9a-f]{64}-github/
+        result.usernameForDisplay == userName
+        result.email == email
+        result.firstName == firstName
+        result.lastName == lastName
     }
 
-    def "Google OAuth Converter"() {
-        OAuth2UserConverterService service = new OAuth2UserConverterService()
-        service.lookup = new FormSecurityConfiguration().oAuth2UserConverterMap()
-
-        final String providerId = 'google'
-        final String uuid = UUID.randomUUID().toString()
-        final String userName = 'joeuser'
-        final String firstName = 'Joe'
-        final String lastName = 'User'
-        final String email = "${userName}@email.com"
-        Map<String, Object> attributes = [
-                given_name: firstName,
-                family_name: lastName,
-                email: email,
-        ]
-
-        OAuth2User oAuth2User = createOAuth2User(uuid, attributes)
-        UserInfo expected = new UserInfo(
-                username: "${uuid}-${providerId}",
-                usernameForDisplay: userName,
-                email: email,
-                firstName: firstName,
-                lastName: lastName
-        )
-
+    def "GitLab gets its display name from the profile even when the principal name is the numeric ID"() {
         when:
-        UserInfo result = service.convert(providerId, oAuth2User)
+        UserInfo result = service.convert('gitlab', createOAuth2User('id', [
+                id: 123, username: 'joeuser', name: fullName, email: 'joeuser@example.org',
+        ]))
 
         then:
-        result == expected
+        result.username ==~ /oauth-[0-9a-f]{64}-gitlab/
+        result.usernameForDisplay == 'joeuser'
+        result.email == 'joeuser@example.org'
+        result.firstName == 'Joe'
+        result.lastName == lastName
+
+        where:
+        fullName           | lastName
+        'Joe User joeuser' | 'User'
+        'Joe'              | 'UNKNOWN'
     }
 
-    def "Gitlab OAuth Converter"() {
-        OAuth2UserConverterService service = new OAuth2UserConverterService()
-        service.lookup = new FormSecurityConfiguration().oAuth2UserConverterMap()
-
-        final String providerId = 'gitlab'
-        final String userName = 'joeuser'
-        final String firstName = 'Joe'
-        final String lastName = 'User'
-        final String email = "${userName}@email.com"
+    def "#providerId OAuth identity uses the provider account ID and configured endpoint"() {
         Map<String, Object> attributes = [
-                name: "${firstName} ${lastName} ${userName}",
-                email: email,
+                id: 123L, name: 'Example Learner', login: 'learner', username: 'learner', email: 'learner@example.org',
         ]
 
-        OAuth2User oAuth2User = createOAuth2User(userName, attributes)
-        UserInfo expected = new UserInfo(
-                username: "${userName}-${providerId}",
-                usernameForDisplay: userName,
-                email: email,
-                firstName: firstName,
-                lastName: lastName
-        )
-
         when:
-        UserInfo result = service.convert(providerId, oAuth2User)
+        UserInfo original = service.convert(providerId, createOAuth2User('email', attributes))
+        UserInfo updated = service.convert(providerId, createOAuth2User('email', attributes + [id: '123', email: 'updated@example.org']))
+        UserInfo otherAccount = service.convert(providerId, createOAuth2User('email', attributes + [id: 234, email: 'other@example.org']))
+        service.clientRegistrationRepository = new InMemoryClientRegistrationRepository(
+                oauthRegistration(providerId, 'https://another.example.org/api/user'))
+        UserInfo anotherProvider = service.convert(providerId, createOAuth2User('email', attributes))
 
         then:
-        result == expected
-    }
+        original.username == updated.username
+        [original.username, otherAccount.username, anotherProvider.username].toSet().size() == 3
 
-    def "Gitlab OAuth Converter with no lastname"() {
-        OAuth2UserConverterService service = new OAuth2UserConverterService()
-        service.lookup = new FormSecurityConfiguration().oAuth2UserConverterMap()
-
-        final String providerId = 'gitlab'
-        final String userName = 'joeuser'
-        final String firstName = 'Joe'
-        final String lastName = ''
-        final String email = "${userName}@email.com"
-        Map<String, Object> attributes = [
-                name: "${firstName} ${lastName}",
-                email: email,
-        ]
-
-        OAuth2User oAuth2User = createOAuth2User(userName, attributes)
-        UserInfo expected = new UserInfo(
-                username: "${userName}-${providerId}",
-                usernameForDisplay: userName,
-                email: email,
-                firstName: firstName,
-                lastName: 'UNKNOWN'
-        )
-
-        when:
-        UserInfo result = service.convert(providerId, oAuth2User)
-
-        then:
-        result == expected
-    }
-
-    def "Keycloak OAuth Converter"() {
-        OAuth2UserConverterService service = new OAuth2UserConverterService()
-        service.lookup = new FormSecurityConfiguration().oAuth2UserConverterMap()
-
-        final String providerId = 'keycloak'
-        final String userName = 'joeuser'
-        final String firstName = 'Joe'
-        final String lastName = 'User'
-        final String email = "${userName}@email.com"
-        Map<String, Object> attributes = [
-                preferred_username: userName,
-                name: "${firstName} ${lastName}",
-                given_name: firstName,
-                family_name: lastName,
-                email: email,
-        ]
-
-        OAuth2User oAuth2User = createOAuth2User(userName, attributes)
-        UserInfo expected = new UserInfo(
-                username: "${userName}-${providerId}",
-                usernameForDisplay: userName,
-                email: email,
-                firstName: firstName,
-                lastName: lastName
-        )
-
-        when:
-        UserInfo result = service.convert(providerId, oAuth2User)
-
-        then:
-        result == expected
+        where:
+        providerId << ['github', 'gitlab']
     }
 
     def "#providerId keeps profile claims separate from the OIDC account identifier"() {
-        OAuth2UserConverterService service = new OAuth2UserConverterService()
-        service.lookup = new FormSecurityConfiguration().oAuth2UserConverterMap()
-
         Map<String, Object> attributes = [
                 iss: 'https://accounts.example.org',
                 sub: 'SubjectA',
+                name: 'Joe User',
                 given_name: 'Joe',
                 family_name: 'User',
                 email: 'joeuser@example.org',
@@ -200,13 +118,15 @@ class OAuth2UserConverterServiceSpec extends Specification {
 
         when:
         UserInfo original = service.convert(providerId, createOidcUser(attributes))
-        UserInfo updated = service.convert(providerId, createOidcUser(attributes + [email: 'joe.new@example.org']))
+        UserInfo updated = service.convert(providerId, createOidcUser(attributes + [
+                email: 'joe.new@example.org', nickname: 'joe.new', preferred_username: 'joe.new', login: 'joe.new',
+        ]))
         UserInfo differentSubject = service.convert(providerId, createOidcUser(attributes + [sub: 'subjecta']))
         UserInfo differentIssuer = service.convert(providerId, createOidcUser(attributes + [iss: 'https://sso.example.net']))
 
         then:
+        original.username.startsWith('oidc-')
         original.username.endsWith("-${providerId}")
-        original.usernameForDisplay == 'joeuser'
         original.email == 'joeuser@example.org'
         original.firstName == 'Joe'
         original.lastName == 'User'
@@ -216,13 +136,10 @@ class OAuth2UserConverterServiceSpec extends Specification {
         [original.username, differentSubject.username, differentIssuer.username].toSet().size() == 3
 
         where:
-        providerId << ['azure', 'hydra']
+        providerId << ['auth0', 'azure', 'github', 'gitlab', 'google', 'hydra', 'keycloak']
     }
 
     def "#providerId requires a validated ID token with issuer and subject"() {
-        OAuth2UserConverterService service = new OAuth2UserConverterService()
-        service.lookup = new FormSecurityConfiguration().oAuth2UserConverterMap()
-
         when:
         service.convert(providerId, user)
 
@@ -230,8 +147,8 @@ class OAuth2UserConverterServiceSpec extends Specification {
         thrown(OAuth2AuthenticationException)
 
         where:
-        [providerId, user] << [['azure', 'hydra'], [
-                createOAuth2User('profile', [email: 'profile@example.org']),
+        [providerId, user] << [['auth0', 'azure', 'google', 'hydra', 'keycloak'], [
+                createOAuth2User('email', [email: 'profile@example.org']),
                 createOidcUser([sub: 'SubjectA', email: 'profile@example.org']),
                 createOidcUser([iss: 'https://accounts.example.org', email: 'profile@example.org']),
         ]].combinations()
@@ -242,22 +159,19 @@ class OAuth2UserConverterServiceSpec extends Specification {
         return new DefaultOidcUser([], token, 'email')
     }
 
-    private static OAuth2User createOAuth2User(String providerUserId, Map<String, Object> attributes) {
-        return new OAuth2User() {
-            @Override
-            Map<String, Object> getAttributes() {
-                return attributes
-            }
+    private static OAuth2User createOAuth2User(String nameAttribute, Map<String, Object> attributes) {
+        return new DefaultOAuth2User([new SimpleGrantedAuthority('OAUTH2_USER')], attributes, nameAttribute)
+    }
 
-            @Override
-            Collection<? extends GrantedAuthority> getAuthorities() {
-                return null
-            }
-
-            @Override
-            String getName() {
-                return providerUserId
-            }
-        }
+    private static ClientRegistration oauthRegistration(String providerId, String userInfoUri) {
+        return ClientRegistration.withRegistrationId(providerId)
+                .clientId('test-client')
+                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+                .redirectUri('{baseUrl}/login/oauth2/code/{registrationId}')
+                .authorizationUri('https://accounts.example.org/authorize')
+                .tokenUri('https://accounts.example.org/token')
+                .userInfoUri(userInfoUri)
+                .userNameAttributeName('email')
+                .build()
     }
 }

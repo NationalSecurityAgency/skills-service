@@ -28,7 +28,6 @@ import org.springframework.security.core.context.SecurityContext
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException
-import org.springframework.security.oauth2.core.user.OAuth2User
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken
 import org.springframework.security.web.context.HttpRequestResponseHolder
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository
@@ -49,9 +48,6 @@ class SkillsHttpSessionSecurityContextRepository extends HttpSessionSecurityCont
 
     @Autowired
     OAuthUtils oAuthUtils
-
-    @Autowired
-    skills.auth.UserAuthService userAuthService
 
     private NullSecurityContextRepository nullSecurityContextRepository = new NullSecurityContextRepository()
 
@@ -110,16 +106,14 @@ class SkillsHttpSessionSecurityContextRepository extends HttpSessionSecurityCont
             // look for a custom "proxy_user" field where the trusted client must specify the skills user that the
             // request is being performed on behalf of.  The proxy_user field is required for client_credentials grant_type
             auth = oAuthUtils.convertToSkillsAuth(auth)
-        } else if (auth && auth instanceof OAuth2AuthenticationToken && auth.principal instanceof OAuth2User) {
-            auth = oAuthUtils.convertToSkillsAuth(auth)
+        } else if (auth instanceof OAuth2AuthenticationToken || auth?.credentials instanceof OAuth2AuthenticationToken) {
+            // Sessions saved by older versions did not record the identity resolved at sign-in.
+            throw new OAuth2AuthenticationException('oauth_sign_in_required')
         } else if (auth && auth.principal instanceof UserInfo) {
-            UserInfo userInfo = auth.principal.clone()
-            // A profile update can persist the converted authentication. Recheck the account
-            // before accepting a session saved by an earlier version.
-            if (auth.credentials instanceof OAuth2AuthenticationToken) {
-                oAuthUtils.verifyStoredOAuthAccount((OAuth2AuthenticationToken) auth.credentials, userInfo.username)
+            if (auth.credentials instanceof OAuthUtils.AccountBinding) {
+                return oAuthUtils.reloadBoundOAuthAuthentication(auth.principal.username, auth.credentials)
             }
-            // reload the granted_authorities for this skills user if loaded from the HTTP Session)
+            UserInfo userInfo = auth.principal.clone()
             auth = new UsernamePasswordAuthenticationToken(userInfo, auth.credentials, userInfo.authorities)
         }
         return auth
@@ -133,7 +127,7 @@ class SkillsHttpSessionSecurityContextRepository extends HttpSessionSecurityCont
         } else {
             if (context.authentication instanceof OAuth2AuthenticationToken) {
                 // Let the OAuth login filter handle account conflicts before saving the session.
-                oAuthUtils.convertToSkillsAuth((OAuth2AuthenticationToken) context.authentication)
+                context.authentication = oAuthUtils.convertToSkillsAuth((OAuth2AuthenticationToken) context.authentication)
             }
             super.saveContext(context, request, response)
         }

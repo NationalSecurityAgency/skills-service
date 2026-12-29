@@ -92,6 +92,6 @@ class PasswordResetController {
     }
 
     private static boolean canResetPassword(User user) {
-        return user != null && !user.oidcIdentity && StringUtils.isNotBlank(user.password)
+        return user != null && !user.oauthIdentity && StringUtils.isNotBlank(user.password)
     }
 }

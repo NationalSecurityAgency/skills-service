@@ -27,7 +27,6 @@ import org.springframework.security.oauth2.client.authentication.OAuth2Authentic
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException
 import org.springframework.security.oauth2.core.OAuth2Error
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes
-import org.springframework.security.oauth2.core.user.OAuth2User
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken
 import org.springframework.security.web.util.matcher.RequestMatcher
 import org.springframework.stereotype.Component
@@ -89,34 +88,31 @@ class OAuthUtils {
         return skillsAuth
     }
 
-    void verifyStoredOAuthAccount(OAuth2AuthenticationToken auth, String userId) {
-        String registrationId = auth.authorizedClientRegistrationId
-        if (OAuth2UserConverterService.usesOidcIdentity(registrationId)) {
-            String identity = OAuth2UserConverterService.oidcIdentity(registrationId, auth.principal)
-            if (!userAuthService.hasOidcBinding(userId, identity)) {
-                throw new OAuth2AuthenticationException('oidc_identity_mismatch')
-            }
-        } else if (!userAuthService.isPasswordlessUnboundAccount(userId)) {
-            throw new OAuth2AuthenticationException('oauth_account_conflict')
+    Authentication reloadBoundOAuthAuthentication(String userId, AccountBinding binding) {
+        UserInfo user = userAuthService.loadBoundOAuthUser(userId, binding.identity)
+        if (!user) {
+            throw new OAuth2AuthenticationException('oauth_identity_mismatch')
         }
+        return new UsernamePasswordAuthenticationToken(user, binding, user.authorities)
     }
 
     @Transactional
     Authentication convertToSkillsAuth(OAuth2AuthenticationToken auth) {
-        Authentication skillsAuth = auth
-        if (auth && auth instanceof OAuth2AuthenticationToken && auth.principal instanceof OAuth2User) {
-            String clientId = auth.authorizedClientRegistrationId
-            OAuth2User oAuth2User = auth.principal
-            // convert to UserInfo using configured converter for registrationId (fail if none available)
-            UserInfo currentUser = userConverter.convert(clientId, oAuth2User)
+        UserInfo profile = userConverter.convert(auth.authorizedClientRegistrationId, auth.principal)
+        AccountBinding binding = new AccountBinding(profile.username)
+        UserInfo currentUser = userAuthService.createOrUpdateOAuthUser(profile)
+        return new UsernamePasswordAuthenticationToken(currentUser, binding, currentUser.authorities)
+    }
 
-            // also create/update the UserInfo in the database.
-            currentUser = userAuthService.createOrUpdateOAuthUser(currentUser, OAuth2UserConverterService.usesOidcIdentity(clientId))
+    // Keep the identity resolved at sign-in, independently of later provider configuration changes.
+    static final class AccountBinding implements Serializable {
+        private static final long serialVersionUID = 1L
 
-            // Create new Authentication using UserInfo
-            skillsAuth = new UsernamePasswordAuthenticationToken(currentUser, auth, currentUser.authorities)
+        final String identity
+
+        private AccountBinding(String identity) {
+            this.identity = identity
         }
-        return skillsAuth
     }
 
 

@@ -31,7 +31,8 @@ class User implements Serializable {
 
     String userId
 
-    String oidcIdentity
+    @Column(name = 'oidc_identity')
+    String oauthIdentity
 
     // optional, not used during PKI authentication
     String password

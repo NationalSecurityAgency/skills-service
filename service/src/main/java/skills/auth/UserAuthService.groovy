@@ -147,19 +147,15 @@ class UserAuthService {
     }
 
     @Transactional
-    UserInfo createOrUpdateOAuthUser(UserInfo userInfo, boolean useOidcIdentity) {
-        AccessSettingsStorageService.UserAndUserAttrsHolder saved = accessSettingsStorageService.createOrUpdateOAuthUser(userInfo, useOidcIdentity)
+    UserInfo createOrUpdateOAuthUser(UserInfo userInfo) {
+        AccessSettingsStorageService.UserAndUserAttrsHolder saved = accessSettingsStorageService.createOrUpdateOAuthUser(userInfo)
         return createUserInfo(saved.user, saved.userAttrs, AuthUtils.getRequestAttributes())
     }
 
     @Transactional(readOnly = true)
-    boolean hasOidcBinding(String userId, String oidcIdentity) {
-        return userRepository.existsByUserIdAndOidcIdentity(userId, oidcIdentity)
-    }
-
-    @Transactional(readOnly = true)
-    boolean isPasswordlessUnboundAccount(String userId) {
-        return userRepository.existsByUserIdAndOidcIdentityIsNullAndPasswordIsNull(userId)
+    UserInfo loadBoundOAuthUser(String userId, String identity) {
+        User user = userRepository.findByUserIdAndOauthIdentity(userId, identity)
+        return user ? createUserInfo(user, userAttrsRepo.findByUserIdIgnoreCase(userId), AuthUtils.getRequestAttributes()) : null
     }
 
     @Transactional

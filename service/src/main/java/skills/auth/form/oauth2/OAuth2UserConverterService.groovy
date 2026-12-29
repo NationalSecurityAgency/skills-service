@@ -17,6 +17,7 @@ package skills.auth.form.oauth2
 
 import org.apache.commons.lang3.StringUtils
 import org.springframework.context.annotation.Conditional
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException
 import org.springframework.security.oauth2.core.OAuth2Error
 import org.springframework.security.oauth2.core.oidc.IdTokenClaimNames
@@ -24,7 +25,6 @@ import org.springframework.security.oauth2.core.oidc.user.OidcUser
 import org.springframework.security.oauth2.core.user.OAuth2User
 import org.springframework.stereotype.Component
 import skills.auth.SecurityMode
-import skills.auth.SkillsAuthorizationException
 import skills.auth.UserInfo
 
 import jakarta.annotation.Resource
@@ -45,48 +45,61 @@ class OAuth2UserConverterService {
         }
     }
 
-    UserInfo convert(String providerId, OAuth2User oAuth2User) {
-        UserInfo userInfo
-        OAuth2UserConverter converter = lookup.get(providerId.toLowerCase())
-        if (converter) {
-            userInfo = converter.convert(providerId, oAuth2User)
-            if (!userInfo.usernameForDisplay) {
-                userInfo.usernameForDisplay = StringUtils.substringBeforeLast(userInfo.username, '-')
-            }
-        } else {
-            throw new SkillsAuthorizationException("No OAuth2UserConverter configured for providerId [${providerId}]")
+    @Resource
+    ClientRegistrationRepository clientRegistrationRepository
+
+    UserInfo convert(String registrationId, OAuth2User user) {
+        String providerId = registrationId.toLowerCase(Locale.ROOT)
+        OAuth2UserConverter converter = lookup.get(providerId)
+        if (!converter) {
+            throw invalidProfile("No OAuth2 user converter configured for ${registrationId}")
         }
+        String identity = resolveIdentity(registrationId, providerId, user)
+        UserInfo userInfo = converter.convert(user)
+        userInfo.username = identity
+        userInfo.usernameForDisplay = userInfo.usernameForDisplay ?: identity
         return userInfo
     }
 
-    static boolean usesOidcIdentity(String providerId) {
-        return 'azure'.equalsIgnoreCase(providerId) || 'hydra'.equalsIgnoreCase(providerId)
+    private String resolveIdentity(String registrationId, String providerId, OAuth2User user) {
+        if (user instanceof OidcUser) {
+            // Use the validated ID token, since profile claims and the configured name attribute can change.
+            String issuer = user.idToken.getClaimAsString(IdTokenClaimNames.ISS)
+            String subject = user.idToken.subject
+            return identityKey('oidc', providerId, issuer, subject)
+        }
+        if (!(providerId in ['github', 'gitlab'])) {
+            throw invalidProfile("OpenID Connect sign-in is required for ${providerId}")
+        }
+
+        // OAuth-only GitHub and GitLab user info exposes a stable numeric ID. Scope it to the
+        // configured endpoint so self-hosted instances under the same registration do not share IDs.
+        String endpoint = clientRegistrationRepository.findByRegistrationId(registrationId)?.providerDetails?.userInfoEndpoint?.uri
+        Object id = user.attributes.get('id')
+        String subject = id?.toString()
+        if (!(id instanceof CharSequence || id instanceof Number) || !(subject ==~ /[1-9][0-9]*/)) {
+            throw invalidProfile("The ${providerId} profile must contain a numeric account ID")
+        }
+        return identityKey('oauth', providerId, endpoint, subject)
     }
 
-    static String oidcIdentity(String providerId, OAuth2User user) {
-        // Use the validated ID token, since profile claims and the configured name attribute can change.
-        if (!(user instanceof OidcUser)) {
-            throw invalidOidcProfile("OpenID Connect sign-in is required for ${providerId}")
-        }
-        String issuer = user.idToken.getClaimAsString(IdTokenClaimNames.ISS)
-        String subject = user.idToken.subject
-        if (StringUtils.isAnyBlank(issuer, subject) || issuer.contains('\n')) {
-            throw invalidOidcProfile("The ${providerId} ID token must contain a valid issuer and subject")
+    private static String identityKey(String protocol, String providerId, String namespace, String subject) {
+        if (StringUtils.isAnyBlank(namespace, subject) || namespace.contains('\n')) {
+            throw invalidProfile("The ${providerId} sign-in must identify the provider and account")
         }
 
-        // The issuer cannot contain a newline, making this encoding unambiguous.
-        byte[] identity = (issuer + '\n' + subject).getBytes(StandardCharsets.UTF_8)
+        // Keep the existing encoding for accounts already bound to an OIDC identity.
+        byte[] identity = (namespace + '\n' + subject).getBytes(StandardCharsets.UTF_8)
         String digest = MessageDigest.getInstance('SHA-256').digest(identity).encodeHex().toString()
-        return "oidc-${digest}-${providerId.toLowerCase(Locale.ROOT)}"
+        return "${protocol}-${digest}-${providerId}"
     }
 
-    private static OAuth2AuthenticationException invalidOidcProfile(String message) {
+    private static OAuth2AuthenticationException invalidProfile(String message) {
         return new OAuth2AuthenticationException(new OAuth2Error('invalid_user_info_response', message, null))
     }
 
     static interface OAuth2UserConverter {
-        String getProviderId()
-        UserInfo convert(String providerId, OAuth2User oAuth2User)
+        UserInfo convert(OAuth2User oAuth2User)
     }
 
     static class GitHubUserConverter implements OAuth2UserConverter {
@@ -94,19 +107,15 @@ class OAuth2UserConverterService {
         static final String EMAIL = 'email'
         static final String LOGIN = 'login'
 
-        String providerId = 'github'
-
         @Override
-        UserInfo convert(String providerId, OAuth2User oAuth2User) {
-            String username = oAuth2User.getName()
-            assert username, "Error getting name attribute of oAuth2User [${oAuth2User}] from providerId [$providerId]"
+        UserInfo convert(OAuth2User oAuth2User) {
             String email =  oAuth2User.attributes.get(EMAIL)
             if (!email) {
-                throw new SkillsAuthorizationException("Email must be available in your public Github profile")
+                throw invalidProfile('Email must be available in your public GitHub profile')
             }
             String name = oAuth2User.attributes.get(NAME)
             if (!name) {
-                throw new SkillsAuthorizationException("Name must be available in your public Github profile")
+                throw invalidProfile('Name must be available in your public GitHub profile')
             }
             String firstName = name?.tokenize()?.first()
             List tokens = name?.tokenize()
@@ -114,7 +123,6 @@ class OAuth2UserConverterService {
             String lastName = tokens?.join(' ')
             String login = oAuth2User.attributes.get(LOGIN)
             return new UserInfo(
-                    username: "${username}-${providerId}",
                     usernameForDisplay: login,
                     email:email,
                     firstName: firstName,
@@ -128,20 +136,17 @@ class OAuth2UserConverterService {
         static final String LAST_NAME = 'family_name'
         static final String EMAIL = 'email'
 
-        String providerId = 'google'
-
         @Override
-        UserInfo convert(String providerId, OAuth2User oAuth2User) {
-            String username = oAuth2User.getName()
-            assert username, "Error getting name attribute of oAuth2User [${oAuth2User}] from providerId [$providerId]"
+        UserInfo convert(OAuth2User oAuth2User) {
             String firstName =  oAuth2User.attributes.get(FIRST_NAME)
             String lastName =  oAuth2User.attributes.get(LAST_NAME)
             String email =  oAuth2User.attributes.get(EMAIL)
             String usernameForDisplay = StringUtils.substringBeforeLast(email, '@')
-            assert firstName && lastName && email, "First Name [$firstName], Last Name [$lastName], and email [$email] must be available in your public Google profile"
+            if (StringUtils.isAnyBlank(firstName, lastName, email)) {
+                throw invalidProfile('First name, last name, and email must be available in your Google profile')
+            }
 
             return new UserInfo(
-                    username: "${username}-${providerId}",
                     usernameForDisplay: usernameForDisplay,
                     email:email,
                     firstName: firstName,
@@ -154,19 +159,16 @@ class OAuth2UserConverterService {
         static final String NAME = 'name'
         static final String EMAIL = 'email'
 
-        String providerId = 'gitlab'
-
         @Override
-        UserInfo convert(String providerId, OAuth2User oAuth2User) {
-            String username = oAuth2User.getName()
-            assert username, "Error getting name attribute of oAuth2User [${oAuth2User}] from providerId [$providerId]"
+        UserInfo convert(OAuth2User oAuth2User) {
+            String username = oAuth2User.attributes.get('username') ?: oAuth2User.attributes.get('preferred_username')
             String email =  oAuth2User.attributes.get(EMAIL)
             if (!email) {
-                throw new SkillsAuthorizationException("Email must be available in your public GitLab profile")
+                throw invalidProfile('Email must be available in your public GitLab profile')
             }
             String name = oAuth2User.attributes.get(NAME)
             if (!name?.trim()) {
-                throw new SkillsAuthorizationException("Name must be available in your public GitLab profile")
+                throw invalidProfile('Name must be available in your public GitLab profile')
             }
             String firstName = name?.tokenize()?.first()
             List tokens = name?.tokenize()
@@ -179,7 +181,7 @@ class OAuth2UserConverterService {
             }
 
             return new UserInfo(
-                    username: "${username}-${providerId}",
+                    usernameForDisplay: username ?: StringUtils.substringBeforeLast(email, '@'),
                     email:email,
                     firstName: firstName,
                     lastName: lastName,
@@ -192,19 +194,16 @@ class OAuth2UserConverterService {
         static final String NAME = 'name'
         static final String EMAIL = 'email'
 
-        String providerId = 'auth0'
-
         @Override
-        UserInfo convert(String providerId, OAuth2User oAuth2User) {
+        UserInfo convert(OAuth2User oAuth2User) {
             String username = oAuth2User.attributes.get(USERNAME)
-            assert username, "Error getting name attribute of oAuth2User [${oAuth2User}] from providerId [$providerId]"
             String email =  oAuth2User.attributes.get(EMAIL)
             if (!email) {
-                throw new SkillsAuthorizationException("Email must be available in your public profile")
+                throw invalidProfile('Email must be available in your public Auth0 profile')
             }
             String name = oAuth2User.attributes.get(NAME)
             if (!name) {
-                throw new SkillsAuthorizationException("Name must be available in your public profile")
+                throw invalidProfile('Name must be available in your public Auth0 profile')
             }
             String firstName = name?.tokenize()?.first()
             List tokens = name?.tokenize()
@@ -213,7 +212,7 @@ class OAuth2UserConverterService {
             String lastName = tokens?.join(' ')
 
             return new UserInfo(
-                    username: "${username}-${providerId}",
+                    usernameForDisplay: username ?: StringUtils.substringBeforeLast(email, '@'),
                     email:email,
                     firstName: firstName,
                     lastName: lastName,
@@ -222,10 +221,8 @@ class OAuth2UserConverterService {
     }
 
     static class HydraUserConverter implements OAuth2UserConverter {
-        String providerId = 'hydra'
         @Override
-        UserInfo convert(String providerId, OAuth2User oAuth2User) {
-            String identity = oidcIdentity(providerId, oAuth2User)
+        UserInfo convert(OAuth2User oAuth2User) {
             String email = oAuth2User.attributes.get('email')
             // Some Hydra installations supply an email as the principal name rather than an email claim.
             if (!email && oAuth2User.name.contains('@')) {
@@ -235,8 +232,7 @@ class OAuth2UserConverterService {
             String firstName = oAuth2User.attributes.get('given_name') ?: displayName
             String lastName = oAuth2User.attributes.get('family_name') ?: StringUtils.substringBeforeLast(StringUtils.substringAfter(email, '@'), '.')
             return new UserInfo(
-                    username: identity,
-                    usernameForDisplay: displayName ?: identity,
+                    usernameForDisplay: displayName,
                     email:email,
                     firstName: firstName,
                     lastName: lastName,
@@ -246,27 +242,22 @@ class OAuth2UserConverterService {
 
     static class KeycloakUserConverter implements OAuth2UserConverter {
         static final String USERNAME = 'preferred_username'
-        static final String NAME = 'name'
         static final String FIRST_NAME = 'given_name'
         static final String LAST_NAME = 'family_name'
         static final String EMAIL = 'email'
 
-        String providerId = 'keycloak'
-
         @Override
-        UserInfo convert(String providerId, OAuth2User oAuth2User) {
-            String username = oAuth2User.getName()
-            assert username, "Error getting name attribute of oAuth2User [${oAuth2User}] from providerId [$providerId]"
-
+        UserInfo convert(OAuth2User oAuth2User) {
+            String username = oAuth2User.attributes.get(USERNAME)
             String firstName =  oAuth2User.attributes.get(FIRST_NAME)
             String lastName =  oAuth2User.attributes.get(LAST_NAME)
             String email =  oAuth2User.attributes.get(EMAIL)
             if (!(firstName && lastName && email)) {
-                throw new SkillsAuthorizationException("First Name [$firstName], Last Name [$lastName], and email [$email] must be configured in Keycloak")
+                throw invalidProfile('First name, last name, and email must be configured in Keycloak')
             }
 
             return new UserInfo(
-                    username: "${username}-${providerId}",
+                    usernameForDisplay: username ?: StringUtils.substringBeforeLast(email, '@'),
                     email: email,
                     firstName: firstName,
                     lastName: lastName,
@@ -280,19 +271,16 @@ class OAuth2UserConverterService {
         static final String LAST_NAME = 'family_name'
         static final String EMAIL = 'email'
 
-        String providerId = 'azure'
         @Override
-        UserInfo convert(String providerId, OAuth2User oAuth2User) {
-            String identity = oidcIdentity(providerId, oAuth2User)
+        UserInfo convert(OAuth2User oAuth2User) {
             String firstName =  oAuth2User.attributes.get(FIRST_NAME)
             String lastName =  oAuth2User.attributes.get(LAST_NAME)
             String email =  oAuth2User.attributes.get(EMAIL)
             if (StringUtils.isAnyBlank(firstName, lastName, email)) {
-                throw invalidOidcProfile('First name, last name, and email must be available in your Azure profile')
+                throw invalidProfile('First name, last name, and email must be available in your Azure profile')
             }
 
             return new UserInfo(
-                    username: identity,
                     usernameForDisplay: StringUtils.substringBefore(email, '@'),
                     email:email,
                     firstName: firstName,

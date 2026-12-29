@@ -18,6 +18,7 @@ package skills.intTests
 import com.github.tomakehurst.wiremock.WireMockServer
 import com.github.tomakehurst.wiremock.client.WireMock
 import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
@@ -38,7 +39,10 @@ import skills.auth.UserAuthService
 import skills.auth.UserInfo
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.SkillsService
+import skills.storage.repos.UserRepo
 import spock.lang.IgnoreIf
+
+import java.security.MessageDigest
 
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor
@@ -81,21 +85,79 @@ class OAuthLoginCallbackIT extends DefaultIntSpec {
     @Autowired
     PasswordEncoder passwordEncoder
 
-    def 'a conflicting OAuth callback rejects sign-in before saving an authenticated session'() {
-        String providerUsername = getRandomUsers(1, false).first().toLowerCase(Locale.ROOT)
-        String localUserId = "${providerUsername}-gitlab"
-        userAuthService.createUser(new UserInfo(username: localUserId, firstName: 'Local', lastName: 'Learner',
-                email: "${providerUsername}@example.org", password: passwordEncoder.encode('local-password')))
-        SkillsService localUser = createService(localUserId, 'local-password', 'Local', 'Learner')
+    @Autowired
+    UserRepo userRepo
+
+    MockMvc mvc
+
+    def setup() {
+        mvc = MockMvcBuilders.webAppContextSetup(webContext).addFilters(springSecurityFilterChain).build()
+        oauthProvider.resetAll()
         oauthProvider.stubFor(post(urlEqualTo('/token')).willReturn(okJson('''
             {"access_token":"provider-access-token","token_type":"Bearer","expires_in":300}
         ''')))
+    }
+
+    def 'a conflicting OAuth callback rejects sign-in before saving an authenticated session'() {
+        String providerUsername = getRandomUsers(1, false).first().toLowerCase(Locale.ROOT)
+        String digest = MessageDigest.getInstance('SHA-256')
+                .digest("${oauthProvider.baseUrl()}/user\n123".getBytes(UTF_8)).encodeHex().toString()
+        String localUserId = "oauth-${digest}-gitlab"
+        userAuthService.createUser(new UserInfo(username: localUserId, firstName: 'Local', lastName: 'Learner',
+                email: "${providerUsername}@example.org", password: passwordEncoder.encode('local-password')))
+        SkillsService localUser = createService(localUserId, 'local-password', 'Local', 'Learner')
+        stubProfile([id: 123, username: providerUsername, email: 'provider@example.org', name: 'Provider Learner'])
+
+        when:
+        MvcResult callback = signIn()
+
+        then:
+        oauthProvider.verify(1, getRequestedFor(urlEqualTo('/user')))
+        callback.response.status == 401
+        callback.request.getSession(false)?.getAttribute(SPRING_SECURITY_CONTEXT_KEY) == null
+        localUser.getCurrentUser().first == 'Local'
+    }
+
+    def 'GitLab sign-in keeps the account when its profile changes'() {
+        stubProfile([id: 123, username: 'example-learner', email: 'example@example.org', name: 'Example Learner'])
+
+        when:
+        MvcResult firstLogin = signIn()
+        Map original = getUserInfo(firstLogin)
+        stubProfile([id: 123, username: 'updated-learner', email: 'updated@example.org', name: 'Updated Learner'])
+        MvcResult secondLogin = signIn()
+        Map updated = getUserInfo(secondLogin)
+
+        then:
+        firstLogin.response.status == 302
+        secondLogin.response.status == 302
+        original.userIdForDisplay == 'example-learner'
+        updated.userIdForDisplay == 'updated-learner'
+        updated.first == 'Updated'
+        updated.userId == original.userId
+        getUserInfo(firstLogin).userId == original.userId
+        userRepo.findByUserId(original.userId as String).oauthIdentity == original.userId
+    }
+
+    def 'GitLab sign-in requires an immutable account ID'() {
+        stubProfile([username: 'example-learner', email: 'example@example.org', name: 'Example Learner'])
+
+        when:
+        MvcResult callback = signIn()
+
+        then:
+        oauthProvider.verify(1, getRequestedFor(urlEqualTo('/user')))
+        callback.response.status == 401
+        callback.request.getSession(false)?.getAttribute(SPRING_SECURITY_CONTEXT_KEY) == null
+    }
+
+    private void stubProfile(Map<String, Object> profile) {
         oauthProvider.stubFor(WireMock.get(urlEqualTo('/user'))
                 .withHeader('Authorization', equalTo('Bearer provider-access-token'))
-                .willReturn(okJson(JsonOutput.toJson([
-                        username: providerUsername, email: 'provider@example.org', name: 'Provider Learner',
-                ]))))
-        MockMvc mvc = MockMvcBuilders.webAppContextSetup(webContext).addFilters(springSecurityFilterChain).build()
+                .willReturn(okJson(JsonOutput.toJson(profile))))
+    }
+
+    private MvcResult signIn() {
         MvcResult authorization = mvc.perform(get('/oauth2/authorization/gitlab'))
                 .andExpect(status().is3xxRedirection()).andReturn()
         String encodedState = UriComponentsBuilder.fromUriString(authorization.response.redirectedUrl)
@@ -103,15 +165,15 @@ class OAuthLoginCallbackIT extends DefaultIntSpec {
         String state = UriUtils.decode(encodedState, UTF_8)
         MockHttpSession session = authorization.request.getSession(false) as MockHttpSession
 
-        when:
-        MvcResult callback = mvc.perform(get('/login/oauth2/code/gitlab').session(session)
+        return mvc.perform(get('/login/oauth2/code/gitlab').session(session)
                 .param('code', 'provider-code').param('state', state)).andReturn()
+    }
 
-        then:
-        oauthProvider.verify(1, getRequestedFor(urlEqualTo('/user')))
-        callback.response.status == 401
-        callback.request.getSession(false)?.getAttribute(SPRING_SECURITY_CONTEXT_KEY) == null
-        localUser.getCurrentUser().first == 'Local'
+    private Map getUserInfo(MvcResult login) {
+        MockHttpSession session = login.request.getSession(false) as MockHttpSession
+        String body = mvc.perform(get('/app/userInfo').session(session))
+                .andExpect(status().isOk()).andReturn().response.contentAsString
+        return new JsonSlurper().parseText(body) as Map
     }
 
     @TestConfiguration
