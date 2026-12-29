@@ -170,7 +170,7 @@ class UserAttrsService {
         return  (userInfo.firstName && userAttrs.firstName != userInfo.firstName) ||
                 (userInfo.lastName && userAttrs.lastName != userInfo.lastName) ||
                 (userInfo.email && userAttrs.email != userInfo.email) ||
-                (userInfo.emailVerified && userAttrs.emailVerified != userInfo.emailVerified) ||
+                (userInfo.emailVerified && userAttrs.emailVerified != 'true') ||
                 (userInfo.userDn && userAttrs.dn != userInfo.userDn) ||
                 (userInfo.nickname != null && userAttrs.nickname != (userInfo.nickname ?: "")) ||
                 (userInfo.usernameForDisplay && userAttrs.userIdForDisplay != userInfo.usernameForDisplay)
@@ -186,8 +186,12 @@ class UserAttrsService {
     private void populate(UserAttrs userAttrs, UserInfo userInfo, boolean updateUserTags) {
         userAttrs.firstName = userInfo.firstName ? InputSanitizer.sanitizeNoSafeList(userInfo.firstName) : userAttrs.firstName
         userAttrs.lastName = userInfo.lastName ? InputSanitizer.sanitizeNoSafeList(userInfo.lastName) : userAttrs.lastName
-        userAttrs.email = userInfo.email ?: userAttrs.email
-        userAttrs.emailVerified = Boolean.valueOf(userInfo.emailVerified) ?: Boolean.FALSE.toString()
+        if (userInfo.email && userInfo.email != userAttrs.email) {
+            userAttrs.email = userInfo.email
+            userAttrs.emailVerified = Boolean.toString(userInfo.emailVerified)
+        } else if (userInfo.emailVerified) {
+            userAttrs.emailVerified = 'true'
+        }
         userAttrs.dn = userInfo.userDn ?: userAttrs.dn
         userAttrs.nickname = (userInfo.nickname != null ? InputSanitizer.sanitizeNoSafeList(userInfo.nickname) : userAttrs.nickname) ?: ""
         userAttrs.userIdForDisplay = userInfo.usernameForDisplay ?: userAttrs.userIdForDisplay

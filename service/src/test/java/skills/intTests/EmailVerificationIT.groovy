@@ -256,6 +256,30 @@ class EmailVerificationIT extends DefaultIntSpec {
     }
 
     @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
+    def 'refreshing learner attributes during a progress lookup preserves email verification'() {
+        String email = getRandomUsers(1, false).first().concat('@user.org')
+        String password = 'registration-password'
+        userAuthService.createUser(new UserInfo(username: email, email: email, emailVerified: true,
+                firstName: 'Verified', lastName: 'Learner', password: passwordEncoder.encode(password)))
+        SkillsService learner = createService(email, password)
+        Map project = SkillsFactory.createProject(1)
+        learner.createProject(project)
+        UserAttrs attrs = userAttrsRepo.findByUserIdIgnoreCase(email)
+        attrs.userTagsLastUpdated = new Date() - 1
+        userAttrsRepo.save(attrs)
+
+        when:
+        Map summary = learner.getSkillsSummaryForCurrentUser(project.projectId)
+
+        then:
+        summary.projectId == project.projectId
+        login(email, password).statusCode == HttpStatus.OK
+        UserAttrs refreshed = userAttrsRepo.findByUserIdIgnoreCase(email)
+        refreshed.userTagsLastUpdated.after(attrs.userTagsLastUpdated)
+        refreshed.emailVerified == 'true'
+    }
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
     def 'a legacy account with mismatched email cannot renew or redeem its verification token'() {
         List<String> addresses = getRandomUsers(2, false)*.concat('@user.org')
         String userId = addresses[0]
