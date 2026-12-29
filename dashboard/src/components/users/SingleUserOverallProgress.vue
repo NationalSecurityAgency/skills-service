@@ -21,6 +21,7 @@ import DateCell from "@/components/utils/table/DateCell.vue";
 import ProgressBar from "primevue/progressbar";
 import QuizRunsTable from "@/components/quiz/runsHistory/QuizRunsTable.vue";
 import {useNumberFormat} from "@/common-components/filter/UseNumberFormat.js";
+import SkillsDisplayPathAppendValues from '@/router/SkillsDisplayPathAppendValues.js';
 
 
 const props = defineProps({
@@ -77,7 +78,7 @@ const title = computed(() => `${userId.value} Overall Progress`)
                     <div class="flex flex-1 flex-col">
                       <div class="flex gap-2 mb-2">
                         <div class="text-xl font-bold text-primary flex-1" data-cy="projName"><i class="fa-solid fa-tasks" aria-hidden="true" /> {{ item.projectName }}</div>
-                        <router-link :to="{ name: 'ClientDisplayPreview', params: { projectId: item.projectId, userId: userProgressMeta.userId } }" tabindex="-1">
+                        <router-link :to="{ name: `SkillsDisplay${SkillsDisplayPathAppendValues.SkillsDisplayPreview}`, params: { projectId: item.projectId, userId: userProgressMeta.userId } }" tabindex="-1">
                           <SkillsButton label="View in Project" size="small" data-cy="viewInProject"/>
                         </router-link>
                       </div>
