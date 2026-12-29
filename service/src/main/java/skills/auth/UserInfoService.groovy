@@ -190,14 +190,12 @@ class UserInfoService {
          * also it was decided to use db fk constraints to map to this table to ensure valid userId and to provide simple way to
          * remove users
          */
-        if (authMode == AuthMode.FORM) {
-            userNameRes = AuthUtils.normalizeLocalUserId(userNameRes)
-        }
+        String userId = authMode == AuthMode.FORM ? AuthUtils.normalizeLocalUserId(userNameRes) : userNameRes
         if (authMode != AuthMode.PKI) {
-            userAttrsService.saveUserAttrs(userNameRes, new UserInfo(username: userNameRes))
+            userAttrsService.saveUserAttrs(userId, new UserInfo(username: userId), userNameRes)
         }
 
-        String res = authMode == AuthMode.FORM ? userNameRes : userNameRes?.toLowerCase()
+        String res = authMode == AuthMode.FORM ? userId : userId?.toLowerCase()
         log.debug("doGetUserName result =[{}]", res)
         return res
     }

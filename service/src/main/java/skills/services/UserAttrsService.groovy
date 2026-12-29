@@ -52,7 +52,7 @@ class UserAttrsService {
 
     @Transactional
     @Profile
-    UserAttrs saveUserAttrs(String userId, UserInfo userInfo) {
+    UserAttrs saveUserAttrs(String userId, UserInfo userInfo, String initialDisplayId = null) {
         validateUserId(userId)
 
         UserAttrs userAttrs = loadUserAttrsFromLocalDb(userId)
@@ -61,7 +61,8 @@ class UserAttrsService {
 
         if (!userAttrs) {
             // no userAttrs existed, creating for the first time
-            userAttrs = new UserAttrs(userId: userId?.toLowerCase(), userIdForDisplay: userId, userTagsLastUpdated: new Date(0))
+            userAttrs = new UserAttrs(userId: userId?.toLowerCase(), userIdForDisplay: initialDisplayId ?: userId,
+                    userTagsLastUpdated: new Date(0))
             updateUserAttrs = true
             updateUserTags = userInfo.userTags != null
         } else {

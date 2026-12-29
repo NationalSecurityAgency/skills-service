@@ -59,9 +59,9 @@ class ScheduledUserTokenCleanupSpec extends DefaultIntSpec {
         UserToken expiredTokenBeforeCleanup = tokenRepo.findByToken(tokenValue1)
         String expiredEmail = 'expired-signup@email.foo'
         String recentEmail = 'recent-signup@email.foo'
-        pendingSignupRepo.save(new PendingFormSignup(email: expiredEmail, token: UUID.randomUUID().toString(),
+        pendingSignupRepo.save(new PendingFormSignup(email: expiredEmail, recipient: expiredEmail, token: UUID.randomUUID().toString(),
                 expires: new Date() - 15, lastSent: new Date() - 16))
-        pendingSignupRepo.save(new PendingFormSignup(email: recentEmail, token: UUID.randomUUID().toString(),
+        pendingSignupRepo.save(new PendingFormSignup(email: recentEmail, recipient: recentEmail, token: UUID.randomUUID().toString(),
                 expires: new Date() - 5, lastSent: new Date() - 6))
 
         when:
