@@ -28,6 +28,7 @@ import skills.storage.model.SkillDef.SelfReportingType
 import skills.storage.model.auth.RoleName
 import skills.storage.repos.ArchivedUsersRepo
 import skills.storage.repos.ProjectParticipationRepo
+import spock.lang.IgnoreIf
 
 @SpringBootTest(properties = ['skills.config.ui.userPageTagsToDisplay=organization/Org|department/Department|organization/Org|missingLabel|emptyLabel/|/emptyKey|extra/label/part| |'],
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, classes = SpringBootApp)
@@ -60,6 +61,49 @@ class UserPageTagsIT extends DefaultIntSpec {
         ['missingLabel', 'emptyLabel', 'extra'].each { String key ->
             rootUser.saveUserTag(learner.userName, key, ['malformed entry'])
         }
+    }
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def 'project admins can manage a learner whose login ID contains a slash'() {
+        String userId = getRandomUsers(1, false).first().concat('/learner@skills.org')
+        SkillsService slashLearner = createService(userId)
+        skillsService.addSkill(skill, userId)
+        String endpoint = "/projects/${project.projectId}/learner"
+        String query = "?userId=${userId}"
+
+        expect:
+        skillsService.wsHelper.adminGet(endpoint + query).userId == userId
+        skillsService.wsHelper.adminGet(endpoint + '/stats' + query).userTotalPoints == 40
+        skillsService.wsHelper.adminGet(endpoint + '/tags' + query) == []
+        skillsService.wsHelper.adminGet(endpoint + '/access' + query) == true
+        skillsService.wsHelper.adminGet(endpoint + '/performedSkills' + query + '&query=&limit=10&page=1&orderBy=performedOn&ascending=true').data*.skillId == [skill.skillId]
+        skillsService.wsHelper.appGet('/learner-progress-metrics' + query).projectsProgress*.projectId == [project.projectId]
+
+        when:
+        slashLearner.wsHelper.adminDelete(endpoint + query)
+
+        then:
+        SkillsClientException denied = thrown()
+        denied.httpStatus == HttpStatus.FORBIDDEN
+
+        when:
+        skillsService.archiveUsers([userId], project.projectId)
+
+        then:
+        skillsService.wsHelper.adminGet(endpoint + '/isArchived' + query).success
+
+        when:
+        skillsService.wsHelper.adminPost(endpoint + '/restore' + query, null)
+
+        then:
+        !skillsService.wsHelper.adminGet(endpoint + '/isArchived' + query).success
+
+        when:
+        Map removed = skillsService.wsHelper.adminDelete(endpoint + query)
+
+        then:
+        removed.body.success
+        skillsService.wsHelper.appGet('/learner-progress-metrics' + query).projectsProgress.empty
     }
 
     def "project admin reporting for a target establishes participation but only exact allowlisted keys are disclosed"() {

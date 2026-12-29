@@ -388,8 +388,12 @@ class AppController {
         return mav
     }
 
-    @RequestMapping(value = "/progress-metrics/{userId}", method =  RequestMethod.GET, produces = "application/json")
-    SingleUserOverallProgress getGlobalSingleUserProgressMetrics(@PathVariable("userId") String userId) {
+    @GetMapping(value = ["/progress-metrics/{userId}", "/learner-progress-metrics"], produces = "application/json")
+    SingleUserOverallProgress getGlobalSingleUserProgressMetrics(
+            @PathVariable(value = "userId", required = false) String pathUserId,
+            @RequestParam(value = "userId", required = false) String queryUserId) {
+        String userId = pathUserId ?: queryUserId
+        SkillsValidator.isNotBlank(userId, "User Id")
         return globalMetricsService.loadSingleUserProgress(userId)
     }
 

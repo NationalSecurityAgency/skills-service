@@ -149,8 +149,7 @@ const loadData = ({ keepBusy = false } = {}) => {
 const loadTableData = ({ keepBusy = false } = {}) => {
   table.value.options.busy = true;
   overallErrMsg.value = null;
-  const url = getUrl();
-  return UsersService.ajaxCall(url, {
+  return UsersService.getPerformedSkills(projectId.value, userId.value, {
     query: filters.value.global.value ? filters.value.global.value.trim() : '',
     limit: pageSize.value,
     ascending: sortInfo.value.sortOrder === 1,
@@ -170,9 +169,6 @@ const loadTableData = ({ keepBusy = false } = {}) => {
       table.value.options.busy = false;
     }
   });
-};
-const getUrl = () => {
-  return `/admin/projects/${encodeURIComponent(projectId.value)}/performedSkills/${encodeURIComponent(userId.value)}`;
 };
 const getDate = (row) => {
   return dayjs(row.performedOn)
@@ -260,7 +256,7 @@ const doDeleteAllSkills = () => {
           await loadData({ keepBusy: true });
           projectUserState.loadUserDetailsState(projectId.value, userId.value);
           try {
-            const loadRemainingEventsPage = (params) => UsersService.ajaxCall(getUrl(), params, { handleError: false });
+            const loadRemainingEventsPage = (params) => UsersService.getPerformedSkills(projectId.value, userId.value, params, { handleError: false });
             if (await hasOnlyImportedEventsRemaining(loadRemainingEventsPage)) {
               overallErrMsg.value = 'Remaining skill events cannot be deleted because their skills are imported from the catalog.';
             }

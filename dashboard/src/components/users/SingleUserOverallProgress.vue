@@ -77,7 +77,7 @@ const title = computed(() => `${userId.value} Overall Progress`)
                     <div class="flex flex-1 flex-col">
                       <div class="flex gap-2 mb-2">
                         <div class="text-xl font-bold text-primary flex-1" data-cy="projName"><i class="fa-solid fa-tasks" aria-hidden="true" /> {{ item.projectName }}</div>
-                        <router-link :to="`/administrator/projects/${item.projectId}/users/${userProgressMeta.userId}`" tabindex="-1">
+                        <router-link :to="{ name: 'ClientDisplayPreview', params: { projectId: item.projectId, userId: userProgressMeta.userId } }" tabindex="-1">
                           <SkillsButton label="View in Project" size="small" data-cy="viewInProject"/>
                         </router-link>
                       </div>

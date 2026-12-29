@@ -16,6 +16,17 @@
 import axios from 'axios'
 import dayjs from '@/common-components/DayJsCustomizer'
 
+const projectUrl = (projectId) => `/admin/projects/${encodeURIComponent(projectId)}`
+const needsQueryUserId = (userId) => /[/\\#?%;]/.test(userId)
+const userIdQuery = (userId) => new URLSearchParams({ userId })
+
+function learnerUrl(baseUrl, userId, suffix = '') {
+  if (needsQueryUserId(userId)) {
+    return `${baseUrl}/learner${suffix}?${userIdQuery(userId)}`
+  }
+  return `${baseUrl}/users/${encodeURIComponent(userId)}${suffix}`
+}
+
 export default {
   ajaxCall(url, params, { handleError = true } = {}) {
     return axios.get(url, { params, handleError }).then((response) => response.data)
@@ -23,15 +34,13 @@ export default {
 
   getUserSkillsMetrics(projectId, userId) {
     return axios
-      .get(
-        `/admin/projects/${encodeURIComponent(projectId)}/users/${encodeURIComponent(userId)}/stats`
-      )
+      .get(learnerUrl(projectUrl(projectId), userId, '/stats'))
       .then((response) => response.data)
   },
 
   getUserInfo(projectId, userId) {
     return axios
-      .get(`/admin/projects/${encodeURIComponent(projectId)}/users/${encodeURIComponent(userId)}`)
+      .get(learnerUrl(projectUrl(projectId), userId))
       .then((response) => response.data)
   },
 
@@ -41,41 +50,47 @@ export default {
       .then((response) => response.data)
   },
 
+  getPerformedSkills(projectId, userId, params, options) {
+    const baseUrl = projectUrl(projectId)
+    const url = needsQueryUserId(userId)
+      ? learnerUrl(baseUrl, userId, '/performedSkills')
+      : `${baseUrl}/performedSkills/${encodeURIComponent(userId)}`
+    return this.ajaxCall(url, params, options)
+  },
+
   bulkDeleteSkillEvents(projectId, userId, skills) {
     return axios.delete(
-        `/admin/projects/${encodeURIComponent(projectId)}/users/${encodeURIComponent(userId)}/events/bulkDelete`, { data: skills }
+        learnerUrl(projectUrl(projectId), userId, '/events/bulkDelete'), { data: skills }
     ).then((res) => res.data)
   },
   deleteSkillEvent(projectId, skill, userId) {
     const timestamp = dayjs(skill.performedOn).valueOf()
     return axios
       .delete(
-        `/admin/projects/${encodeURIComponent(projectId)}/skills/${encodeURIComponent(skill.skillId)}/users/${encodeURIComponent(userId)}/events/${timestamp}`
+        learnerUrl(`${projectUrl(projectId)}/skills/${encodeURIComponent(skill.skillId)}`, userId, `/events/${timestamp}`)
       )
       .then((res) => res.data)
   },
   deleteAllSkillEvents(projectId, userId) {
     return axios
-      .delete(
-        `/admin/projects/${encodeURIComponent(projectId)}/users/${encodeURIComponent(userId)}/events`
-      )
+      .delete(learnerUrl(projectUrl(projectId), userId, '/events'))
       .then((res) => res.data)
   },
   removeUserFromProject(projectId, userId) {
     return axios.delete(
-      `/admin/projects/${encodeURIComponent(projectId)}/users/${encodeURIComponent(userId)}`,
+      learnerUrl(projectUrl(projectId), userId),
       { handleError: false }
     ).then((res) => res.data)
   },
   canAccess(projectId, userId) {
-    return axios
-      .get(
-        `/admin/projects/${encodeURIComponent(projectId)}/${encodeURIComponent(userId)}/canAccess`
-      )
-      .then((response) => response.data)
+    const baseUrl = projectUrl(projectId)
+    const url = needsQueryUserId(userId)
+      ? learnerUrl(baseUrl, userId, '/access')
+      : `${baseUrl}/${encodeURIComponent(userId)}/canAccess`
+    return axios.get(url).then((response) => response.data)
   },
   getUserTags(projectId, userId) {
-    return axios.get(`/admin/projects/${encodeURIComponent(projectId)}/users/${encodeURIComponent(userId)}/tags`).then((response) => response.data)
+    return axios.get(learnerUrl(projectUrl(projectId), userId, '/tags')).then((response) => response.data)
   },
   archiveUsers(projectId, userIds) {
     return axios.post(`/admin/projects/${encodeURIComponent(projectId)}/users/archive`, { userIds})
@@ -85,17 +100,20 @@ export default {
     return axios.get(`/admin/projects/${encodeURIComponent(projectId)}/users/archive`, { params } ).then((response) => response.data)
   },
   restoreArchivedUser(projectId, userId) {
-    return axios.post(`/admin/projects/${encodeURIComponent(projectId)}/users/${userId}/restore`)
+    return axios.post(learnerUrl(projectUrl(projectId), userId, '/restore'))
         .then((res) => res.data)
   },
   isUserArchived(projectId, userId) {
-    return axios.get(`/admin/projects/${encodeURIComponent(projectId)}/users/${userId}/isArchived`)
+    return axios.get(learnerUrl(projectUrl(projectId), userId, '/isArchived'))
         .then((res) => res.data.success)
   },
   getGlobalUserProgress(params) {
     return axios.get(`/app/progress-metrics`, { params }).then((response) => response.data)
   },
   getGlobalSingleUserProgress(userId) {
-    return axios.get(`/app/progress-metrics/${userId}`).then((response) => response.data)
+    const url = needsQueryUserId(userId)
+      ? `/app/learner-progress-metrics?${userIdQuery(userId)}`
+      : `/app/progress-metrics/${encodeURIComponent(userId)}`
+    return axios.get(url).then((response) => response.data)
   },
 }
