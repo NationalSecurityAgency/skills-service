@@ -458,9 +458,7 @@ class QuizDefService {
         QuizDefWithDescAndAttrs quizDefWithDescription = originalQuizId ? quizDefWithDescAndAttrsRepo.findByQuizIdIgnoreCase(originalQuizId) : null
         IdFormatValidator.validateAsciiId(newQuizId, 'Quiz ID')
         serviceValidatorHelper.validateQuizIdDoesNotExist(newQuizId)
-        if (!quizDefWithDescription) {
-            serviceValidatorHelper.validateQuizNameDoesNotExist(quizDefRequest.name, newQuizId)
-        }
+        serviceValidatorHelper.validateQuizNameDoesNotExist(quizDefRequest.name, newQuizId)
         return quizDefWithDescription
     }
 
@@ -469,8 +467,8 @@ class QuizDefService {
             IdFormatValidator.validateAsciiId(newQuizId, 'Quiz ID')
             serviceValidatorHelper.validateQuizIdDoesNotExist(newQuizId, quizDef?.id)
         }
-        if (!quizDef || !quizDef.name.equalsIgnoreCase(quizDef.name)) {
-            serviceValidatorHelper.validateQuizNameDoesNotExist(quizDefRequest.name, newQuizId)
+        if (!quizDef || quizDefRequest.name != quizDef.name) {
+            serviceValidatorHelper.validateQuizNameDoesNotExist(quizDefRequest.name, newQuizId, quizDef?.id)
         }
     }
 

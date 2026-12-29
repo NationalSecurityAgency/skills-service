@@ -60,9 +60,10 @@ class ServiceValidatorHelper {
         }
     }
 
-    void validateQuizNameDoesNotExist(String quizName, String quizId) {
-        QuizDef nameExist = quizDefRepo.findByNameIgnoreCase(quizName)
-        if (nameExist) {
+    void validateQuizNameDoesNotExist(String quizName, String quizId, Integer currentQuizRefId = null) {
+        boolean nameExists = currentQuizRefId == null ? quizDefRepo.existsByNameIgnoreCase(quizName) :
+                quizDefRepo.existsByNameIgnoreCaseAndIdNot(quizName, currentQuizRefId)
+        if (nameExists) {
             throw new SkillQuizException("Quiz with name [${quizName}] already exists! Sorry!", quizId, ErrorCode.ConstraintViolation)
         }
     }

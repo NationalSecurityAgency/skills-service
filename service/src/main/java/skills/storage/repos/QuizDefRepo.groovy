@@ -42,6 +42,7 @@ interface QuizDefRepo extends CrudRepository<QuizDef, Long> {
 
     Boolean existsByQuizIdIgnoreCase(String quizId)
     Boolean existsByNameIgnoreCase(String quizName)
+    boolean existsByNameIgnoreCaseAndIdNot(String quizName, Integer id)
 
     static interface QuizDefBasicResult {
         String getQuizId();

@@ -23,12 +23,73 @@ import skills.intTests.utils.SkillsService
 import skills.storage.model.auth.RoleName
 import skills.storage.repos.UserRoleRepo
 
+import java.util.concurrent.Callable
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+
 import static skills.intTests.utils.SkillsFactory.*
 
 class GlobalBadgeAccessSpecs extends DefaultIntSpec {
 
     @Autowired
     UserRoleRepo userRoleRepo
+
+    def 'global badge creation with a different path ID cannot change an existing badge'() {
+        List<SkillsService> users = getRandomUsers(2).collect { String user -> createService(user) }
+        SkillsService owner = users[0]
+        SkillsService requester = users[1]
+        Map badge = [badgeId: 'OwnedBadge', name: 'Original badge', description: 'Original description']
+        owner.createGlobalBadge(badge)
+
+        when:
+        requester.createGlobalBadge(badge + [name: 'Different badge', description: 'Different description'], 'UnusedBadge')
+
+        then:
+        SkillsClientException error = thrown()
+        error.res.body.errorCode == 'ConstraintViolation'
+        Map storedBadge = owner.getGlobalBadge(badge.badgeId)
+        storedBadge.name == 'Original badge'
+        storedBadge.description == 'Original description'
+        owner.getAllGlobalBadges()*.badgeId == ['OwnedBadge']
+        requester.getAllGlobalBadges().isEmpty()
+    }
+
+    def 'concurrent global badge creates with different paths agree on one destination owner'() {
+        List<SkillsService> users = getRandomUsers(2).collect { String user -> createService(user) }
+        ExecutorService executor = Executors.newFixedThreadPool(users.size())
+        CyclicBarrier start = new CyclicBarrier(users.size())
+        String badgeId = 'CommonBadge'
+
+        when:
+        List<Future<Boolean>> requests = users.indices.collect { int index ->
+            executor.submit({
+                start.await(30, TimeUnit.SECONDS)
+                String badgeName = "Badge authored by ${index}"
+                String pathId = "NewBadge${index}"
+                try {
+                    users[index].createGlobalBadge([badgeId: badgeId, name: badgeName], pathId)
+                    return true
+                } catch (SkillsClientException error) {
+                    assert error.res.body.errorCode == 'ConstraintViolation'
+                    return false
+                }
+            } as Callable<Boolean>)
+        }
+        List<Boolean> created = requests.collect { Future<Boolean> request -> request.get(60, TimeUnit.SECONDS) }
+
+        then:
+        created.count(true) == 1
+        int winner = created.indexOf(true)
+        users[winner].getAllGlobalBadges()*.badgeId == ['CommonBadge']
+        users[winner].getGlobalBadge(badgeId).name == "Badge authored by ${winner}"
+        users[1 - winner].getAllGlobalBadges().isEmpty()
+
+        cleanup:
+        executor?.shutdownNow()
+    }
 
     def "getAllGlobalBadges should only returns badges the current user is an admin for"() {
         // Create first user and a global badge
