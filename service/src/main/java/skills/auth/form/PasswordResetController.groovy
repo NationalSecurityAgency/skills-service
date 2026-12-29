@@ -29,8 +29,6 @@ import org.springframework.web.bind.annotation.RequestPart
 import org.springframework.web.bind.annotation.RestController
 import skills.PublicProps
 import skills.auth.SecurityMode
-import skills.auth.UserAuthService
-import skills.auth.UserInfo
 import skills.controller.PublicPropsBasedValidator
 import skills.controller.exceptions.SkillException
 import skills.controller.result.model.RequestResult
@@ -39,6 +37,7 @@ import skills.services.UserAttrsService
 import skills.storage.model.auth.User
 import skills.storage.model.auth.UserToken
 import skills.storage.repos.UserAttrsRepo
+import skills.storage.repos.UserRepo
 
 @Conditional(SecurityMode.FormAuth)
 @Slf4j
@@ -50,7 +49,7 @@ class PasswordResetController {
     PasswordManagementService resetService
 
     @Autowired
-    UserAuthService userAuthService
+    UserRepo userRepo
 
     @Autowired
     PublicPropsBasedValidator propsBasedValidator
@@ -70,7 +69,7 @@ class PasswordResetController {
     @PostMapping("resetPassword")
     RequestResult requestPasswordReset(@RequestPart("userId") String userId) {
         log.info("requesting password reset for [${userId}]")
-        User user = userAuthService.getUserRepository().findByUserId(userId)
+        User user = userRepo.findByUserId(userId)
         if (canResetPassword(user)) {
             resetService.createResetPasswordTokenAndNotifyUser(user)
         }
@@ -81,12 +80,13 @@ class PasswordResetController {
     @Transactional
     RequestResult resetPassword(@RequestBody PasswordReset reset) {
         UserToken token = resetService.loadToken(reset.resetToken)
-        if (verifyEmailAddresses && token?.user?.userId == reset.userId && token?.type == PasswordManagementService.RESET_PW_TOKEN_TYPE) {
-            // A legacy signup can remove its old reset tokens while choosing its initial verified password.
-            userAttrsService.lockUser(token.user.userId)
-            token = resetService.loadToken(reset.resetToken)
+        if (!token || token.user.userId != reset.userId) {
+            throw new SkillException("Supplied reset token is not for the specified user")
         }
-        if (!token || !canResetPassword(token.user) || token.user.userId != reset.userId) {
+        // Serialize password changes with token reissuance, other resets, and completion of legacy signup.
+        userAttrsService.lockUser(token.user.userId)
+        token = resetService.loadToken(reset.resetToken)
+        if (!token || !canResetPassword(token.user)) {
             throw new SkillException("Supplied reset token is not for the specified user")
         }
 
@@ -102,10 +102,9 @@ class PasswordResetController {
         propsBasedValidator.validateMinStrLength(PublicProps.UiProp.minPasswordLength, "new_password", reset.password)
         propsBasedValidator.validateMaxStrLength(PublicProps.UiProp.maxPasswordLength, "new_password", reset.password)
 
-        UserInfo userInfo = userAuthService.loadByUserId(token.user.userId)
-        userInfo.password = passwordEncoder.encode(reset.password)
-        // Resetting an account's password does not authenticate the requester as that account.
-        userAuthService.createOrUpdateUser(userInfo, false)
+        if (userRepo.updateLocalPassword(token.user.id, passwordEncoder.encode(reset.password)) != 1) {
+            throw new SkillException("Supplied reset token is not for the specified user")
+        }
         resetService.deleteToken(token.token)
 
         return RequestResult.success()

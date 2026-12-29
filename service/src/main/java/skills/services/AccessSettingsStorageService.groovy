@@ -17,7 +17,6 @@ package skills.services
 
 import callStack.profiler.Profile
 import groovy.util.logging.Slf4j
-import org.apache.commons.lang3.StringUtils
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.data.domain.PageRequest
@@ -583,9 +582,8 @@ class AccessSettingsStorageService {
                 exception.errorCode = ErrorCode.UserAlreadyExists
                 throw exception
             }
-            // updating an existing user
-            log.debug("Updating existing app user for ID [{}], DN [{}]", userInfo.username, userInfo.userDn)
-            updateUser(userInfo, user)
+            // Profile updates must not write back a password loaded before a concurrent reset.
+            log.debug("Updating profile for existing app user [{}], DN [{}]", userInfo.username, userInfo.userDn)
         } else {
             // create new user with APP_USER role
             log.debug("Creating new app user for ID [{}], DN [{}]", userInfo.username, userInfo.userDn)
@@ -690,17 +688,6 @@ class AccessSettingsStorageService {
         userRoleRepository.saveAll(roles)
 
         return user
-    }
-
-    @Profile
-    private void updateUser(UserInfo userInfo, User user) {
-        if ( !user.userId?.equalsIgnoreCase(userInfo.username) ||
-                (!(user.password == null && userInfo?.password == null) && !user.password?.equalsIgnoreCase(userInfo?.password))) {
-            user.userId = userInfo.username?.toLowerCase()
-            //don't overwrite an existing password with blank
-            user.password = StringUtils.defaultIfBlank(userInfo.password, user.password)
-            userRepository.save(user)
-        }
     }
 
     private List<UserRole> getRoles(UserInfo userInfo) {

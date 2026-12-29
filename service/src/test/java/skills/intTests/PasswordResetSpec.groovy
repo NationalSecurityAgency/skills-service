@@ -30,11 +30,15 @@ import org.springframework.util.MultiValueMap
 import org.springframework.web.client.NoOpResponseErrorHandler
 import org.springframework.web.client.RestTemplate
 import org.springframework.web.client.HttpClientErrorException
+import skills.auth.UserAuthService
+import skills.auth.UserInfo
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.EmailUtils
 import skills.intTests.utils.RestTemplateWrapper
 import skills.intTests.utils.SkillsService
 import skills.services.PasswordManagementService
+import skills.storage.model.UserAttrs
+import skills.storage.model.UserTag
 import skills.storage.model.auth.User
 import skills.storage.model.auth.UserToken
 import skills.storage.repos.PasswordResetTokenRepo
@@ -62,6 +66,9 @@ class PasswordResetSpec extends DefaultIntSpec {
 
     @Autowired
     PasswordResetTokenRepo passwordResetTokenRepo
+
+    @Autowired
+    UserAuthService userAuthService
 
     def setup() {
         greenMail.start()
@@ -199,6 +206,35 @@ class PasswordResetSpec extends DefaultIntSpec {
         response.success
         skillsService.getCurrentUser().userId == caller
         createService(email, 'changed-password').getCurrentUser().userId == email
+    }
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def 'password reset preserves user tags and a stale profile cannot restore the old password'() {
+        String email = getRandomUsers(1, false).first().concat('@skills.org')
+        SkillsService original = createService(email, 'original-password')
+        UserAttrs attrs = userAttrsRepo.findByUserIdIgnoreCase(email)
+        attrs.userTagsLastUpdated = new Date() - 30
+        userAttrsRepo.save(attrs)
+        userTagRepo.save(new UserTag(userId: email, key: 'existingTag', value: 'keep'))
+        UserInfo profileBeforeReset = userAuthService.loadByUserId(email)
+        UserToken token = passwordResetTokenRepo.save(new UserToken(user: userRepo.findByUserId(email),
+                token: UUID.randomUUID().toString(), type: PasswordManagementService.RESET_PW_TOKEN_TYPE, expires: new Date() + 1))
+
+        when:
+        Map result = original.wsHelper.rawPost('performPasswordReset',
+                [userId: email, password: 'changed-password', resetToken: token.token])
+
+        then:
+        result.success
+        userTagRepo.findAllByUserId(email)*.value == ['keep']
+
+        when:
+        profileBeforeReset.firstName = 'Updated'
+        userAuthService.createOrUpdateUser(profileBeforeReset, false)
+
+        then:
+        createService(email, 'changed-password').getCurrentUser().first == 'Updated'
+        login(email, 'original-password').statusCode == HttpStatus.UNAUTHORIZED
     }
 
     @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })

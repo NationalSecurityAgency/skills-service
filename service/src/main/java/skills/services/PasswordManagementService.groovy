@@ -71,6 +71,7 @@ class PasswordManagementService {
 
     @Transactional()
     void createResetPasswordTokenAndNotifyUser(User user) {
+        attrsService.lockUser(user.userId)
         UserAttrs attrs = attrsService.findByUserId(user.userId)
         UserToken token = tokenRepo.findByUserIdAndType(user.userId, RESET_PW_TOKEN_TYPE)
         Expiration expiration = getTokenExpiration()
