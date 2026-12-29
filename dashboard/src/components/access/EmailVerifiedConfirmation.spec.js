@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 import { flushPromises, mount } from '@vue/test-utils';
-import { Field } from 'vee-validate';
+import { ErrorMessage, Field } from 'vee-validate';
 import { createPinia, setActivePinia } from 'pinia';
 import { expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -24,7 +24,7 @@ import { captureSignupToken, useEmailVerificationInfo } from './UseEmailVerifica
 
 vi.mock('./AccessService.js', () => ({ default: { completeSignup: vi.fn().mockResolvedValue({ success: true }) } }));
 vi.mock('@/common-components/stores/UseAppConfig.js', () => ({
-  useAppConfig: () => ({ maxFirstNameLength: 40, minPasswordLength: 8, maxPasswordLength: 40 }),
+  useAppConfig: () => ({ maxFirstNameLength: 40, maxLastNameLength: 10, minPasswordLength: 8, maxPasswordLength: 40 }),
 }));
 
 const createSignupRouter = () => {
@@ -49,10 +49,10 @@ it('asks the mailbox owner to choose a password before completing signup', async
       stubs: {
         AccessPageCard: { template: '<section><slot /></section>' },
         SkillsTextInput: {
-          components: { Field },
+          components: { ErrorMessage, Field },
           inheritAttrs: false,
           props: ['name', 'type'],
-          template: '<Field :name="name" :type="type || \'text\'" />',
+          template: '<Field :name="name" :type="type || \'text\'" /><ErrorMessage :name="name" />',
         },
         SkillsButton: { template: '<button><slot /></button>' },
         RouterLink: true,
@@ -65,9 +65,12 @@ it('asks the mailbox owner to choose a password before completing signup', async
   expect(AccessService.completeSignup).not.toHaveBeenCalled();
 
   await wrapper.get('input[name="firstName"]').setValue('Verified');
-  await wrapper.get('input[name="lastName"]').setValue('Learner');
+  await wrapper.get('input[name="lastName"]').setValue('Longlastname');
   await wrapper.get('input[name="password"]').setValue('new-password');
   await wrapper.get('input[name="passwordConfirmation"]').setValue('new-password');
+  await vi.waitFor(() => expect(wrapper.text()).toContain('Last Name must be at most 10 characters'));
+
+  await wrapper.get('input[name="lastName"]').setValue('Learner');
   await wrapper.get('form').trigger('submit');
   await vi.waitFor(() => expect(AccessService.completeSignup).toHaveBeenCalledExactlyOnceWith({
     token: 'signup-token', firstName: 'Verified', lastName: 'Learner', password: 'new-password',

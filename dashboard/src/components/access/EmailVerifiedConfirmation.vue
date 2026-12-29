@@ -33,7 +33,7 @@ const completed = ref(false);
 const { meta, handleSubmit, isSubmitting } = useForm({
   validationSchema: object({
     firstName: string().trim().required().max(appConfig.maxFirstNameLength).label('First Name'),
-    lastName: string().trim().required().max(appConfig.maxFirstNameLength).label('Last Name'),
+    lastName: string().trim().required().max(appConfig.maxLastNameLength).label('Last Name'),
     password: string().required().min(appConfig.minPasswordLength).max(appConfig.maxPasswordLength).label('New Password'),
     passwordConfirmation: string().required().oneOf([fieldRef('password')], 'Passwords must match').label('Confirm Password'),
   }),
