@@ -250,9 +250,12 @@ class RootController {
         return accessSettingsStorageService.getUserRolesWithRole(roleName, pagingRequest)
     }
 
-    @PutMapping('/users/{userKey}/roles/{roleName}')
-    RequestResult addRole(@PathVariable('userKey') String userKey,
+    @PutMapping(['/users/{userKey}/roles/{roleName}', '/userRoles/{roleName}'])
+    RequestResult addRole(@PathVariable(value = 'userKey', required = false) String pathUserKey,
+                          @RequestParam(value = 'userId', required = false) String queryUserKey,
                           @PathVariable("roleName") RoleName roleName) {
+        String userKey = pathUserKey ?: queryUserKey
+        SkillsValidator.isNotBlank(userKey, 'User Id')
         if (roleName == RoleName.ROLE_SUPER_DUPER_USER) {
             addRoot(userKey)
         } else {
@@ -262,10 +265,13 @@ class RootController {
         return new RequestResult(success: true)
     }
 
-    @DeleteMapping('/users/{userId}/roles/{roleName}')
-    void deleteRole(@PathVariable('userId') String userId,
+    @DeleteMapping(['/users/{userId}/roles/{roleName}', '/userRoles/{roleName}'])
+    void deleteRole(@PathVariable(value = 'userId', required = false) String pathUserId,
+                    @RequestParam(value = 'userId', required = false) String queryUserId,
                     @PathVariable("roleName") RoleName roleName) {
-        userId = userId?.toLowerCase()
+        String userId = pathUserId ?: queryUserId
+        SkillsValidator.isNotBlank(userId, 'User Id')
+        userId = userId.toLowerCase()
         if (roleName == RoleName.ROLE_SUPER_DUPER_USER) {
             deleteRoot(userId)
             projAdminService.unpinAllProjectsForRootUser(userId)

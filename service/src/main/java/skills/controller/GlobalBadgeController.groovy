@@ -253,10 +253,12 @@ class GlobalBadgesController {
         return ResponseEntity.ok(true)
     }
 
-    @RequestMapping(value = "/{badgeId}/users/{userKey}/roles/{roleName}", method = [RequestMethod.PUT, RequestMethod.POST], produces = MediaType.APPLICATION_JSON_VALUE)
+    @RequestMapping(value = ["/{badgeId}/users/{userKey}/roles/{roleName}", "/{badgeId}/userRoles/{roleName}"], method = [RequestMethod.PUT, RequestMethod.POST], produces = MediaType.APPLICATION_JSON_VALUE)
     RequestResult addGlobalBadgeRole(@PathVariable("badgeId") String badgeId,
-                              @PathVariable("userKey") String userKey,
-                              @PathVariable("roleName") RoleName roleName) {
+                               @PathVariable(value = "userKey", required = false) String pathUserKey,
+                               @RequestParam(value = "userId", required = false) String queryUserKey,
+                               @PathVariable("roleName") RoleName roleName) {
+        String userKey = pathUserKey ?: queryUserKey
         SkillsValidator.isNotBlank(badgeId, "Global Badge Id")
         SkillsValidator.isNotNull(userKey, "userKey")
         SkillsValidator.isNotNull(roleName, "roleName")
@@ -272,10 +274,12 @@ class GlobalBadgesController {
         return new TableResult(data: result, count: result?.size(), totalCount: result?.size())
     }
 
-    @RequestMapping(value = "/{badgeId}/users/{userKey}/roles/{roleName}", method = RequestMethod.DELETE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @RequestMapping(value = ["/{badgeId}/users/{userKey}/roles/{roleName}", "/{badgeId}/userRoles/{roleName}"], method = RequestMethod.DELETE, produces = MediaType.APPLICATION_JSON_VALUE)
     RequestResult deleteGlobalBadgeRole(@PathVariable("badgeId") String badgeId,
-                                 @PathVariable("userKey") String userKey,
-                                 @PathVariable("roleName") RoleName roleName) {
+                                  @PathVariable(value = "userKey", required = false) String pathUserKey,
+                                  @RequestParam(value = "userId", required = false) String queryUserKey,
+                                  @PathVariable("roleName") RoleName roleName) {
+        String userKey = pathUserKey ?: queryUserKey
         SkillsValidator.isNotBlank(badgeId, "Global Badge Id")
         SkillsValidator.isNotNull(userKey, "userKey")
         SkillsValidator.isNotNull(roleName, "roleName")

@@ -482,10 +482,12 @@ class QuizController {
         return quizSettingsService.getCurrentUserQuizPreferences(quizId)
     }
 
-    @RequestMapping(value = "/{quizId}/users/{userKey}/roles/{roleName}", method = [RequestMethod.PUT, RequestMethod.POST], produces = MediaType.APPLICATION_JSON_VALUE)
+    @RequestMapping(value = ["/{quizId}/users/{userKey}/roles/{roleName}", "/{quizId}/userRoles/{roleName}"], method = [RequestMethod.PUT, RequestMethod.POST], produces = MediaType.APPLICATION_JSON_VALUE)
     RequestResult addQuizRole(@PathVariable("quizId") String quizId,
-                          @PathVariable("userKey") String userKey,
-                          @PathVariable("roleName") RoleName roleName) {
+                           @PathVariable(value = "userKey", required = false) String pathUserKey,
+                           @RequestParam(value = "userId", required = false) String queryUserKey,
+                           @PathVariable("roleName") RoleName roleName) {
+        String userKey = pathUserKey ?: queryUserKey
         QuizValidator.isNotBlank(quizId, "Quiz Id")
         QuizValidator.isNotNull(userKey, "userKey")
         QuizValidator.isNotNull(roleName, "roleName")
@@ -500,10 +502,12 @@ class QuizController {
         return quizRoleService.getQuizUserRoles(quizId)
     }
 
-    @RequestMapping(value = "/{quizId}/users/{userKey}/roles/{roleName}", method = RequestMethod.DELETE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @RequestMapping(value = ["/{quizId}/users/{userKey}/roles/{roleName}", "/{quizId}/userRoles/{roleName}"], method = RequestMethod.DELETE, produces = MediaType.APPLICATION_JSON_VALUE)
     RequestResult deleteQuizRole(@PathVariable("quizId") String quizId,
-                              @PathVariable("userKey") String userKey,
-                              @PathVariable("roleName") RoleName roleName) {
+                               @PathVariable(value = "userKey", required = false) String pathUserKey,
+                               @RequestParam(value = "userId", required = false) String queryUserKey,
+                               @PathVariable("roleName") RoleName roleName) {
+        String userKey = pathUserKey ?: queryUserKey
         QuizValidator.isNotBlank(quizId, "Quiz Id")
         QuizValidator.isNotNull(userKey, "userKey")
         QuizValidator.isNotNull(roleName, "roleName")

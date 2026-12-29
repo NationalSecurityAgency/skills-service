@@ -164,10 +164,13 @@ class AccessSettingsController {
         accessSettingsStorageService.getUserRolesForProjectIdAndUserId(projectId, uid?.toLowerCase())
     }
 
-    @RequestMapping(value = "/projects/{projectId}/users/{userId}/roles/{roleName}", method = RequestMethod.DELETE)
+    @RequestMapping(value = ["/projects/{projectId}/users/{userId}/roles/{roleName}", "/projects/{projectId}/userRoles/{roleName}"], method = RequestMethod.DELETE)
     RequestResult deleteUserRole(
             @PathVariable("projectId") String projectId,
-            @PathVariable("userId") String userId, @PathVariable("roleName") RoleName roleName) {
+            @PathVariable(value = "userId", required = false) String pathUserId, @PathVariable("roleName") RoleName roleName,
+            @RequestParam(value = "userId", required = false) String queryUserId) {
+        String userId = pathUserId ?: queryUserId
+        SkillsValidator.isNotBlank(userId, "User Id")
         String currentUser = userInfoService.getCurrentUserId()
         String userIdLower = userId?.toLowerCase()
         Integer numberOfAdmins = userRoleRepo.countUserRolesByProjectIdAndUserRoles(projectId, [RoleName.ROLE_PROJECT_ADMIN, RoleName.ROLE_SUPER_DUPER_USER])
@@ -193,10 +196,12 @@ class AccessSettingsController {
         return new RequestResult(success: true)
     }
 
-    @RequestMapping(value = "/projects/{projectId}/users/{userKey}/roles/{roleName}", method = [RequestMethod.PUT, RequestMethod.POST])
+    @RequestMapping(value = ["/projects/{projectId}/users/{userKey}/roles/{roleName}", "/projects/{projectId}/userRoles/{roleName}"], method = [RequestMethod.PUT, RequestMethod.POST])
     RequestResult addUserRole(
             @PathVariable("projectId") String projectId,
-            @PathVariable("userKey") String userKey, @PathVariable("roleName") RoleName roleName) {
+            @PathVariable(value = "userKey", required = false) String pathUserKey, @PathVariable("roleName") RoleName roleName,
+            @RequestParam(value = "userId", required = false) String queryUserKey) {
+        String userKey = pathUserKey ?: queryUserKey
         SkillsValidator.isNotBlank(projectId, "Project Id")
         SkillsValidator.isNotBlank(userKey, "User Id")
         if (!projectSupportedRoles.contains(roleName)){

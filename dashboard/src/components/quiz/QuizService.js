@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 import axios from 'axios'
+import { userRoleUrl } from '@/components/access/AccessService.js'
 
 export default {
   getQuizDefs(handleError = true) {
@@ -139,7 +140,7 @@ export default {
   addQuizAdmin(quizId, userId) {
     const adminRole = 'ROLE_QUIZ_ADMIN'
     return axios.post(
-        `/admin/quiz-definitions/${quizId}/users/${userId}/roles/${adminRole}`,
+        userRoleUrl(`/admin/quiz-definitions/${quizId}`, userId, adminRole),
         null,
         { handleError: false }
       )
@@ -148,7 +149,7 @@ export default {
   deleteQuizAdmin(quizId, userId) {
     const adminRole = 'ROLE_QUIZ_ADMIN'
     return axios
-      .delete(`/admin/quiz-definitions/${quizId}/users/${userId}/roles/${adminRole}`)
+      .delete(userRoleUrl(`/admin/quiz-definitions/${quizId}`, userId, adminRole))
       .then((response) => response.data)
   },
   getSkillsForQuiz(quizId) {
