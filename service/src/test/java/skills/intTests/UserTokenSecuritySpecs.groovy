@@ -44,6 +44,7 @@ import skills.storage.model.Attachment
 import skills.storage.model.ProjectAccessToken
 import skills.storage.model.ProjectParticipation
 import skills.storage.model.ProjectParticipation.BackfillStatus
+import skills.storage.model.QuizDef
 import skills.storage.model.SkillDef
 import skills.storage.model.UserAttrs
 import skills.storage.model.auth.RoleName
@@ -220,6 +221,26 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         then:
         completion.passed
         skillsService.getQuizRuns(quiz.quizId).data*.status == ['PASSED']
+    }
+
+    def 'project tokens only see the linked legacy quiz'() {
+        SkillsService learner = getRandomUserServices(1).first()
+        Map project = SkillsFactory.createProject()
+        List<String> legacyIds = ['Caf\u00e9Quiz', 'Caf\u00e8Quiz']
+        legacyIds.eachWithIndex { String legacyId, int index ->
+            Map quiz = QuizDefFactory.createQuiz(index + 1)
+            skillsService.createQuizDef(quiz)
+            skillsService.createQuizQuestionDefs(QuizDefFactory.createChoiceQuestions(index + 1))
+            QuizDef storedQuiz = quizDefRepo.findByQuizIdIgnoreCase(quiz.quizId)
+            storedQuiz.quizId = legacyId
+            quizDefRepo.save(storedQuiz)
+        }
+        skillsService.createProjectAndSubjectAndSkills(project, SkillsFactory.createSubject(), [quizSkill(legacyIds[0])])
+        String token = projectToken(skillsService, project.projectId, learner.userName)
+
+        expect:
+        bearerGet(learner, token, "api/quizzes/${legacyIds[0]}").statusCode == HttpStatus.OK
+        bearerGet(learner, token, "api/quizzes/${legacyIds[1]}").statusCode == HttpStatus.FORBIDDEN
     }
 
     def "pre-upgrade project tokens must renew for linked quizzes but still work for project requests"() {
