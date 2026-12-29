@@ -111,7 +111,8 @@ export default {
   },
   gradeQuizAnswerAttempt(quizId, userId, quizAttemptId, answerDefId, gradingInfo) {
     return axios
-        .post(`/admin/quiz-definitions/${quizId}/users/${userId}/attempt/${quizAttemptId}/gradeAnswer/${answerDefId}`, gradingInfo, { handleError: false })
+        .post(`/admin/quiz-definitions/${encodeURIComponent(quizId)}/attempts/${quizAttemptId}/gradeAnswer/${answerDefId}`,
+          gradingInfo, { params: { userId }, handleError: false })
         .then((response) => response.data)
   },
   deleteQuizRunHistoryItem(quizId, attemptId) {

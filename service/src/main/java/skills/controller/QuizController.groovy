@@ -418,13 +418,16 @@ class QuizController {
         return RequestResult.success()
     }
 
-    @RequestMapping(value = "/{quizId}/users/{userId}/attempt/{attemptId}/gradeAnswer/{answerDefId}", method = [RequestMethod.POST, RequestMethod.PUT], produces = "application/json")
+    @RequestMapping(value = ["/{quizId}/users/{userId}/attempt/{attemptId}/gradeAnswer/{answerDefId}", "/{quizId}/attempts/{attemptId}/gradeAnswer/{answerDefId}"], method = [RequestMethod.POST, RequestMethod.PUT], produces = "application/json")
     @ResponseBody
     QuizAnswerGradingResult gradeQuizAnswer(@PathVariable("quizId") String quizId,
-                                            @PathVariable("userId") String userId,
+                                            @PathVariable(value = "userId", required = false) String pathUserId,
+                                            @RequestParam(value = "userId", required = false) String queryUserId,
                                             @PathVariable("attemptId") Integer attemptId,
                                             @PathVariable("answerDefId") Integer answerDefId,
                                             @RequestBody QuizGradeAnswerReq quizGradeAnswerReq) {
+        String userId = pathUserId ?: queryUserId
+        SkillsValidator.isNotBlank(userId, 'User Id')
         return quizRunService.gradeQuestionAnswer(userId, quizId, attemptId, answerDefId, quizGradeAnswerReq);
     }
 
