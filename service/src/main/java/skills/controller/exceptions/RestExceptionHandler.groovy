@@ -188,10 +188,6 @@ class RestExceptionHandler extends ResponseEntityExceptionHandler {
     @Override
     ResponseEntity<Object> handleHttpMessageNotReadable(
              HttpMessageNotReadableException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
-        if (isEmailAuthSubmission(request)) {
-            log.warn('{} Invalid email authentication request body', buildRequestInfo(request))
-            return new ResponseEntity(new BasicErrBody(explanation: 'Invalid request body', errorCode: ErrorCode.BadParam), HttpStatus.BAD_REQUEST)
-        }
         if (log.isTraceEnabled()) {
             log.trace("handleHttpMessageNotReadable", ex)
         }

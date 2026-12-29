@@ -15,9 +15,12 @@
  */
 package skills.intTests
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
 import com.icegreen.greenmail.util.GreenMail
 import com.icegreen.greenmail.util.ServerSetupTest
 import org.apache.commons.lang3.time.DurationFormatUtils
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpEntity
 import org.springframework.http.HttpHeaders
@@ -30,9 +33,10 @@ import org.springframework.util.MultiValueMap
 import org.springframework.web.client.NoOpResponseErrorHandler
 import org.springframework.web.client.RestTemplate
 import org.springframework.web.client.HttpClientErrorException
+import org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver
 import skills.auth.UserAuthService
 import skills.auth.UserInfo
-import skills.controller.exceptions.RestExceptionHandler
+import skills.controller.exceptions.EmailAuthRequestExceptionResolver
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.EmailUtils
 import skills.intTests.utils.RestTemplateWrapper
@@ -127,8 +131,12 @@ class PasswordResetSpec extends DefaultIntSpec {
     }
 
     @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
-    def 'malformed email authentication submissions do not log or echo the request body'() {
-        LoggerHelper logs = new LoggerHelper(RestExceptionHandler)
+    def 'malformed email authentication submissions do not log or echo the request body with MVC tracing enabled'() {
+        LoggerHelper logs = new LoggerHelper(EmailAuthRequestExceptionResolver)
+        LoggerHelper mvcLogs = new LoggerHelper(ExceptionHandlerExceptionResolver)
+        Logger mvcLogger = LoggerFactory.getLogger(ExceptionHandlerExceptionResolver) as Logger
+        Level previousLevel = mvcLogger.level
+        mvcLogger.level = Level.TRACE
         String fixture = 'privateEmailAuthFixture'
         HttpHeaders headers = new HttpHeaders()
         headers.contentType = MediaType.APPLICATION_JSON
@@ -143,9 +151,11 @@ class PasswordResetSpec extends DefaultIntSpec {
         rejected.responseBodyAsString.contains('Invalid request body')
         !rejected.responseBodyAsString.contains(fixture)
         logs.logEvents*.formattedMessage.any { it.contains('Invalid email authentication request body') }
-        logs.logEvents.every { !it.formattedMessage.contains(fixture) && !it.throwableProxy }
+        (logs.logEvents + mvcLogs.logEvents).every { !it.formattedMessage.contains(fixture) && !it.throwableProxy }
 
         cleanup:
+        mvcLogger.level = previousLevel
+        mvcLogs.stop()
         logs.stop()
 
         where:
