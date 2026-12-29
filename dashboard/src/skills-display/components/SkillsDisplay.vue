@@ -26,19 +26,23 @@ import { useSkillsDisplayAttributesState } from '@/skills-display/stores/UseSkil
 import TranscriptCard from '@/skills-display/components/userTranscript/TranscriptCard.vue'
 import TagList from "@/skills-display/components/skill/tags/TagList.vue";
 import { useUserProgressInitialization } from '@/skills-display/UseUserProgressInitialization.js'
+import { useSkillsDisplayInfo } from '@/skills-display/UseSkillsDisplayInfo.js'
 
 const skillsDisplayTheme = useSkillsDisplayThemeState()
 const userProgress = useUserProgressSummaryState()
 const attributes = useSkillsDisplayAttributesState()
 const log = useLog()
 const { isProgressPending } = useUserProgressInitialization()
+const { isDashboardProjectOverview } = useSkillsDisplayInfo()
 const compactView = ref(false)
 
-if (log.isDebugEnabled()) {
-  log.debug(`SkillsDisplay.vue: loading summary for projectId=[${attributes.projectId}]`)
+// The dashboard overview is mounted by SkillsDisplayHome after its summary is ready.
+if (!isDashboardProjectOverview.value) {
+  if (log.isDebugEnabled()) {
+    log.debug(`SkillsDisplay.vue: loading summary for projectId=[${attributes.projectId}]`)
+  }
+  userProgress.loadUserProgressSummary()
 }
-// SkillsDisplayHome waits for initialization before mounting this page.
-userProgress.loadUserProgressSummary()
 const description = computed(() => userProgress.userProgressSummary?.projectDescription)
 const showDescription = computed(() =>
   !attributes.isSummaryOnly
@@ -50,7 +54,7 @@ const showDescription = computed(() =>
 
 <template>
   <div>
-    <skills-spinner :is-loading="userProgress.loadingUserProgressSummary"/>
+    <skills-spinner v-if="!isDashboardProjectOverview" :is-loading="userProgress.loadingUserProgressSummary"/>
     <div v-if="!userProgress.loadingUserProgressSummary">
       <skills-title :back-button="false">{{ skillsDisplayTheme.landingPageTitle }}</skills-title>
       <Card v-if="isProgressPending"

@@ -22,7 +22,7 @@ import { useSkillsDisplayInfo } from '@/skills-display/UseSkillsDisplayInfo.js'
 const initializationKey = Symbol('userProgressInitialization')
 const refreshIntervalMs = 3000
 
-export const useInitializeUserProgress = (preview) => {
+export const useInitializeUserProgress = (preview, canInitialize = ref(true)) => {
   const attributes = useSkillsDisplayAttributesState()
   const displayService = useSkillsDisplayService()
   const displayInfo = useSkillsDisplayInfo()
@@ -43,7 +43,7 @@ export const useInitializeUserProgress = (preview) => {
     preview
   ]
 
-  watch([...contextSources, () => attributes.loadingConfig], (values, previous = []) => {
+  watch([...contextSources, () => attributes.loadingConfig, canInitialize], (values, previous = []) => {
     // Configuration readiness controls request timing, but does not create a new display context.
     const contextChanged = contextSources.some((_, index) => values[index] !== previous[index])
     if (contextChanged) {
@@ -52,7 +52,7 @@ export const useInitializeUserProgress = (preview) => {
       backfillStatus.value = null
     }
     const revision = contextRevision.value
-    if (attributes.loadingConfig || !attributes.projectId || revision === requestedRevision) {
+    if (attributes.loadingConfig || !canInitialize.value || !attributes.projectId || revision === requestedRevision) {
       return
     }
     requestedRevision = revision
@@ -70,7 +70,7 @@ export const useInitializeUserProgress = (preview) => {
     })
   }, { immediate: true })
 
-  const isLoading = computed(() => attributes.loadingConfig || !initialized.value)
+  const isLoading = computed(() => attributes.loadingConfig || !canInitialize.value || !initialized.value)
   const isProgressPending = computed(() => !isLoading.value && !preview.value && backfillStatus.value === 'PENDING')
   const shouldRefresh = computed(() => isProgressPending.value && displayInfo.isHomePage.value)
 
