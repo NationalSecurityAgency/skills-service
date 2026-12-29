@@ -17,52 +17,41 @@ package skills.intTests
 
 import com.icegreen.greenmail.util.GreenMail
 import com.icegreen.greenmail.util.ServerSetupTest
-import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.http.HttpEntity
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.http.HttpStatus
-import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.util.LinkedMultiValueMap
 import org.springframework.util.MultiValueMap
 import org.springframework.web.client.NoOpResponseErrorHandler
 import org.springframework.web.client.RestTemplate
 import skills.SpringBootApp
+import skills.auth.UserAuthService
+import skills.auth.UserInfo
 import skills.intTests.utils.*
+import skills.services.PasswordManagementService
 import skills.storage.model.auth.UserToken
 import skills.storage.repos.PasswordResetTokenRepo
-import skills.storage.repos.UserAttrsRepo
 import skills.storage.repos.UserRepo
 import skills.utils.WaitFor
 import spock.lang.IgnoreIf
-import spock.lang.Specification
 
 import java.util.regex.Matcher
 
-@Slf4j
 @SpringBootTest(properties = ['skills.authorization.verifyEmailAddresses=true'],
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, classes = SpringBootApp)
-class EmailVerificationIT extends Specification {
+class EmailVerificationIT extends DefaultIntSpec {
 
     @Autowired
-    DataResetHelper dataResetHelper
+    UserAuthService userAuthService
 
     @Autowired
-    SkillsServiceFactory skillsServiceFactory
-
-    @Autowired
-    WaitForAsyncTasksCompletion waitForAsyncTasksCompletion
-
-    @LocalServerPort
-    int localPort
-
-    @Autowired
-    JdbcTemplate jdbcTemplate
+    PasswordEncoder passwordEncoder
 
     @Autowired
     PasswordResetTokenRepo tokenRepo
@@ -70,13 +59,12 @@ class EmailVerificationIT extends Specification {
     @Autowired
     UserRepo userRepo
 
-    @Autowired
-    UserAttrsRepo userAttrsRepo
-
-    GreenMail greenMail
+    @Override
+    def doSetup() {
+        dataResetHelper.resetData()
+    }
 
     def setup() {
-        dataResetHelper.resetData()
         greenMail = new GreenMail(ServerSetupTest.SMTP)
         greenMail.start()
 
@@ -93,14 +81,6 @@ class EmailVerificationIT extends Specification {
         sqlStatements.each {
             jdbcTemplate.execute(it)
         }
-    }
-
-    def cleanup() {
-        if (greenMail) {
-            log.info('Stopping email service')
-            greenMail.stop()
-        }
-        waitForAsyncTasksCompletion.waitForAllScheduleTasks()
     }
 
     @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
@@ -189,6 +169,99 @@ class EmailVerificationIT extends Specification {
         newUserLogin.statusCode == HttpStatus.UNAUTHORIZED
         existingUserLogin.statusCode == HttpStatus.UNAUTHORIZED
         login(existingEmail, 'original-password').statusCode == HttpStatus.UNAUTHORIZED
+    }
+
+    @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
+    def 'signup rejects a different login ID without revealing whether it exists'() {
+        List<String> addresses = getRandomUsers(2, false)*.concat('@user.org')
+        String email = addresses[0]
+        String userId = addresses[1]
+        String password = 'registration-password'
+
+        when:
+        ResponseEntity<String> missing = createAccount(email, 'New', 'User', password, userId)
+
+        then:
+        missing.statusCode == HttpStatus.BAD_REQUEST
+        missing.body.contains('The user ID must match the signup email address')
+        !userRepo.existsByUserIdIgnoreCase(userId)
+        !userRepo.existsByUserIdIgnoreCase(email)
+        !userAttrsRepo.findByUserIdIgnoreCase(userId)
+
+        when:
+        UserInfo existing = userAuthService.createUser(new UserInfo(username: userId, email: userId,
+                password: passwordEncoder.encode(password)))
+        ResponseEntity<String> duplicate = createAccount(email, 'New', 'User', password, userId)
+
+        then:
+        duplicate.statusCode == missing.statusCode
+        duplicate.body == missing.body
+        userRepo.findByUserId(userId).password == existing.password
+        notificationsRepo.count() == 0
+    }
+
+    @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
+    def 'signup rejects an invalid verification address'() {
+        expect:
+        createAccount(email, 'New', 'User', 'registration-password').statusCode == HttpStatus.BAD_REQUEST
+        notificationsRepo.count() == 0
+
+        where:
+        email << [null, '', 'Name <user@example.org>', 'user@example.org, other@example.org']
+    }
+
+    @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
+    def 'signup uses the same canonical address for verification and login'() {
+        String email = getRandomUsers(1, false).first().concat('+signup@user.org')
+        String password = 'registration-password'
+
+        when:
+        ResponseEntity<String> signup = createAccount(email.toUpperCase(Locale.ROOT), 'New', 'User', password, email)
+
+        then:
+        signup.statusCode == HttpStatus.OK
+        login(email, password).statusCode == HttpStatus.UNAUTHORIZED
+        WaitFor.wait { greenMail.getReceivedMessages().length == 1 }
+
+        when:
+        EmailUtils.EmailRes message = EmailUtils.getEmail(greenMail)
+        List<String> verification = getTokenFromEmail(message.html)
+        RestTemplateWrapper anonymous = new RestTemplateWrapper()
+        ResponseEntity<String> verified = anonymous.postForEntity("http://localhost:${localPort}/verifyEmail",
+                [email: verification[0], token: verification[1]], String)
+
+        then:
+        message.recipients == [email]
+        verification[0] == email
+        verified.statusCode == HttpStatus.OK
+        createService(email, password).getCurrentUser().userId == email
+    }
+
+    @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
+    def 'a legacy account with mismatched email cannot renew or redeem its verification token'() {
+        List<String> addresses = getRandomUsers(2, false)*.concat('@user.org')
+        String userId = addresses[0]
+        String password = 'registration-password'
+        userAuthService.createUser(new UserInfo(username: userId, email: addresses[1], password: passwordEncoder.encode(password)))
+        UserToken pending = tokenRepo.save(new UserToken(user: userRepo.findByUserId(userId),
+                token: UUID.randomUUID().toString(), type: PasswordManagementService.VERIFY_EMAIL_TOKEN_TYPE,
+                expires: new Date() + 1))
+        RestTemplateWrapper anonymous = new RestTemplateWrapper()
+
+        when:
+        ResponseEntity<String> resent = anonymous.postForEntity(
+                "http://localhost:${localPort}/resendEmailVerification/${userId}", null, String)
+        ResponseEntity<String> verified = anonymous.postForEntity("http://localhost:${localPort}/verifyEmail",
+                [email: userId, token: pending.token], String)
+
+        then:
+        resent.statusCode == HttpStatus.OK
+        verified.statusCode == HttpStatus.BAD_REQUEST
+        verified.body.contains('The account email address must match the user ID to verify the account')
+        login(userId, password).statusCode == HttpStatus.UNAUTHORIZED
+        userAttrsRepo.findByUserIdIgnoreCase(userId).emailVerified == 'false'
+        tokenRepo.findByUserIdAndType(userId, pending.type).id == pending.id
+        notificationsRepo.count() == 0
     }
 
     @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
@@ -511,14 +584,14 @@ class EmailVerificationIT extends Specification {
                 String)
     }
 
-    private ResponseEntity<String> createAccount(String email, String firstName, String lastName, String password) {
+    private ResponseEntity<String> createAccount(String email, String firstName, String lastName, String password, String username = null) {
         RestTemplate restTemplate = new RestTemplate()
         restTemplate.errorHandler = new NoOpResponseErrorHandler()
         HttpHeaders headers = csrfHeaders(restTemplate)
         restTemplate.exchange(
                 "http://localhost:${localPort}/createAccount".toString(),
                 HttpMethod.PUT,
-                new HttpEntity<>([email: email, firstName: firstName, lastName: lastName, password: password], headers),
+                 new HttpEntity<>([email: email, firstName: firstName, lastName: lastName, password: password, username: username], headers),
                 String)
     }
 

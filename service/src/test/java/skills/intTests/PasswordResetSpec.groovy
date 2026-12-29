@@ -179,6 +179,29 @@ class PasswordResetSpec extends DefaultIntSpec {
     }
 
     @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
+    def 'completing a password reset preserves the current sign-in'() {
+        String email = getRandomUsers(1, false).first().concat('@skills.org')
+        createService(email, 'original-password')
+        UserToken resetToken = passwordResetTokenRepo.save(new UserToken(
+                user: userRepo.findByUserId(email),
+                token: UUID.randomUUID().toString(),
+                type: PasswordManagementService.RESET_PW_TOKEN_TYPE,
+                expires: Date.from(Instant.now().plus(Duration.ofHours(1))),
+        ))
+        skillsService.wsHelper.restTemplateWrapper.authenticationToken = null // Check the browser session without an auth header.
+        String caller = skillsService.getCurrentUser().userId
+
+        when:
+        Map response = skillsService.wsHelper.rawPost('performPasswordReset',
+                [userId: email, password: 'changed-password', resetToken: resetToken.token])
+
+        then:
+        response.success
+        skillsService.getCurrentUser().userId == caller
+        createService(email, 'changed-password').getCurrentUser().userId == email
+    }
+
+    @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
     def "account creation without email verification does not disclose whether an account exists"() {
         String existingEmail = 'existing@skills.org'
         createService(existingEmail, 'original-password', 'Original', 'User')

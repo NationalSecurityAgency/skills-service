@@ -39,6 +39,7 @@ import skills.storage.model.auth.UserToken
 import skills.storage.repos.PasswordResetTokenRepo
 import skills.utils.Expiration
 import skills.utils.ExpirationUtils
+import skills.utils.PatternsUtil
 
 import java.time.format.DateTimeFormatter
 
@@ -80,24 +81,32 @@ class PasswordManagementService {
 
     @Transactional()
     void createResetPasswordTokenAndNotifyUser(User user) {
-        createTokenAndNotifyUser(user, Notification.Type.PasswordReset.toString(), RESET_PW_TOKEN_TYPE)
+        UserAttrs attrs = attrsService.findByUserId(user.userId)
+        createTokenAndNotifyUser(user, attrs, Notification.Type.PasswordReset.toString(), RESET_PW_TOKEN_TYPE)
     }
 
     @Transactional()
     void createEmailVerificationTokenAndNotifyUser(String userId) {
-        log.info("requesting email verification for [${userId}]")
-        User user = userAuthService.getUserRepository().findByUserId(userId)
+        User user = userAuthService.getUserRepository().findByUserId(userId.toLowerCase())
         if (!user) {
-            log.error("no user found for email verification")
-            throw new SkillException("No user found for id [${userId}]")
+            return
         }
+        UserAttrs attrs = attrsService.findByUserId(user.userId)
+        if (!isEmailBoundToUser(user.userId, attrs?.email)) {
+            return
+        }
+        log.info('requesting email verification for [{}]', user.userId)
         // remove any existing tokens and then issue a new one
         deleteTokensForUser(user.id, VERIFY_EMAIL_TOKEN_TYPE)
-        createTokenAndNotifyUser(user, Notification.Type.VerifyEmail.toString(), VERIFY_EMAIL_TOKEN_TYPE)
+        createTokenAndNotifyUser(user, attrs, Notification.Type.VerifyEmail.toString(), VERIFY_EMAIL_TOKEN_TYPE)
     }
 
-    @Transactional()
-    void createTokenAndNotifyUser(User user, String notificationType, String tokenType) {
+    static boolean isEmailBoundToUser(String userId, String email) {
+        // EmailNotifier lowercases the address before delivering the verification email.
+        return PatternsUtil.isValidEmail(email) && email.toLowerCase() == userId
+    }
+
+    private void createTokenAndNotifyUser(User user, UserAttrs attrs, String notificationType, String tokenType) {
         UserToken token = tokenRepo.findByUserIdAndType(user.userId, tokenType)
 
         SettingsResult expirationSetting = settingsService.getGlobalSetting(Settings.GLOBAL_RESET_TOKEN_EXPIRATION.settingName)
@@ -117,7 +126,6 @@ class PasswordManagementService {
         token.setToken(UUID.randomUUID().toString())
         token.setExpires(expiration.expiresOn)
         tokenRepo.save(token)
-        UserAttrs attrs = attrsService.findByUserId(user.userId)
 
         if (StringUtils.isEmpty(attrs.email)) {
             throw new SkillException("User [${user.userId}] has no email configured, unable to create reset token")

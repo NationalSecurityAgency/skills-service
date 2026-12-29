@@ -85,7 +85,8 @@ class PasswordResetController {
 
         UserInfo userInfo = userAuthService.loadByUserId(token.user.userId)
         userInfo.password = passwordEncoder.encode(reset.password)
-        userAuthService.createOrUpdateUser(userInfo)
+        // Resetting an account's password does not authenticate the requester as that account.
+        userAuthService.createOrUpdateUser(userInfo, false)
         resetService.deleteToken(token.token)
 
         return RequestResult.success()

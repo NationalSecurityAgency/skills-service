@@ -48,12 +48,8 @@ class EmailVerificationController {
     // used to send a secondary email after the initial account creation email verification was sent
     @PostMapping("resendEmailVerification/{userId}")
     RequestResult resendEmailVerification(@PathVariable("userId") String userId) {
-        if (!userAuthService.userExists(userId)) {
-            log.info("ignoring email verification request for an unknown user")
-            return RequestResult.success()
-        }
         passwordMangementService.createEmailVerificationTokenAndNotifyUser(userId)
-       return RequestResult.success()
+        return RequestResult.success()
     }
 
     @PostMapping("verifyEmail")
@@ -65,7 +61,7 @@ class EmailVerificationController {
             throw new SkillException("The supplied email is blank.")
         }
         UserToken token = passwordMangementService.loadToken(emailVerification.token)
-        if (token?.getUser()?.getUserId() != emailVerification.email) {
+        if (token?.getUser()?.getUserId() != emailVerification.email.toLowerCase()) {
             throw new SkillException("The supplied email verification token does not exist or is not for the specified user.")
         }
 
@@ -78,8 +74,11 @@ class EmailVerificationController {
         }
 
         UserInfo userInfo = userAuthService.loadByUserId(token.user.userId)
+        // Older accounts may still have outstanding tokens issued to an address unrelated to their user ID.
+        SkillsValidator.isTrue(PasswordManagementService.isEmailBoundToUser(userInfo?.username, userInfo?.email),
+                'The account email address must match the user ID to verify the account')
         userInfo.emailVerified = true
-        userAuthService.createOrUpdateUser(userInfo)
+        userAuthService.createOrUpdateUser(userInfo, false)
         passwordMangementService.deleteToken(token.token)
 
         log.info("email verified for user [${userInfo.username}]")

@@ -47,6 +47,7 @@ import skills.controller.exceptions.SkillsValidator
 import skills.controller.result.model.OAuth2Provider
 import skills.controller.result.model.RequestResult
 import skills.services.PasswordManagementService
+import skills.utils.PatternsUtil
 
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
@@ -97,6 +98,16 @@ class CreateAccountController {
             throw new SkillException("Username/Password account creation is disabled for this installation of the SkillTree", null, null, ErrorCode.AccessDenied)
         }
         UserInfo userInfo = toUserInfo(signup)
+        if (verifyEmailAddresses) {
+            SkillsValidator.isTrue(signup.email != null && signup.email.length() <= 254 && PatternsUtil.isValidEmail(signup.email),
+                    'A single valid email address is required for signup')
+            String email = signup.email.toLowerCase(Locale.ROOT)
+            // Validate before looking up an account so a rejected signup does not reveal whether the ID exists.
+            SkillsValidator.isTrue(signup.username == null || signup.username.toLowerCase(Locale.ROOT) == email,
+                    'The user ID must match the signup email address')
+            userInfo.username = email
+            userInfo.email = email
+        }
         if (userAuthService.userExists(userInfo.username)) {
             log.info("ignoring account creation request for an existing user")
             return RequestResult.success()
