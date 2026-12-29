@@ -46,6 +46,7 @@ import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.QuizDefFactory
 import skills.intTests.utils.SkillsFactory
 import skills.intTests.utils.SkillsService
+import skills.services.quiz.QuizQuestionType
 import spock.lang.IgnoreIf
 import spock.lang.Unroll
 
@@ -58,6 +59,8 @@ class AdminCsrfSpecs extends DefaultIntSpec {
     RequestMappingHandlerMapping requestMappingHandlerMapping
 
     Integer quizQuestionId
+
+    static final String QUIZ_ANSWER_UPLOAD_PATH = '/api/quizzes/{quizId}/attempt/{attemptId}/answers/{answerId}/upload'
 
     def 'project user DELETE rejects #scenario without changing progress and accepts a valid token'() {
         skillsService.updateSkill(SkillsFactory.createSkill(1, 1, 1, 0, 1, 0, 100))
@@ -147,7 +150,9 @@ class AdminCsrfSpecs extends DefaultIntSpec {
             [HttpMethod.POST, '/admin/quiz-definitions/TestQuiz1/questions/{questionId}/video', [file: new ClassPathResource('/testVideos/empty-quiz.mp4')]],
             [HttpMethod.PUT, '/admin/quiz-definitions/TestQuiz1/questions/{questionId}/video', [file: new ClassPathResource('/testVideos/empty-quiz.mp4')]],
             [HttpMethod.POST, '/api/projects/TestProject1/skills/skill1/upload', [file: new ClassPathResource('/testSlides/test-slides-1.pdf')]],
-            [HttpMethod.PUT, '/api/projects/TestProject1/skills/skill1/upload', [file: new ClassPathResource('/testSlides/test-slides-1.pdf')]]
+            [HttpMethod.PUT, '/api/projects/TestProject1/skills/skill1/upload', [file: new ClassPathResource('/testSlides/test-slides-1.pdf')]],
+            [HttpMethod.POST, QUIZ_ANSWER_UPLOAD_PATH, [file: new ClassPathResource('/testSlides/test-slides-1.pdf')]],
+            [HttpMethod.PUT, QUIZ_ANSWER_UPLOAD_PATH, [file: new ClassPathResource('/testSlides/test-slides-1.pdf')]]
     ]
 
     def 'every multipart POST and PUT mapping has a CSRF policy probe'() {
@@ -186,7 +191,17 @@ class AdminCsrfSpecs extends DefaultIntSpec {
     @Unroll
     def '#method #path rejects a multipart request without an XSRF header and accepts one with it'() {
         given:
-        String url = "${skillsService.wsHelper.skillsService}${path.replace('{questionId}', quizQuestionId.toString())}"
+        String requestPath = path.replace('{questionId}', quizQuestionId.toString())
+        if (path == QUIZ_ANSWER_UPLOAD_PATH) {
+            String quizId = QuizDefFactory.getDefaultQuizId()
+            skillsService.createQuizQuestionDef(QuizDefFactory.createTextInputQuestion(1, 2))
+            Map attempt = skillsService.startQuizAttempt(quizId).body
+            Map question = attempt.questions.find { Map entry -> entry.questionType == QuizQuestionType.TextInput.name() }
+            requestPath = path.replace('{quizId}', quizId)
+                    .replace('{attemptId}', attempt.id.toString())
+                    .replace('{answerId}', question.answerOptions[0].id.toString())
+        }
+        String url = "${skillsService.wsHelper.skillsService}${requestPath}"
         RestTemplate client = probeClient()
         MultiValueMap<String, Object> body = new LinkedMultiValueMap<>()
         parts.each { key, value -> body.add(key, value) }

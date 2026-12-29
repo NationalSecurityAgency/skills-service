@@ -57,7 +57,7 @@ class CsrfSkillSubmissionSpecs extends DefaultIntSpec {
     private static final String UPLOAD_PATH = '/api/projects/{projectId}/skills/{skillId}/upload'
 
     // Client endpoints are probed with and without the XSRF header.
-    // The upload mapping needs multipart encoding and is exercised in AdminCsrfSpecs.
+    // Multipart upload mappings are exercised in AdminCsrfSpecs.
     private static final List<List> JSON_ENDPOINTS = [
             [HttpMethod.POST, '/api/projects/{projectId}/progress/initialize'],
             [HttpMethod.POST, '/api/projects/{projectId}/skillsClientVersion'],
@@ -100,7 +100,8 @@ class CsrfSkillSubmissionSpecs extends DefaultIntSpec {
     ]
 
     private static final List<List> MULTIPART_ENDPOINTS = [
-            [HttpMethod.POST, UPLOAD_PATH], [HttpMethod.PUT, UPLOAD_PATH]
+            [HttpMethod.POST, UPLOAD_PATH], [HttpMethod.PUT, UPLOAD_PATH],
+            [HttpMethod.POST, AdminCsrfSpecs.QUIZ_ANSWER_UPLOAD_PATH], [HttpMethod.PUT, AdminCsrfSpecs.QUIZ_ANSWER_UPLOAD_PATH]
     ]
 
     private static final List<List> SKILL_EVENT_ENDPOINTS = [
