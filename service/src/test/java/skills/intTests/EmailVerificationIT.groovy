@@ -259,6 +259,20 @@ class EmailVerificationIT extends DefaultIntSpec {
         learner.getCurrentUser().first == 'Verified'
         login(signupAddress, verifiedPassword).statusCode == HttpStatus.OK
 
+        when:
+        Map project = SkillsFactory.createProject(1)
+        Map skill = SkillsFactory.createSkill(1, 1, 1)
+        skill.pointIncrement = 100
+        learner.createProject(project)
+        learner.createSubject(SkillsFactory.createSubject(1, 1))
+        learner.createSkill(skill)
+        Map event = learner.wsHelper.apiPut("/projects/${project.projectId}/skills/${skill.skillId}",
+                [userId: signupAddress, timestamp: System.currentTimeMillis()])
+
+        then:
+        event.body.skillApplied
+        learner.getSkillsSummaryForCurrentUser(project.projectId).points == 100
+
         cleanup:
         Locale.setDefault(originalLocale)
     }
