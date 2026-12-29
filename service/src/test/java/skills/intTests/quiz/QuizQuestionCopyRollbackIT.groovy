@@ -107,7 +107,7 @@ class QuizQuestionCopyRollbackIT extends DefaultIntSpec {
             assert copiedAttachments.every { Attachment attachment -> attachment.quizId == destinationQuiz.quizId }
             assert copiedUuids.intersect(originalUuids).empty
             Page<UserActionsHistoryRepo.UserActionsPreview> audit = userActionsHistoryRepo.getActions(
-                    null, destinationQuiz.quizId.toLowerCase(Locale.ROOT), null, 'true', DashboardItem.Question,
+                    null, destinationQuiz.quizId, null, null, null, 'true', DashboardItem.Question,
                     null, 'true', null, 'true', null, 'true', DashboardAction.Create, PageRequest.of(0, 100))
             assert audit.totalElements == auditBefore.totalCount + 1
             observedWrites.set([
