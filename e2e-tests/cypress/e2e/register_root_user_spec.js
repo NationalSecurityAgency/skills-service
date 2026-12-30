@@ -92,6 +92,53 @@ describe('Register Root Users', () => {
         cy.contains('Login via GitLab');
     });
 
+    const visitSignedInOAuthBootstrap = () => {
+        // OAuthOnlyIT covers the provider callback. Use a real session and grant endpoint here
+        // to cover the dashboard's OAuth-only behavior without requiring a provider in FORM CI.
+        cy.fixture('vars.json').then(({ defaultUser, defaultPass }) => {
+            cy.register(defaultUser, defaultPass);
+            cy.login(defaultUser, defaultPass);
+        });
+        cy.intercept('GET', '/public/config', (req) => {
+            req.continue((res) => {
+                res.body.oAuthOnly = true;
+            });
+        });
+        cy.visit('/administrator/');
+    };
+
+    it('completes authenticated OAuth-only bootstrap and opens the dashboard after reload', () => {
+        visitSignedInOAuthBootstrap();
+
+        cy.contains('SkillTree is ready').should('be.visible');
+        cy.get('[data-cy="finishBootstrap"]').click();
+        cy.get('[data-cy="newProjectButton"]').should('be.visible');
+        cy.visit('/settings/security');
+        cy.get('[data-cy="rootrm"]').should('be.visible');
+    });
+
+    it('offers a retry when OAuth-only bootstrap fails and setup is still needed', () => {
+        cy.intercept({ method: 'POST', url: '/grantFirstRoot', times: 1 }, { statusCode: 500 });
+        visitSignedInOAuthBootstrap();
+
+        cy.get('[data-cy="bootstrapError"]').should('be.visible');
+        cy.get('[data-cy="retryBootstrap"]').click();
+        cy.contains('SkillTree is ready').should('be.visible');
+    });
+
+    it('opens the dashboard when a failed grant response is followed by completed setup', () => {
+        cy.intercept({ method: 'POST', url: '/grantFirstRoot', times: 1 }, (req) => {
+            req.continue((res) => {
+                // Keep the actual grant but replace the response so the browser must recheck setup status.
+                res.send(400, { errorCode: 'BadParam' });
+            });
+        });
+        visitSignedInOAuthBootstrap();
+
+        cy.get('[data-cy="newProjectButton"]').should('be.visible');
+        cy.get('[data-cy="bootstrapError"]').should('not.exist');
+    });
+
     it('register root user when Progress and Ranking views are disabled', () => {
         cy.intercept('GET', '/public/config', (req) => {
             req.reply((res) => {
@@ -126,13 +173,15 @@ describe('Register Root Users', () => {
         cy.url()
             .should('include', '/administrator');
 
+        cy.intercept('POST', '/api/projects/Inception/skills/CreateProject').as('reportInceptionProjectCreation');
         cy.get('[data-cy="newProjectButton"]')
             .click();
-        cy.wait(2000)
         cy.get('[data-cy="projectName"]')
             .type('New Project');
-        cy.clickSaveDialogBtn()
-        cy.get('[data-cy="projCard_NewProject_manageLink"]');
+        cy.clickSaveDialogBtn();
+        cy.get('[data-cy="projCard_NewProject_manageLink"]').should('be.visible');
+        // The credit request writes to Inception after the project card is rendered.
+        cy.wait('@reportInceptionProjectCreation');
     });
 
     it('register root user when default home page configured - progress and ranking', () => {

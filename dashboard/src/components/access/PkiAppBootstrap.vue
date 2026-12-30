@@ -17,24 +17,33 @@ limitations under the License.
 import { onMounted, ref } from 'vue'
 import BootstrapService from '@/components/access/BootstrapService.js'
 import AccessPageCard from '@/components/access/AccessPageCard.vue'
+import SettingsService from '@/components/settings/SettingsService.js'
 
 const isLoading = ref(true)
+const setupFailed = ref(false)
 
 const refresh = () => {
   window.location.reload()
 }
 
-onMounted(() => {
-  BootstrapService.grantRoot()
-    .then(() => {
-      isLoading.value = false
-    })
+onMounted(async () => {
+  try {
+    await BootstrapService.grantRoot()
+  } catch {
+    const config = await SettingsService.getConfig({ handleError: false }).catch(() => null)
+    if (config?.needToBootstrap === false) {
+      refresh()
+      return
+    }
+    setupFailed.value = true
+  }
+  isLoading.value = false
 })
 </script>
 
 <template>
   <AccessPageCard
-    :icon="isLoading ? 'fas fa-gears' : 'fas fa-circle-check'"
+    :icon="isLoading || setupFailed ? 'fas fa-gears' : 'fas fa-circle-check'"
     labelled-by="bootstrap-title">
     <div v-if="isLoading">
       <p class="mb-2 text-xs font-bold uppercase tracking-[0.12em] text-blue-600">Setting up SkillTree</p>
@@ -45,6 +54,16 @@ onMounted(() => {
         <skills-spinner :is-loading="true" />
         <p class="mb-0 mt-4 text-gray-600">This may take just a second...</p>
       </div>
+    </div>
+
+    <div v-else-if="setupFailed">
+      <h1 id="bootstrap-title" class="m-0 text-[clamp(1.5rem,4vw,2rem)] leading-[1.2] text-gray-900">
+        Setup couldn't be completed
+      </h1>
+      <Message class="my-6" severity="error" data-cy="bootstrapError">
+        SkillTree could not grant the first root role. Reload the page to try again.
+      </Message>
+      <SkillsButton label="Try Again" data-cy="retryBootstrap" @click="refresh" />
     </div>
 
     <div v-else>
@@ -70,6 +89,7 @@ onMounted(() => {
       <div class="text-center">
         <SkillsButton
           label="Let's Get Started!"
+          data-cy="finishBootstrap"
           icon="far fa-smile-beam"
           @click="refresh"
           severity="success" />
