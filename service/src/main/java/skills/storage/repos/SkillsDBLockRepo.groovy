@@ -35,14 +35,14 @@ interface SkillsDBLockRepo extends CrudRepository<SkillsDBLock, Integer> {
     @Query('''select p.id 
         from ProjDef p 
         where
-            lower(p.projectId) = lower(?1)''')
+            upper(p.projectId) = upper(?1)''')
     Integer findByProjectIdIgnoreCase(String projectId)
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query('''select q.id 
         from QuizDef q 
         where
-            lower(q.quizId) = lower(?1)''')
+            upper(q.quizId) = upper(?1)''')
     Integer findByQuizDefIdIgnoreCase(String quizId)
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

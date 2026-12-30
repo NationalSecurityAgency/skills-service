@@ -317,7 +317,7 @@ class AppController {
         badgeRequest.description = InputSanitizer.sanitizeDescription(badgeRequest.description)
         badgeRequest.helpUrl = InputSanitizer.sanitizeUrl(badgeRequest.helpUrl)
 
-        globalBadgesService.saveBadge(badgeId, badgeRequest)
+        globalBadgesService.saveBadge(null, badgeRequest)
         return new RequestResult(success: true)
     }
 

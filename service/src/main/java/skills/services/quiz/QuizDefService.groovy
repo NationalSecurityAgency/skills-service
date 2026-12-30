@@ -450,24 +450,26 @@ class QuizDefService {
 
     QuizDefWithDescription retrieveAndValidateQuizDef(String originalQuizId, String newQuizId, QuizDefRequest quizDefRequest) {
         QuizDefWithDescription quizDefWithDescription = originalQuizId ? quizDefWithDescRepo.findByQuizIdIgnoreCase(originalQuizId) : null
-        validateQuizDef(originalQuizId, newQuizId, quizDefRequest, quizDefWithDescription)
+        validateQuizDef(newQuizId, quizDefRequest, quizDefWithDescription)
         return quizDefWithDescription
     }
 
     QuizDefWithDescAndAttrs retrieveAndValidateQuizDefWithAttrs(String originalQuizId, String newQuizId, QuizDefRequest quizDefRequest) {
         QuizDefWithDescAndAttrs quizDefWithDescription = originalQuizId ? quizDefWithDescAndAttrsRepo.findByQuizIdIgnoreCase(originalQuizId) : null
-        validateQuizDef(originalQuizId, newQuizId, quizDefRequest, quizDefWithDescription)
+        IdFormatValidator.validateAsciiId(newQuizId, 'Quiz ID')
+        serviceValidatorHelper.validateQuizIdDoesNotExist(newQuizId)
+        serviceValidatorHelper.validateQuizNameDoesNotExist(quizDefRequest.name, newQuizId)
         return quizDefWithDescription
     }
 
-    QuizDefParent validateQuizDef(String originalQuizId, String newQuizId, QuizDefRequest quizDefRequest, QuizDefParent quizDef) {
-        if (!quizDef || !quizDef.quizId.equalsIgnoreCase(originalQuizId)) {
-            serviceValidatorHelper.validateQuizIdDoesNotExist(newQuizId)
+    private void validateQuizDef(String newQuizId, QuizDefRequest quizDefRequest, QuizDefParent quizDef) {
+        if (newQuizId != quizDef?.quizId) {
+            IdFormatValidator.validateAsciiId(newQuizId, 'Quiz ID')
+            serviceValidatorHelper.validateQuizIdDoesNotExist(newQuizId, quizDef?.id)
         }
-        if (!quizDef || !quizDef.name.equalsIgnoreCase(quizDef.name)) {
-            serviceValidatorHelper.validateQuizNameDoesNotExist(quizDefRequest.name, newQuizId)
+        if (!quizDef || quizDefRequest.name != quizDef.name) {
+            serviceValidatorHelper.validateQuizNameDoesNotExist(quizDefRequest.name, newQuizId, quizDef?.id)
         }
-        return quizDef
     }
 
     @Transactional()
@@ -489,6 +491,7 @@ class QuizDefService {
             QuizDefParent.QuizType incomingType = QuizDefParent.QuizType.valueOf(quizDefRequest.type)
             QuizValidator.isTrue(quizDefWithDescription.type == incomingType, "Existing quiz type cannot be changed", quizDefWithDescription.quizId)
             Props.copy(quizDefRequest, quizDefWithDescription)
+            quizDefWithDescription.quizId = newQuizId
             log.debug("Updating [{}]", quizDefWithDescription)
 
             DataIntegrityExceptionHandlers.dataIntegrityViolationExceptionHandler.handle(null, null, quizDefWithDescription.quizId) {

@@ -41,9 +41,11 @@ import skills.intTests.utils.SkillsService
 import skills.services.AttachmentService
 import skills.services.attributes.ExpirationAttrs
 import skills.storage.model.Attachment
+import skills.storage.model.ProjDef
 import skills.storage.model.ProjectAccessToken
 import skills.storage.model.ProjectParticipation
 import skills.storage.model.ProjectParticipation.BackfillStatus
+import skills.storage.model.QuizDef
 import skills.storage.model.SkillDef
 import skills.storage.model.UserAttrs
 import skills.storage.model.auth.RoleName
@@ -220,6 +222,26 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
         then:
         completion.passed
         skillsService.getQuizRuns(quiz.quizId).data*.status == ['PASSED']
+    }
+
+    def 'project tokens only see the linked legacy quiz'() {
+        SkillsService learner = getRandomUserServices(1).first()
+        Map project = SkillsFactory.createProject()
+        List<String> legacyIds = ['Caf\u00e9Quiz', 'Caf\u00e8Quiz']
+        legacyIds.eachWithIndex { String legacyId, int index ->
+            Map quiz = QuizDefFactory.createQuiz(index + 1)
+            skillsService.createQuizDef(quiz)
+            skillsService.createQuizQuestionDefs(QuizDefFactory.createChoiceQuestions(index + 1))
+            QuizDef storedQuiz = quizDefRepo.findByQuizIdIgnoreCase(quiz.quizId)
+            storedQuiz.quizId = legacyId
+            quizDefRepo.save(storedQuiz)
+        }
+        skillsService.createProjectAndSubjectAndSkills(project, SkillsFactory.createSubject(), [quizSkill(legacyIds[0])])
+        String token = projectToken(skillsService, project.projectId, learner.userName)
+
+        expect:
+        bearerGet(learner, token, "api/quizzes/${legacyIds[0]}").statusCode == HttpStatus.OK
+        bearerGet(learner, token, "api/quizzes/${legacyIds[1]}").statusCode == HttpStatus.FORBIDDEN
     }
 
     def "pre-upgrade project tokens must renew for linked quizzes but still work for project requests"() {
@@ -565,6 +587,42 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
 
         then:
         bearerGet(learner, token, downloadPath).statusCode == HttpStatus.FORBIDDEN
+    }
+
+    def 'import and share downloads stay scoped to the linked legacy project'() {
+        List<SkillsService> users = getRandomUserServices(3)
+        SkillsService linkedOwner = users[0]
+        SkillsService unlinkedOwner = users[1]
+        SkillsService learner = users[2]
+        Resource video = new ClassPathResource('/testVideos/create-project.webm')
+        Resource slides = new ClassPathResource('/testSlides/test-slides-1.pdf')
+        Map<String, String> linked = createLegacySkillWithAttachments(linkedOwner, 1, 'Caf\u00e9Training', video, slides)
+        Map<String, String> unlinked = createLegacySkillWithAttachments(unlinkedOwner, 2, 'Caf\u00e8Training', video, slides)
+        Map importingProject = SkillsFactory.createProject(3)
+        Map importingSubject = SkillsFactory.createSubject(3, 1)
+        Map viewingProject = SkillsFactory.createProject(4)
+        skillsService.createProjectAndSubjectAndSkills(importingProject, importingSubject, [])
+        skillsService.createProject(viewingProject)
+
+        linkedOwner.exportSkillToCatalog(linked.projectId, linked.skillId)
+        skillsService.importSkillFromCatalog(importingProject.projectId, importingSubject.subjectId, linked.projectId, linked.skillId)
+        skillsService.finalizeSkillsImportFromCatalog(importingProject.projectId)
+        linkedOwner.shareSkill(linked.projectId, linked.skillId, viewingProject.projectId)
+
+        String importToken = projectToken(skillsService, importingProject.projectId, learner.userName)
+        String shareToken = projectToken(skillsService, viewingProject.projectId, learner.userName)
+
+        expect:
+        bearerGet(learner, importToken, linked.videoUrl.substring(1)).statusCode == HttpStatus.OK
+        bearerGet(learner, importToken, linked.slidesUrl.substring(1)).statusCode == HttpStatus.OK
+        bearerGet(learner, shareToken, linked.slidesUrl.substring(1)).statusCode == HttpStatus.OK
+        bearerGet(learner, shareToken, linked.handoutUrl.substring(1)).body == 'Handout from project 1'
+        unlinkedOwner.downloadAttachmentAsText(unlinked.handoutUrl) == 'Handout from project 2'
+        [importToken, shareToken].each { String token ->
+            [unlinked.videoUrl, unlinked.slidesUrl, unlinked.handoutUrl].each { String url ->
+                assert bearerGet(learner, token, url.substring(1)).statusCode == HttpStatus.FORBIDDEN
+            }
+        }
     }
 
     def "a #tokenType token can take a #kind through an explicitly shared learning path prerequisite"() {
@@ -1643,6 +1701,23 @@ class UserTokenSecuritySpecs extends DefaultIntSpec {
 
         then:
         thrown(AccessDeniedException)
+    }
+
+    private Map<String, String> createLegacySkillWithAttachments(SkillsService owner, int number, String legacyId, Resource video, Resource slides) {
+        Map project = SkillsFactory.createProject(number)
+        Map skill = SkillsFactory.createSkill(number) + [pointIncrement: 100]
+        owner.createProjectAndSubjectAndSkills(project, SkillsFactory.createSubject(number, 1), [skill])
+        ProjDef storedProject = projDefRepo.findByProjectId(project.projectId)
+        storedProject.projectId = legacyId
+        projDefRepo.save(storedProject)
+
+        String skillId = skill.skillId
+        String videoUrl = owner.saveSkillVideoAttributes(legacyId, skillId, [file: video]).videoUrl
+        String slidesUrl = owner.saveSlidesAttributes(legacyId, skillId, [file: slides]).url
+        String handoutUrl = owner.uploadAttachment('handout.pdf', "Handout from project ${number}", legacyId, skillId).href
+        String description = "[Handout](${handoutUrl})"
+        owner.updateSkill(skill + [projectId: legacyId, description: description])
+        return [projectId: legacyId, skillId: skillId, videoUrl: videoUrl, slidesUrl: slidesUrl, handoutUrl: handoutUrl]
     }
 
     private static Map quizSkill(String quizId) {

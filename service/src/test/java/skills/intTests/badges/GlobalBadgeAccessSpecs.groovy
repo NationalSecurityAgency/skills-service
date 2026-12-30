@@ -16,12 +16,23 @@
 package skills.intTests.badges
 
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.HttpMethod
+import org.springframework.http.HttpStatus
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.QuizDefFactory
 import skills.intTests.utils.SkillsClientException
 import skills.intTests.utils.SkillsService
+import skills.storage.model.SkillDef
+import skills.storage.model.UserAchievement
 import skills.storage.model.auth.RoleName
 import skills.storage.repos.UserRoleRepo
+
+import java.util.concurrent.Callable
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
 
 import static skills.intTests.utils.SkillsFactory.*
 
@@ -29,6 +40,143 @@ class GlobalBadgeAccessSpecs extends DefaultIntSpec {
 
     @Autowired
     UserRoleRepo userRoleRepo
+
+    def 'a case-only badge ID change preserves admins, attachments and earned credit'() {
+        List<SkillsService> users = getRandomUserServices(3)
+        SkillsService owner = users[0]
+        SkillsService secondAdmin = users[1]
+        SkillsService learner = users[2]
+        Map project = createProject()
+        Map skill = createSkill() + [pointIncrement: 100]
+        owner.createProjectAndSubjectAndSkills(project, createSubject(), [skill])
+
+        Map badge = [badgeId: 'CourseBadge', name: 'Course badge']
+        String renamedId = 'coursebadge'
+        String fileContent = 'Course badge attachment'
+        owner.createGlobalBadge(badge)
+        owner.grantGlobalBadgeAdminRole(badge.badgeId, secondAdmin.userName)
+        Map attachment = owner.uploadAttachment('badge.pdf', fileContent, null, badge.badgeId)
+        String attachmentUrl = attachment.href
+        String description = "[Badge attachment](${attachmentUrl})"
+        owner.assignSkillToGlobalBadge(projectId: project.projectId, badgeId: badge.badgeId, skillId: skill.skillId)
+        owner.updateGlobalBadge(badge + [enabled: true, description: description])
+        assert learner.addSkill(skill).body.skillApplied
+        Map earned = learner.getBadgeSummary(null, project.projectId, badge.badgeId, -1, true)
+        assert earned.badgeAchieved
+        assert earned.dateAchieved
+        UserAchievement credit = userAchievedRepo.findAllByUserIdAndProjectIdAndSkillId(learner.userName, null, badge.badgeId).first()
+
+        when:
+        owner.updateGlobalBadge(badge + [badgeId: renamedId, enabled: true, description: description], badge.badgeId)
+
+        then:
+        owner.getAllGlobalBadges()*.badgeId == [renamedId]
+        secondAdmin.getAllGlobalBadges()*.badgeId == [renamedId]
+        secondAdmin.getGlobalBadge(renamedId).description == description
+        owner.downloadAttachmentAsText(attachmentUrl) == fileContent
+        secondAdmin.downloadAttachmentAsText(attachmentUrl) == fileContent
+        learner.downloadAttachmentAsText(attachmentUrl) == fileContent
+        attachmentRepo.findByUuid(attachment.uuid).skillId == renamedId
+        Map renamedBadge = learner.getBadgeSummary(null, project.projectId, renamedId, -1, true)
+        renamedBadge.badgeAchieved
+        renamedBadge.dateAchieved == earned.dateAchieved
+        userAchievedRepo.findAllByUserIdAndProjectIdAndSkillId(learner.userName, null, renamedId)*.id == [credit.id]
+        userAchievedRepo.findAllByUserIdAndProjectIdAndSkillId(learner.userName, null, badge.badgeId).isEmpty()
+    }
+
+    def 'separately owned legacy global badges remain isolated and can be renamed to ASCII'() {
+        List<SkillsService> owners = getRandomUserServices(2)
+        List<String> badgeIds = ['Caf\u00e9Badge', 'Caf\u00e8Badge']
+        owners.eachWithIndex { SkillsService owner, int index ->
+            String originalId = "Badge${index}"
+            String name = "Badge ${index}"
+            owner.createGlobalBadge([badgeId: originalId, name: name])
+            runInTransaction {
+                SkillDef badge = skillDefRepo.findByProjectIdAndSkillIdIgnoreCaseAndType(null, originalId, SkillDef.ContainerType.GlobalBadge)
+                badge.skillId = badgeIds[index]
+                skillDefRepo.save(badge)
+                userRoleRepo.updateGlobalBadgeIdForBadgeAdmins(originalId, badgeIds[index])
+            }
+        }
+
+        expect:
+        owners[0].getGlobalBadge(badgeIds[0]).name == 'Badge 0'
+        owners[1].getGlobalBadge(badgeIds[1]).name == 'Badge 1'
+        badgeIds.eachWithIndex { String badgeId, int index ->
+            SkillsService otherOwner = owners[1 - index]
+            assert otherOwner.wsHelper.rawGet("admin/badges/${badgeId}", [:]).statusCode == HttpStatus.FORBIDDEN
+            assert otherOwner.wsHelper.rawRequest(HttpMethod.PUT, "admin/badges/${badgeId}",
+                    [badgeId: badgeId, name: 'Different badge']).statusCode == HttpStatus.FORBIDDEN
+        }
+
+        when:
+        owners[0].updateGlobalBadge([badgeId: badgeIds[0], name: 'Edited legacy badge'])
+
+        then:
+        owners[0].getGlobalBadge(badgeIds[0]).name == 'Edited legacy badge'
+
+        when:
+        owners[0].updateGlobalBadge([badgeId: 'RenamedBadge', name: 'Edited legacy badge'], badgeIds[0])
+
+        then:
+        owners[0].getAllGlobalBadges()*.badgeId == ['RenamedBadge']
+        owners[0].getGlobalBadge('RenamedBadge').name == 'Edited legacy badge'
+        owners[1].getGlobalBadge(badgeIds[1]).name == 'Badge 1'
+    }
+
+    def 'global badge creation with a different path ID cannot change an existing badge'() {
+        List<SkillsService> users = getRandomUsers(2).collect { String user -> createService(user) }
+        SkillsService owner = users[0]
+        SkillsService requester = users[1]
+        Map badge = [badgeId: 'OwnedBadge', name: 'Original badge', description: 'Original description']
+        owner.createGlobalBadge(badge)
+
+        when:
+        requester.createGlobalBadge(badge + [name: 'Different badge', description: 'Different description'], 'UnusedBadge')
+
+        then:
+        SkillsClientException error = thrown()
+        error.res.body.errorCode == 'ConstraintViolation'
+        Map storedBadge = owner.getGlobalBadge(badge.badgeId)
+        storedBadge.name == 'Original badge'
+        storedBadge.description == 'Original description'
+        owner.getAllGlobalBadges()*.badgeId == ['OwnedBadge']
+        requester.getAllGlobalBadges().isEmpty()
+    }
+
+    def 'concurrent global badge creates with different paths agree on one destination owner'() {
+        List<SkillsService> users = getRandomUsers(2).collect { String user -> createService(user) }
+        ExecutorService executor = Executors.newFixedThreadPool(users.size())
+        CyclicBarrier start = new CyclicBarrier(users.size())
+        String badgeId = 'CommonBadge'
+
+        when:
+        List<Future<Boolean>> requests = users.indices.collect { int index ->
+            executor.submit({
+                start.await(30, TimeUnit.SECONDS)
+                String badgeName = "Badge authored by ${index}"
+                String pathId = "NewBadge${index}"
+                try {
+                    users[index].createGlobalBadge([badgeId: badgeId, name: badgeName], pathId)
+                    return true
+                } catch (SkillsClientException error) {
+                    assert error.res.body.errorCode == 'ConstraintViolation'
+                    return false
+                }
+            } as Callable<Boolean>)
+        }
+        List<Boolean> created = requests.collect { Future<Boolean> request -> request.get(60, TimeUnit.SECONDS) }
+
+        then:
+        created.count(true) == 1
+        int winner = created.indexOf(true)
+        users[winner].getAllGlobalBadges()*.badgeId == ['CommonBadge']
+        users[winner].getGlobalBadge(badgeId).name == "Badge authored by ${winner}"
+        users[1 - winner].getAllGlobalBadges().isEmpty()
+
+        cleanup:
+        executor?.shutdownNow()
+    }
 
     def "getAllGlobalBadges should only returns badges the current user is an admin for"() {
         // Create first user and a global badge

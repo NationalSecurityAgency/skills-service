@@ -28,7 +28,7 @@ interface QuizDefRepo extends CrudRepository<QuizDef, Long> {
     QuizDef findByQuizIdIgnoreCase(String quizId)
 
     @Nullable
-    @Query(value = "select q.id from QuizDef q where lower(q.quizId) = lower(?1)")
+    @Query(value = "select q.id from QuizDef q where upper(q.quizId) = upper(?1)")
     Integer getQuizRefIdByQuizIdIgnoreCase(String quizId)
 
     @Modifying
@@ -42,6 +42,7 @@ interface QuizDefRepo extends CrudRepository<QuizDef, Long> {
 
     Boolean existsByQuizIdIgnoreCase(String quizId)
     Boolean existsByNameIgnoreCase(String quizName)
+    boolean existsByNameIgnoreCaseAndIdNot(String quizName, Integer id)
 
     static interface QuizDefBasicResult {
         String getQuizId();
@@ -83,7 +84,7 @@ interface QuizDefRepo extends CrudRepository<QuizDef, Long> {
                     qd.created as created,
                     COALESCE(questions.questionCount, 0) as numQuestions
                 FROM quiz_definition qd
-                LEFT JOIN (SELECT max(quiz_id) as quiz_id, COUNT(id) AS questionCount FROM quiz_question_definition WHERE LOWER(quiz_id) = LOWER(?1)) questions ON questions.quiz_id = qd.quiz_id
+                LEFT JOIN (SELECT max(quiz_id) as quiz_id, COUNT(id) AS questionCount FROM quiz_question_definition WHERE quiz_id = ?1) questions ON questions.quiz_id = qd.quiz_id
                 WHERE qd.quiz_id = ?1
             """, nativeQuery = true)
     QuizDefSummaryRes getQuizDefSummary(String quizId)
