@@ -50,10 +50,16 @@ import skills.intTests.utils.SkillsService
 import skills.storage.model.auth.User
 import skills.storage.repos.UserRepo
 import spock.lang.IgnoreIf
+import spock.util.concurrent.PollingConditions
 
 import java.net.http.HttpClient
 import java.security.MessageDigest
 import java.time.Instant
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
 
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor
@@ -153,6 +159,53 @@ class OAuthLoginCallbackIT extends DefaultIntSpec {
         updated.userId == original.userId
         getUserInfo(firstSession).userId == original.userId
         userRepo.findByUserId(original.userId as String).oauthIdentity == original.userId
+    }
+
+    def 'concurrent first GitLab callbacks sign in to one account'() {
+        stubProfile([id: OAUTH_ACCOUNT_ID, username: 'example-learner', email: 'example@example.org', name: 'Example Learner'])
+        String identity = migrationBinding('gitlab', '/user')
+        assert userRepo.findByOauthIdentity(identity) == null
+        long originalUserCount = userRepo.count()
+        RestTemplateWrapper firstSession = newBrowserSession()
+        RestTemplateWrapper secondSession = newBrowserSession()
+        ExecutorService executor = Executors.newFixedThreadPool(2)
+        Future<ResponseEntity<String>> firstCallback
+        Future<ResponseEntity<String>> secondCallback
+
+        when:
+        runInTransaction {
+            lockingService.lockForUserCreateOrUpdate(identity)
+            int lockHolderPid = jdbcTemplate.queryForObject('select pg_backend_pid()', Integer)
+            firstCallback = executor.submit({ -> signIn(firstSession) } as Callable<ResponseEntity<String>>)
+            secondCallback = executor.submit({ -> signIn(secondSession) } as Callable<ResponseEntity<String>>)
+            // Both callbacks must reach the identity lock before either can create the account.
+            // A callback may wait behind the other callback rather than directly on this transaction.
+            new PollingConditions(timeout: 15).eventually {
+                assert jdbcTemplate.queryForObject('''
+                    with recursive blocked(pid) as (
+                        select pid from pg_locks where not granted and ? = any(pg_blocking_pids(pid))
+                        union
+                        select locks.pid from pg_locks locks
+                            join blocked on blocked.pid = any(pg_blocking_pids(locks.pid))
+                        where not locks.granted
+                    )
+                    select count(*) from blocked
+                ''', Integer, lockHolderPid) == 2
+            }
+            return null
+        }
+
+        then:
+        firstCallback.get(20, TimeUnit.SECONDS).statusCode == HttpStatus.FOUND
+        secondCallback.get(20, TimeUnit.SECONDS).statusCode == HttpStatus.FOUND
+        getUserInfo(firstSession).userId == identity
+        getUserInfo(secondSession).userId == identity
+        userRepo.findByOauthIdentity(identity).userId == identity
+        userRepo.count() == originalUserCount + 1
+
+        cleanup:
+        executor?.shutdown()
+        assert executor == null || executor.awaitTermination(30, TimeUnit.SECONDS)
     }
 
     def 'GitLab sign-in requires an immutable account ID'() {
