@@ -18,8 +18,10 @@ package skills.intTests
 import com.github.tomakehurst.wiremock.WireMockServer
 import com.github.tomakehurst.wiremock.client.WireMock
 import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.annotation.Import
+import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.mock.web.MockHttpSession
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
@@ -42,6 +44,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.okJson
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
 import static java.nio.charset.StandardCharsets.UTF_8
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity
 import static org.springframework.security.web.context.HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*
@@ -132,22 +135,9 @@ class OAuthOnlyIT extends DefaultIntSpec {
 
     def 'OAuth sign-in supports first-root setup in OAuth-only mode'() {
         String providerUsername = getRandomUsers(1, false).first().toLowerCase(Locale.ROOT)
-        oauthProvider.stubFor(WireMock.post(urlEqualTo('/token')).willReturn(okJson('''
-            {"access_token":"provider-access-token","token_type":"Bearer","expires_in":300}
-        ''')))
-        oauthProvider.stubFor(WireMock.get(urlEqualTo('/user')).willReturn(okJson(JsonOutput.toJson([
-                username: providerUsername, email: "${providerUsername}@example.org", name: 'Provider Learner',
-        ]))))
-        MvcResult authorization = mvc.perform(get('/oauth2/authorization/gitlab'))
-                .andExpect(status().is3xxRedirection()).andReturn()
-        String encodedState = UriComponentsBuilder.fromUriString(authorization.response.redirectedUrl)
-                .build().queryParams.getFirst('state')
-        MockHttpSession session = authorization.request.getSession(false) as MockHttpSession
 
         when:
-        mvc.perform(get('/login/oauth2/code/gitlab').session(session)
-                .param('code', 'provider-code').param('state', UriUtils.decode(encodedState, UTF_8)))
-                .andExpect(status().is3xxRedirection())
+        MockHttpSession session = signInWithOAuth(providerUsername)
 
         then:
         mvc.perform(get('/app/userInfo').session(session))
@@ -174,5 +164,53 @@ class OAuthOnlyIT extends DefaultIntSpec {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath('$.userId').value("${providerUsername}-gitlab".toString()))
                 .andExpect(jsonPath('$.first').value('Updated'))
+    }
+
+    def 'project client-credentials and learner-session tokens can access a project in OAuth-only mode'() {
+        String providerUsername = getRandomUsers(1, false).first().toLowerCase(Locale.ROOT)
+        MockHttpSession session = signInWithOAuth(providerUsername)
+        String projectId = 'TokenProject'
+        String projectName = 'Token Project'
+        mvc.perform(put('/app/projects/{id}', projectId).session(session).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(JsonOutput.toJson([name: projectName])))
+                .andExpect(status().isOk()).andExpect(jsonPath('$.success').value(true))
+        String clientSecret = mvc.perform(get('/admin/projects/{id}/clientSecret', projectId).session(session))
+                .andExpect(status().isOk()).andReturn().response.contentAsString
+
+        when:
+        MvcResult projectGrant = mvc.perform(post('/oauth/token').with(httpBasic(projectId, clientSecret))
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED).param('grant_type', 'client_credentials')
+                .param('proxy_user', "${providerUsername}-gitlab".toString()))
+                .andExpect(status().isOk()).andReturn()
+        MvcResult learnerGrant = mvc.perform(get('/api/projects/{id}/token', projectId).session(session))
+                .andExpect(status().isOk()).andReturn()
+
+        then:
+        [projectGrant, learnerGrant].each { MvcResult grant ->
+            Map response = new JsonSlurper().parseText(grant.response.contentAsString) as Map
+            assert response.access_token
+            mvc.perform(get('/api/projects/{id}/summary', projectId)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer ${response.access_token}"))
+                    .andExpect(status().isOk()).andExpect(jsonPath('$.projectId').value(projectId))
+                    .andExpect(jsonPath('$.projectName').value(projectName))
+        }
+    }
+
+    private MockHttpSession signInWithOAuth(String providerUsername) {
+        oauthProvider.stubFor(WireMock.post(urlEqualTo('/token')).willReturn(okJson('''
+            {"access_token":"provider-access-token","token_type":"Bearer","expires_in":300}
+        ''')))
+        oauthProvider.stubFor(WireMock.get(urlEqualTo('/user')).willReturn(okJson(JsonOutput.toJson([
+                username: providerUsername, email: "${providerUsername}@example.org", name: 'Provider Learner',
+        ]))))
+        MvcResult authorization = mvc.perform(get('/oauth2/authorization/gitlab'))
+                .andExpect(status().is3xxRedirection()).andReturn()
+        String encodedState = UriComponentsBuilder.fromUriString(authorization.response.redirectedUrl)
+                .build().queryParams.getFirst('state')
+        MockHttpSession session = authorization.request.getSession(false) as MockHttpSession
+        MvcResult callback = mvc.perform(get('/login/oauth2/code/gitlab').session(session)
+                .param('code', 'provider-code').param('state', UriUtils.decode(encodedState, UTF_8)))
+                .andExpect(status().is3xxRedirection()).andReturn()
+        return callback.request.getSession(false) as MockHttpSession
     }
 }
