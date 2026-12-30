@@ -22,6 +22,7 @@
     "cy:open:dev:oauth": "TZ=UTC cypress open --config baseUrl=http://localhost:5173 --expose oauthMode=true,visualRegressionType=base",
     "cy:open:dev:verifyEmail": "TZ=UTC cypress open --config baseUrl=http://localhost:5173 --expose verifyEmail=true,visualRegressionType=base",
     "cy:run": "TZ=UTC  cypress run --browser chrome --config video=true --expose visualRegressionType=regression",
+    "cy:run:verifyEmail": "TZ=UTC cypress run --browser chrome --config specPattern=cypress/verified-signup/*_spec.js --expose verifyEmail=true",
     "cy:run:oauth": "TZ=UTC  cypress run --browser chrome --expose oauthMode=true --config video=true",
     "cy:run:accessibility": "TZ=UTC  cypress run --browser chrome --expose enableLighthouse=true,enableAvgLighthouseScore=true --browser chrome --headless --spec \"cypress/e2e/accessibility/*.js\" --config video=true",
     "cy:run:dev": "TZ=UTC cypress run --browser chrome --config baseUrl=http://localhost:5173  --expose visualRegressionType=base",
