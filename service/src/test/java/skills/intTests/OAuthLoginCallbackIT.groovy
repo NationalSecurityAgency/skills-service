@@ -36,9 +36,12 @@ import org.springframework.http.ResponseEntity
 import org.springframework.http.client.ClientHttpRequestFactory
 import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.security.crypto.password.PasswordEncoder
+import org.springframework.security.oauth2.client.registration.ClientRegistration
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository
 import org.springframework.test.context.DynamicPropertyRegistrar
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.TestPropertySource
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import org.springframework.util.MultiValueMap
 import org.springframework.web.util.UriComponentsBuilder
 import org.springframework.web.util.UriUtils
@@ -69,6 +72,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig
 import static java.nio.charset.StandardCharsets.UTF_8
+import static org.mockito.Mockito.doReturn
 
 @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
 @Import(ProviderConfig)
@@ -112,11 +116,12 @@ class OAuthLoginCallbackIT extends DefaultIntSpec {
     @Autowired
     UserRepo userRepo
 
+    @MockitoSpyBean
+    ClientRegistrationRepository clientRegistrations
+
     def setup() {
         oauthProvider.resetAll()
-        oauthProvider.stubFor(post(urlEqualTo('/token')).willReturn(okJson('''
-            {"access_token":"provider-access-token","token_type":"Bearer","expires_in":300}
-        ''')))
+        stubOAuthToken('/token')
     }
 
     def 'a conflicting OAuth callback rejects sign-in before saving an authenticated session'() {
@@ -231,6 +236,30 @@ class OAuthLoginCallbackIT extends DefaultIntSpec {
         'malformed' | [id: '123abc']
     }
 
+    def 'Auth0 without OpenID Connect cannot persist an account or authenticated session'() {
+        ClientRegistration plainOAuth = ClientRegistration.withClientRegistration(clientRegistrations.findByRegistrationId('auth0'))
+                .scope('profile', 'email')
+                .build()
+        doReturn(plainOAuth).when(clientRegistrations).findByRegistrationId('auth0')
+        stubOAuthToken('/auth0/token')
+        stubProfile([sub: AUTH0_SUBJECT, nickname: 'provider-learner', email: 'provider@example.org', name: 'Provider Learner'], '/auth0/user')
+        RestTemplateWrapper session = newBrowserSession()
+        long originalUserCount = userRepo.count()
+        long originalProfileCount = userAttrsRepo.count()
+
+        when:
+        ResponseEntity<String> callback = signIn(session, 'auth0')
+
+        then:
+        oauthProvider.verify(1, postRequestedFor(urlEqualTo('/auth0/token')))
+        oauthProvider.verify(1, getRequestedFor(urlEqualTo('/auth0/user')))
+        callback.statusCode == HttpStatus.UNAUTHORIZED
+        getUserInfo(session) == null
+        session.getForEntity(serviceUri('/app/projects'), String).statusCode == HttpStatus.UNAUTHORIZED
+        userRepo.count() == originalUserCount
+        userAttrsRepo.count() == originalProfileCount
+    }
+
     def '#registrationId callback preserves a linked legacy account and its project admin role'() {
         String legacyUserId = "${getRandomUsers(1, false).first().toLowerCase(Locale.ROOT)}-${registrationId}"
         String projectId = 'legacyProject'
@@ -305,6 +334,12 @@ class OAuthLoginCallbackIT extends DefaultIntSpec {
                 .willReturn(okJson(JsonOutput.toJson(profile))))
     }
 
+    private void stubOAuthToken(String tokenPath) {
+        oauthProvider.stubFor(post(urlEqualTo(tokenPath)).willReturn(okJson('''
+            {"access_token":"provider-access-token","token_type":"Bearer","expires_in":300}
+        ''')))
+    }
+
     private String migrationBinding(String registrationId, String namespacePath) {
         // Use the same inputs an administrator supplies in the migration guide.
         boolean oidc = registrationId == 'auth0'
@@ -342,9 +377,8 @@ class OAuthLoginCallbackIT extends DefaultIntSpec {
         MultiValueMap<String, String> query = UriComponentsBuilder.fromUri(authorization.headers.location).build(true).queryParams
         String state = query.getFirst('state')
         assert state
-        if (registrationId == 'auth0') {
-            String nonce = query.getFirst('nonce')
-            assert nonce
+        String nonce = query.getFirst('nonce')
+        if (registrationId == 'auth0' && nonce) {
             stubAuth0Token(UriUtils.decode(nonce, UTF_8))
         }
         return session.getForEntity(serviceUri("/login/oauth2/code/${registrationId}?code=provider-code&state=${state}"), String)
