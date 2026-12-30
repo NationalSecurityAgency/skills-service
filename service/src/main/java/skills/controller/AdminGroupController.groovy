@@ -71,10 +71,12 @@ class AdminGroupController {
         return adminGroupRoleService.getAdminGroupMemberUserRoles(adminGroupId)
     }
 
-    @RequestMapping(value = "/{adminGroupId}/users/{userKey}/roles/{roleName}", method = [RequestMethod.PUT, RequestMethod.POST], produces = MediaType.APPLICATION_JSON_VALUE)
+    @RequestMapping(value = ["/{adminGroupId}/users/{userKey}/roles/{roleName}", "/{adminGroupId}/userRoles/{roleName}"], method = [RequestMethod.PUT, RequestMethod.POST], produces = MediaType.APPLICATION_JSON_VALUE)
     RequestResult addAdminGroupRole(@PathVariable("adminGroupId") String adminGroupId,
-                                    @PathVariable("userKey") String userKey,
-                                    @PathVariable("roleName") RoleName roleName) {
+                                     @PathVariable(value = "userKey", required = false) String pathUserKey,
+                                     @RequestParam(value = "userId", required = false) String queryUserKey,
+                                     @PathVariable("roleName") RoleName roleName) {
+        String userKey = pathUserKey ?: queryUserKey
         SkillsValidator.isNotBlank(adminGroupId, "Admin Group Id")
         SkillsValidator.isNotBlank(userKey, "userKey")
         SkillsValidator.isNotNull(roleName, "roleName")
@@ -84,10 +86,12 @@ class AdminGroupController {
         return RequestResult.success()
     }
 
-    @RequestMapping(value = "/{adminGroupId}/users/{userKey}/roles/{roleName}", method = RequestMethod.DELETE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @RequestMapping(value = ["/{adminGroupId}/users/{userKey}/roles/{roleName}", "/{adminGroupId}/userRoles/{roleName}"], method = RequestMethod.DELETE, produces = MediaType.APPLICATION_JSON_VALUE)
     RequestResult deleteAdminGroupRole(@PathVariable("adminGroupId") String adminGroupId,
-                                       @PathVariable("userKey") String userKey,
-                                       @PathVariable("roleName") RoleName roleName) {
+                                        @PathVariable(value = "userKey", required = false) String pathUserKey,
+                                        @RequestParam(value = "userId", required = false) String queryUserKey,
+                                        @PathVariable("roleName") RoleName roleName) {
+        String userKey = pathUserKey ?: queryUserKey
         SkillsValidator.isNotBlank(adminGroupId, "Admin Group Id")
         SkillsValidator.isNotBlank(userKey, "userKey")
         SkillsValidator.isNotNull(roleName, "roleName")

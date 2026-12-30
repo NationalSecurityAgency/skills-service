@@ -15,20 +15,22 @@
  */
 package skills.intTests.userActions
 
-import com.icegreen.greenmail.util.GreenMail
-import com.icegreen.greenmail.util.ServerSetupTest
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
+import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.test.context.TestPropertySource
+import org.springframework.util.LinkedMultiValueMap
+import org.springframework.util.MultiValueMap
+import skills.auth.UserAuthService
+import skills.auth.UserInfo
 import skills.auth.adminAttribution.AdminAttributionProperties
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.QuizDefFactory
+import skills.intTests.utils.RestTemplateWrapper
 import skills.intTests.utils.SkillsService
-import skills.settings.EmailSettingsService
-import skills.storage.model.Setting
 import skills.storage.model.UserAttrs
 import skills.storage.model.auth.RoleName
 import spock.lang.IgnoreIf
@@ -44,25 +46,15 @@ class AdminAttributionAccountEligibilityIT extends DefaultIntSpec {
     @Autowired
     AdminAttributionProperties attributionProperties
 
+    @Autowired
+    UserAuthService userAuthService
+
+    @Autowired
+    PasswordEncoder passwordEncoder
+
     def doSetup() {
-        // This context requires email settings before signup. The default client is unrelated to
-        // these verified/unverified account fixtures, so initialize their SMTP prerequisites instead.
+        // Each case seeds its own accounts under the email verification policy.
         dataResetHelper.resetData()
-        greenMail = new GreenMail(ServerSetupTest.SMTP)
-        greenMail.start()
-        Map<String, String> emailSettings = [
-                (EmailSettingsService.hostSetting): 'localhost',
-                (EmailSettingsService.portSetting): ServerSetupTest.SMTP.port.toString(),
-                (EmailSettingsService.protocolSetting): 'smtp',
-                (EmailSettingsService.authSetting): 'false',
-                (EmailSettingsService.tlsEnableSetting): 'false',
-                (EmailSettingsService.fromEmail): 'attribution@skills.test',
-                (EmailSettingsService.publicUrl): "http://localhost:${localPort}".toString(),
-        ]
-        settingRepo.saveAll(emailSettings.collect { String name, String value ->
-            new Setting(setting: name, value: value, type: Setting.SettingType.Global,
-                    settingGroup: EmailSettingsService.settingsGroup)
-        })
     }
 
     def cleanup() {
@@ -71,31 +63,37 @@ class AdminAttributionAccountEligibilityIT extends DefaultIntSpec {
 
     def 'an unverified administrator cannot be attributed when email verification is required'() {
         given:
-        List<String> userIds = getRandomUsers(2)
-        createService(userIds[0])
-        SkillsService actor = createService(userIds[1])
-        UserAttrs requesterAttrs = userAttrsRepo.findByUserIdIgnoreCase(userIds[0])
-        requesterAttrs.emailVerified = 'true'
-        userAttrsRepo.save(requesterAttrs)
-        SkillsService requester = createService(userIds[0])
-        // Randomized client identities are bound to the allowlist for this dedicated context.
+        List<String> addresses = getRandomUsers(2, false)*.concat('@skills.test')
+        String requesterId = addresses[0]
+        String actorId = addresses[1]
+        String password = 'attribution-test-password'
+        userAuthService.createUser(new UserInfo(username: requesterId, email: requesterId, emailVerified: true,
+                firstName: 'Verified', lastName: 'Requester', password: passwordEncoder.encode(password)))
+        // An unverified account can predate the requirement to confirm email before account creation.
+        userAuthService.createUser(new UserInfo(username: actorId, email: actorId, emailVerified: false,
+                firstName: 'Unverified', lastName: 'Administrator', password: passwordEncoder.encode(password)))
+        SkillsService requester = createService(requesterId, password)
         attributionProperties.allowedRequesters = [requester.userName.toLowerCase(Locale.ROOT)] as Set
         Map resource = quizResource ? QuizDefFactory.createQuiz() : createProject()
         String id = quizResource ? resource.quizId : resource.projectId
         String path = "/admin/${quizResource ? 'quiz-definitions' : 'projects'}/${id}"
         if (quizResource) {
             requester.createQuizDef(resource)
-            requester.addQuizUserRole(id, actor.userName, RoleName.ROLE_QUIZ_ADMIN.name())
+            requester.addQuizUserRole(id, actorId, RoleName.ROLE_QUIZ_ADMIN.name())
         } else {
             requester.createProject(resource)
-            requester.addProjectAdmin(id, actor.userName)
+            requester.addProjectAdmin(id, actorId)
         }
         long historyCount = (quizResource ? requester.getUserActionsForQuiz(id) : requester.getUserActionsForProject(id)).count
         HttpHeaders headers = new HttpHeaders()
-        headers.set('X-SkillTree-Acting-User', actor.userName)
+        headers.set('X-SkillTree-Acting-User', actorId)
+        MultiValueMap<String, String> loginForm = new LinkedMultiValueMap<>()
+        loginForm.add('username', actorId)
+        loginForm.add('password', password)
+        RestTemplateWrapper anonymous = new RestTemplateWrapper()
 
         expect:
-        actor.wsHelper.restTemplateWrapper.authResponse.statusCode == HttpStatus.UNAUTHORIZED
+        anonymous.postForEntity("http://localhost:${localPort}/performLogin", loginForm, String).statusCode == HttpStatus.UNAUTHORIZED
 
         when:
         ResponseEntity<Map> rejected = requester.requestWithHeaders(path, HttpMethod.POST,
@@ -107,7 +105,7 @@ class AdminAttributionAccountEligibilityIT extends DefaultIntSpec {
         (quizResource ? requester.getUserActionsForQuiz(id) : requester.getUserActionsForProject(id)).count == historyCount
 
         when:
-        UserAttrs actorAttrs = userAttrsRepo.findByUserIdIgnoreCase(actor.userName)
+        UserAttrs actorAttrs = userAttrsRepo.findByUserIdIgnoreCase(actorId)
         actorAttrs.emailVerified = 'true'
         userAttrsRepo.save(actorAttrs)
         ResponseEntity<Map> accepted = requester.requestWithHeaders(path, HttpMethod.POST,
@@ -118,7 +116,7 @@ class AdminAttributionAccountEligibilityIT extends DefaultIntSpec {
         then:
         accepted.statusCode == HttpStatus.OK
         (quizResource ? requester.getQuizDef(id) : requester.getProject(id)).name == 'Eligible attributed edit'
-        edit.userId == actor.userName.toLowerCase(Locale.ROOT)
+        edit.userId == actorId.toLowerCase(Locale.ROOT)
         (quizResource ? requester.getQuizUserActionAttributes(id, edit.id as Long) :
                 requester.getProjectUserActionAttributes(id, edit.id as Long)).requestingSystemUserId == requester.userName.toLowerCase(Locale.ROOT)
 

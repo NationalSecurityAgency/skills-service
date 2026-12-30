@@ -114,8 +114,10 @@ class UserInfoService {
     boolean canReadProjectProgress(String projectId, String userId) {
         UserInfo caller = getCurrentUser()
         if (!caller?.username || !userId) return false
-        if (caller.proxied) return caller.proxyingSystemId == projectId && caller.username.equalsIgnoreCase(userId)
-        if (caller.username.equalsIgnoreCase(userId)) return true
+        boolean sameUser = authMode == AuthMode.FORM ?
+                AuthUtils.normalizeLocalUserId(caller.username) == AuthUtils.normalizeLocalUserId(userId) : caller.username.equalsIgnoreCase(userId)
+        if (caller.proxied) return caller.proxyingSystemId == projectId && sameUser
+        if (sameUser) return true
 
         boolean root = caller.authorities?.any { authority ->
             authority instanceof UserSkillsGrantedAuthority && authority.role?.roleName == RoleName.ROLE_SUPER_DUPER_USER
@@ -188,11 +190,12 @@ class UserInfoService {
          * also it was decided to use db fk constraints to map to this table to ensure valid userId and to provide simple way to
          * remove users
          */
-        if (!(authMode == AuthMode.PKI)) {
-            userAttrsService.saveUserAttrs(userNameRes, new UserInfo(username: userNameRes))
+        String userId = authMode == AuthMode.FORM ? AuthUtils.normalizeLocalUserId(userNameRes) : userNameRes
+        if (authMode != AuthMode.PKI) {
+            userAttrsService.saveUserAttrs(userId, new UserInfo(username: userId), userNameRes)
         }
 
-        String res = userNameRes?.toLowerCase()
+        String res = authMode == AuthMode.FORM ? userId : userId?.toLowerCase()
         log.debug("doGetUserName result =[{}]", res)
         return res
     }
@@ -206,7 +209,7 @@ class UserInfoService {
         assert userKey
         String userId
         if (authMode == AuthMode.FORM) {
-            userId = userKey  // we are using FORM authMode, so the userKey is the userId
+            return AuthUtils.normalizeLocalUserId(userKey)
         } else {
             // we using PKI auth mode so we need to lookup the user to convert from DN to username
             userId = pkiUserLookup.lookupUserDn(userKey)?.username

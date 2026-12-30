@@ -161,19 +161,22 @@ class AccessSettingsController {
             @PathVariable("projectId") String projectId,
             @PathVariable("userId") String userId) {
         String uid = userNameService.normalizeUserId(userId)
-        accessSettingsStorageService.getUserRolesForProjectIdAndUserId(projectId, uid?.toLowerCase())
+        accessSettingsStorageService.getUserRolesForProjectIdAndUserId(projectId, uid?.toLowerCase(Locale.ROOT))
     }
 
-    @RequestMapping(value = "/projects/{projectId}/users/{userId}/roles/{roleName}", method = RequestMethod.DELETE)
+    @RequestMapping(value = ["/projects/{projectId}/users/{userId}/roles/{roleName}", "/projects/{projectId}/userRoles/{roleName}"], method = RequestMethod.DELETE)
     RequestResult deleteUserRole(
             @PathVariable("projectId") String projectId,
-            @PathVariable("userId") String userId, @PathVariable("roleName") RoleName roleName) {
+            @PathVariable(value = "userId", required = false) String pathUserId, @PathVariable("roleName") RoleName roleName,
+            @RequestParam(value = "userId", required = false) String queryUserId) {
+        String userId = pathUserId ?: queryUserId
+        SkillsValidator.isNotBlank(userId, "User Id")
         String currentUser = userInfoService.getCurrentUserId()
-        String userIdLower = userId?.toLowerCase()
+        String userIdLower = userId.toLowerCase(Locale.ROOT)
         Integer numberOfAdmins = userRoleRepo.countUserRolesByProjectIdAndUserRoles(projectId, [RoleName.ROLE_PROJECT_ADMIN, RoleName.ROLE_SUPER_DUPER_USER])
         Boolean canDeleteSelf = numberOfAdmins > 1
 
-        if (currentUser?.toLowerCase() == userIdLower && roleName != RoleName.ROLE_PRIVATE_PROJECT_USER && !canDeleteSelf) {
+        if (currentUser?.toLowerCase(Locale.ROOT) == userIdLower && roleName != RoleName.ROLE_PRIVATE_PROJECT_USER && !canDeleteSelf) {
             throw new SkillException("Cannot delete roles for myself when there are no other admins. userId=[${userIdLower}]", projectId, null, ErrorCode.AccessDenied)
         }
 
@@ -193,10 +196,12 @@ class AccessSettingsController {
         return new RequestResult(success: true)
     }
 
-    @RequestMapping(value = "/projects/{projectId}/users/{userKey}/roles/{roleName}", method = [RequestMethod.PUT, RequestMethod.POST])
+    @RequestMapping(value = ["/projects/{projectId}/users/{userKey}/roles/{roleName}", "/projects/{projectId}/userRoles/{roleName}"], method = [RequestMethod.PUT, RequestMethod.POST])
     RequestResult addUserRole(
             @PathVariable("projectId") String projectId,
-            @PathVariable("userKey") String userKey, @PathVariable("roleName") RoleName roleName) {
+            @PathVariable(value = "userKey", required = false) String pathUserKey, @PathVariable("roleName") RoleName roleName,
+            @RequestParam(value = "userId", required = false) String queryUserKey) {
+        String userKey = pathUserKey ?: queryUserKey
         SkillsValidator.isNotBlank(projectId, "Project Id")
         SkillsValidator.isNotBlank(userKey, "User Id")
         if (!projectSupportedRoles.contains(roleName)){
@@ -204,7 +209,7 @@ class AccessSettingsController {
         }
         String userId = userNameService.normalizeUserId(userKey)
         String currentUser = userInfoService.getCurrentUserId()
-        if (currentUser?.toLowerCase() == userId?.toLowerCase()) {
+        if (currentUser?.toLowerCase(Locale.ROOT) == userId?.toLowerCase(Locale.ROOT)) {
             throw new SkillException("Cannot add roles to myself. userId=[${userId}]", projectId, null, ErrorCode.AccessDenied)
         }
         if (userRoleRepo.isUserProjectGroupAdmin(userId, projectId)) {
@@ -215,9 +220,9 @@ class AccessSettingsController {
         handleNewRoleEmail(roleName, projectId, userId)
 
         if(roleName == RoleName.ROLE_PROJECT_ADMIN && accessSettingsStorageService.isRoot(userId)) {
-            User user = userRepo.findByUserId(userId.toLowerCase())
+            User user = userRepo.findByUserId(userId.toLowerCase(Locale.ROOT))
             if (!user) {
-                throw new SkillException("Failed to find user with id [${userId.toLowerCase()}]")
+                throw new SkillException("Failed to find user with id [${userId.toLowerCase(Locale.ROOT)}]")
             }
             projAdminService.pinProjectForRootUser(projectId, user)
         }
@@ -228,7 +233,7 @@ class AccessSettingsController {
 
     @Profile
     private void saveUserAction(String userId, RoleName roleName, String projectId, DashboardAction action) {
-        UserAttrs removeUserAttrs = userAttrsRepo.findByUserIdIgnoreCase(userId.toLowerCase())
+        UserAttrs removeUserAttrs = userAttrsRepo.findByUserIdIgnoreCase(userId.toLowerCase(Locale.ROOT))
         String removeUserId = removeUserAttrs?.userIdForDisplay ?: userId
         userActionsHistoryService.saveUserAction(new UserActionInfo(
                 action: action,

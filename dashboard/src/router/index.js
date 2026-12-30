@@ -77,6 +77,8 @@ import ResetNotSupportedPage from '@/components/access/ResetNotSupportedPage.vue
 import RequestAccount from '@/components/access/RequestAccount.vue'
 import UserAgreement from '@/components/access/UserAgreement.vue'
 import EmailVerificationSent from '@/components/access/EmailVerificationSent.vue'
+import { captureSignupToken } from '@/components/access/UseEmailVerificationInfo.js'
+import { captureInitialPasswordResetToken, capturePasswordResetToken } from '@/router/EmailLinkTokens.js'
 import EmailVerifiedConfirmation from '@/components/access/EmailVerifiedConfirmation.vue'
 import RequestEmailVerification from '@/components/access/RequestEmailVerification.vue'
 import AdminGroupPage from '@/components/access/groups/AdminGroupPage.vue'
@@ -160,10 +162,9 @@ const routes = [
     },
   },
   {
-    path: '/reset-password/:resetToken',
+    path: '/reset-password/:resetToken?',
     name: 'ResetPassword',
     component: ResetPassword,
-    props: true,
     meta: {
       requiresAuth: false,
       announcer: {
@@ -219,10 +220,9 @@ const routes = [
     },
   },
   {
-    path: '/verify-email/:token/:email',
+    path: '/verify-email/:token?/:email?',
     name: 'EmailVerifiedConfirmation',
     component: EmailVerifiedConfirmation,
-    props: true,
     meta: {
       requiresAuth: false,
       announcer: {
@@ -1057,7 +1057,6 @@ routes.push({
 })
 
 const isSkillsClient = SkillsClientPath.isSkillsClientIframePath()
-const history = isSkillsClient ? createMemoryHistory(import.meta.env.BASE_URL) : createWebHistory(import.meta.env.BASE_URL)
 const actualRoutes = isSkillsClient ? [createSkillsClientRoutes(createSkillsDisplayChildRoutes(PathAppendValues.SkillsClient, true))] : routes
 const normalizeParentPath = (value) => {
   if (!value) {
@@ -1081,10 +1080,14 @@ const normalizeParentPath = (value) => {
 }
 
 const constructRouter = () => {
+  if (!isSkillsClient) captureInitialPasswordResetToken(import.meta.env.BASE_URL)
+  const history = isSkillsClient ? createMemoryHistory(import.meta.env.BASE_URL) : createWebHistory(import.meta.env.BASE_URL)
   const router =  createRouter({
     history,
     routes: actualRoutes
   })
+  router.beforeEach(captureSignupToken)
+  router.beforeEach(capturePasswordResetToken)
 
   if (isSkillsClient) {
     // override resolve to build the proper deep links to the parent for when users right-click and copy URL or open in new tab/window

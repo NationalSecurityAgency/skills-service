@@ -16,7 +16,6 @@
 package skills.services
 
 
-import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.mail.javamail.JavaMailSender
 import org.springframework.mail.javamail.MimeMessageHelper
@@ -27,7 +26,6 @@ import skills.settings.EmailSettingsService
 
 import jakarta.mail.internet.MimeMessage
 
-@Slf4j
 @Component
 class EmailSendingService {
 
@@ -85,12 +83,7 @@ class EmailSendingService {
         } else {
             helper.setText(htmlBody, true)
         }
-        try {
-            mailSender.send(message)
-        } catch (Throwable t) {
-            log.error("Failed to email ${toArr}", t)
-            throw t
-        }
+        mailSender.send(message)
     }
 
     void sendEmailWithThymeleafTemplate(String subject, String to, String templateFileName, Context thymeleafContext, String plainTextBodyAlt = null) {

@@ -19,24 +19,43 @@ import groovy.util.logging.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterProperties;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 
 import jakarta.servlet.*;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.regex.Pattern;
 
 @Component
 @Order(SecurityFilterProperties.DEFAULT_FILTER_ORDER-1)
 @Slf4j
 public class VueEntryPointFilter implements Filter {
 
+    public static final String SKIP_EMAIL_AUTH_ACCESS_LOG = "skilltreeSensitiveEmailAuth";
+    public static final String EMAIL_AUTH_SUBMISSION = "skilltreeEmailAuthSubmission";
+    private static final Pattern EMAIL_LINK_PAGE = Pattern.compile("^/(?:verify-email|reset-password)(?:/|$)", Pattern.CASE_INSENSITIVE);
+
     @Autowired
     private VueEntryPointFilterUtils vueEntryPointFilterUtils;
 
     @Override
     public void doFilter(ServletRequest request, ServletResponse response, FilterChain filterChain) throws IOException, ServletException {
-            HttpServletRequest httpServletRequest = (HttpServletRequest) request;
+        HttpServletRequest httpServletRequest = (HttpServletRequest) request;
         String requestUri = httpServletRequest.getRequestURI();
+        String path = requestUri.substring(httpServletRequest.getContextPath().length());
+        boolean emailAuthSubmission = path.equals("/verifyEmail") || path.equals("/performPasswordReset");
+        if (emailAuthSubmission || EMAIL_LINK_PAGE.matcher(path).find()) {
+            HttpServletResponse httpResponse = (HttpServletResponse) response;
+            httpResponse.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+            httpResponse.setHeader("Referrer-Policy", "no-referrer");
+            // Old URLs may still arrive from email or browser history.
+            request.setAttribute(SKIP_EMAIL_AUTH_ACCESS_LOG, Boolean.TRUE);
+            if (emailAuthSubmission) {
+                request.setAttribute(EMAIL_AUTH_SUBMISSION, Boolean.TRUE);
+            }
+        }
         if (vueEntryPointFilterUtils.isFrontendResource(requestUri)) {
             // frontend resource, forward to the UI for vue-js to handle
             httpServletRequest.getRequestDispatcher("/").forward(request, response);

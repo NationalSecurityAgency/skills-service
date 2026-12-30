@@ -21,15 +21,12 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.annotation.Conditional
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
-import org.thymeleaf.context.Context
 import skills.UIConfigProperties
 import skills.auth.SecurityMode
-import skills.auth.UserAuthService
 import skills.controller.exceptions.SkillException
 import skills.controller.result.model.SettingsResult
 import skills.notify.EmailNotifier
 import skills.notify.Notifier
-import skills.notify.builders.PasswordResetNotificationBuilder
 import skills.services.settings.Settings
 import skills.services.settings.SettingsService
 import skills.storage.model.Notification
@@ -37,10 +34,9 @@ import skills.storage.model.UserAttrs
 import skills.storage.model.auth.User
 import skills.storage.model.auth.UserToken
 import skills.storage.repos.PasswordResetTokenRepo
+import skills.storage.repos.UserAttrsRepo
 import skills.utils.Expiration
 import skills.utils.ExpirationUtils
-
-import java.time.format.DateTimeFormatter
 
 @Slf4j
 @Component
@@ -50,16 +46,15 @@ class PasswordManagementService {
     public static final String DEFAULT_TOKEN_EXPIRATION = "PT2H"
 
     public static final String RESET_PW_TOKEN_TYPE = 'reset-password'
-    public static final String VERIFY_EMAIL_TOKEN_TYPE = 'verify-email'
 
     @Autowired
     PasswordResetTokenRepo tokenRepo
 
     @Autowired
-    UserAuthService userAuthService
+    UserAttrsService attrsService
 
     @Autowired
-    UserAttrsService attrsService
+    UserAttrsRepo userAttrsRepo
 
     @Autowired
     FeatureService featureService
@@ -80,66 +75,47 @@ class PasswordManagementService {
 
     @Transactional()
     void createResetPasswordTokenAndNotifyUser(User user) {
-        createTokenAndNotifyUser(user, Notification.Type.PasswordReset.toString(), RESET_PW_TOKEN_TYPE)
-    }
-
-    @Transactional()
-    void createEmailVerificationTokenAndNotifyUser(String userId) {
-        log.info("requesting email verification for [${userId}]")
-        User user = userAuthService.getUserRepository().findByUserId(userId)
-        if (!user) {
-            log.error("no user found for email verification")
-            throw new SkillException("No user found for id [${userId}]")
-        }
-        // remove any existing tokens and then issue a new one
-        deleteTokensForUser(user.id, VERIFY_EMAIL_TOKEN_TYPE)
-        createTokenAndNotifyUser(user, Notification.Type.VerifyEmail.toString(), VERIFY_EMAIL_TOKEN_TYPE)
-    }
-
-    @Transactional()
-    void createTokenAndNotifyUser(User user, String notificationType, String tokenType) {
-        UserToken token = tokenRepo.findByUserIdAndType(user.userId, tokenType)
-
-        SettingsResult expirationSetting = settingsService.getGlobalSetting(Settings.GLOBAL_RESET_TOKEN_EXPIRATION.settingName)
-        String duration = DEFAULT_TOKEN_EXPIRATION
-        if(expirationSetting) {
-            duration = expirationSetting.value
-        }
-
-        Expiration expiration = ExpirationUtils.getExpiration(duration)
-
+        attrsService.lockUser(user.userId)
+        UserAttrs attrs = userAttrsRepo.findUserAttrsByUserTableRefId(user.id)
+        UserToken token = tokenRepo.findByUserIdAndType(user.userId, RESET_PW_TOKEN_TYPE)
+        Expiration expiration = getTokenExpiration()
         if (!token) {
-            token = new UserToken()
-            token.user = user
-            token.type = tokenType
+            token = new UserToken(user: user, type: RESET_PW_TOKEN_TYPE)
         }
 
         token.setToken(UUID.randomUUID().toString())
         token.setExpires(expiration.expiresOn)
         tokenRepo.save(token)
-        UserAttrs attrs = attrsService.findByUserId(user.userId)
 
-        if (StringUtils.isEmpty(attrs.email)) {
+        if (StringUtils.isEmpty(attrs?.email)) {
             throw new SkillException("User [${user.userId}] has no email configured, unable to create reset token")
         }
+        sendTokenNotification(attrs.email, "${attrs.firstName} ${attrs.lastName}", Notification.Type.PasswordReset.toString(),
+                token.token, expiration.validFor)
+    }
 
-        String email = attrs.email
-        String name = "${attrs.firstName} ${attrs.lastName}"
+    Expiration getTokenExpiration() {
+        SettingsResult setting = settingsService.getGlobalSetting(Settings.GLOBAL_RESET_TOKEN_EXPIRATION.settingName)
+        return ExpirationUtils.getExpiration(setting ? setting.value : DEFAULT_TOKEN_EXPIRATION)
+    }
+
+    void sendTokenNotification(String email, String name, String notificationType, String token, String validFor) {
         String publicUrl = featureService.getPublicUrl()
         if (!publicUrl) {
-            throw new SkillException("No public URL is configured for the system, unable to send [${tokenType}] email")
+            throw new SkillException("No public URL is configured for the system, unable to send [${notificationType}] email")
         }
 
         Notifier.NotificationRequest request = new Notifier.NotificationRequest(
                 userIds: [email],
+                userIdsAreEmailAddresses: true,
                 type: notificationType,
                 keyValParams: [
                     recipientName            : name,
                     email                    : email,
                     senderName               : "The team",
-                    validTime                : expiration.validFor,
+                     validTime                : validFor,
                     publicUrl                : publicUrl,
-                    token                    : token.token,
+                     token                    : token,
                     communityHeaderDescriptor: uiConfigProperties.ui.defaultCommunityDescriptor
                 ],
         )

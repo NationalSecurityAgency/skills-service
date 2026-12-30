@@ -14,45 +14,41 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 <script setup>
-import { ref } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { onBeforeUnmount, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { useForm } from 'vee-validate';
 import { useAppConfig } from '@/common-components/stores/UseAppConfig.js';
 import * as yup from 'yup';
 import { string } from 'yup';
 import AccessPageCard from '@/components/access/AccessPageCard.vue';
 import AccessService from '@/components/access/AccessService.js';
+import { clearPasswordResetToken, passwordResetToken } from '@/router/EmailLinkTokens.js';
 
-const route = useRoute()
 const router = useRouter()
 const appConfig = useAppConfig()
 
-const resetToken = ref(route.params.resetToken);
 const resetInProgress = ref(false);
-const resetFailed = ref(false);
-const resetSuccessful = ref(false);
 const remoteError = ref(null);
 
-const changePassword = (email, password) => {
+const changePassword = async (email, password) => {
+  const token = passwordResetToken.value;
+  if (!token || resetInProgress.value) return;
   resetInProgress.value = true;
-  const reset = { resetToken: resetToken.value, userId: email, password: password };
-
-  resetFailed.value = false;
-  resetSuccessful.value = false;
   remoteError.value = null;
 
-  AccessService.resetPassword(reset).then(() => {
-    resetInProgress.value = false;
-    router.push({ name: 'ResetConfirmation' });
-  }).catch((err) => {
-    if (err && err.response && err.response.data && err.response.data.explanation) {
-      remoteError.value = err.response.data.explanation;
-    } else {
-      remoteError.value = `Password reset failed due to ${err.response.status}`;
+  try {
+    await AccessService.resetPassword({ resetToken: token, userId: email, password });
+    if (passwordResetToken.value === token) {
+      clearPasswordResetToken();
+      await router.replace({ name: 'ResetConfirmation' });
     }
-    resetFailed.value = true;
+  } catch (err) {
+    if (passwordResetToken.value === token) {
+      remoteError.value = err.response?.data?.explanation ?? 'Unable to reset your password. Please try again.';
+    }
+  } finally {
     resetInProgress.value = false;
-  });
+  }
 };
 
 const schema = yup.object().shape({
@@ -61,7 +57,7 @@ const schema = yup.object().shape({
   passwordConfirmation: string().required().oneOf([yup.ref('password')], 'Passwords must match').label('Confirm Password'),
 })
 
-const { values, meta, handleSubmit, validate, errors } = useForm({
+const { meta, handleSubmit, resetForm } = useForm({
   validationSchema: schema,
   initialValues: {
     email: '',
@@ -69,9 +65,12 @@ const { values, meta, handleSubmit, validate, errors } = useForm({
     passwordConfirmation: '',
   }
 })
-const onSubmit = handleSubmit((values) => {
-  changePassword(values.email, values.password);
+watch(passwordResetToken, () => {
+  remoteError.value = null;
+  resetForm();
 });
+onBeforeUnmount(clearPasswordResetToken);
+const onSubmit = handleSubmit(({ email, password }) => changePassword(email, password));
 </script>
 
 <template>
@@ -80,11 +79,15 @@ const onSubmit = handleSubmit((values) => {
     <h1 id="reset-password-title" class="m-0 text-[clamp(1.5rem,4vw,2rem)] leading-[1.2] text-gray-900">
       Choose a new password
     </h1>
-    <p class="mx-auto mb-7 mt-4 max-w-108 leading-[1.7] text-gray-600">
+    <div v-if="!passwordResetToken">
+      <p class="my-4 text-gray-600">This password reset link is no longer available.</p>
+      <router-link class="font-semibold text-blue-700 underline" :to="{ name: 'ForgotPassword' }">Request a new reset link</router-link>
+    </div>
+    <p v-else class="mx-auto mb-7 mt-4 max-w-108 leading-[1.7] text-gray-600">
       Confirm your account email and enter the new password you would like to use.
     </p>
 
-    <form class="text-left" @submit="onSubmit">
+    <form v-if="passwordResetToken" class="text-left" @submit="onSubmit">
       <div class="flex flex-col gap-2">
         <SkillsTextInput
           id="email"

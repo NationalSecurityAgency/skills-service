@@ -31,6 +31,7 @@ import skills.storage.model.UserQuizAnswerAttempt
 import skills.storage.model.UserQuizAttempt
 import skills.storage.model.UserQuizQuestionAttempt
 import skills.storage.model.auth.RoleName
+import spock.lang.IgnoreIf
 
 import static skills.intTests.utils.SkillsFactory.createProject
 import static skills.intTests.utils.SkillsFactory.createSkill
@@ -38,6 +39,34 @@ import static skills.intTests.utils.SkillsFactory.createSkills
 import static skills.intTests.utils.SkillsFactory.createSubject
 
 class QuizGradingSpecs extends DefaultIntSpec {
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def 'a quiz admin can grade and override answers for a learner whose ID contains a slash'() {
+        String userId = getRandomUsers(1, false).first().concat('/learner@skills.org')
+        SkillsService learner = createService(userId)
+        Map quiz = QuizDefFactory.createQuiz(1, 'Manual grading')
+        skillsService.createQuizDef(quiz)
+        skillsService.createQuizQuestionDefs([QuizDefFactory.createTextInputQuestion(1, 1)])
+        Map attempt = learner.startQuizAttempt(quiz.quizId).body
+        Integer answerId = attempt.questions[0].answerOptions[0].id
+        learner.reportQuizAnswer(quiz.quizId, attempt.id, answerId, [isSelected: true, answerText: 'Learner answer'])
+        assert learner.completeQuizAttempt(quiz.quizId, attempt.id).body.needsGrading
+        String gradeUrl = "/quiz-definitions/${quiz.quizId}/attempts/${attempt.id}/gradeAnswer/${answerId}?userId=${userId}"
+
+        when:
+        skillsService.wsHelper.adminPost(gradeUrl, [isCorrect: false, feedback: 'Initial grade', notifyUser: false])
+
+        then:
+        skillsService.getQuizAttemptResult(quiz.quizId, attempt.id).status == 'FAILED'
+
+        when:
+        skillsService.wsHelper.adminPost(gradeUrl, [isCorrect: true, feedback: 'Corrected grade', changeGrade: true, notifyUser: false])
+        Map result = skillsService.getQuizAttemptResult(quiz.quizId, attempt.id)
+
+        then:
+        result.status == 'PASSED'
+        result.questions[0].answers[0].gradingResult.feedback == 'Corrected grade'
+    }
 
     def "grading information is returned from complete quiz endpoint"() {
         def quiz = QuizDefFactory.createQuiz(1, "Fancy Description")

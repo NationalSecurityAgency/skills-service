@@ -78,7 +78,4 @@ class DelegatingUserInfo extends UserInfo {
     String getProxyingSystemId() {
         return null
     }
-    Map<String, Object> getUserTags() {
-        return [:]
-    }
 }

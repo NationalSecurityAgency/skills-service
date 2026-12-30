@@ -40,42 +40,33 @@ class EmailVerificationNotificationBuilder implements NotificationEmailBuilder {
     @Override
     Res build(Notification notification, Formatting formatParams) {
         def parsed = jsonSlurper.parseText(notification.encodedParams)
-        Context context = buildThymeleafContext(parsed, formatParams)
-        try {
-            String htmlBody = thymeleafTemplateEngine.process(VERIFY_EMAIL_TEMPLATE, context)
-            String plainText = buildPlainText(parsed, formatParams)
-            return new Res(
-                    subject: "Please verify your email address",
-                    html: htmlBody,
-                    plainText: plainText,
-                    userIdsAreEmailAdresses: true,
-            )
-        } catch(Exception e) {
-            e.printStackTrace()
-            throw e
-        }
+        String verificationUrl = "${parsed.publicUrl}verify-email#${parsed.token}"
+        Context context = buildThymeleafContext(parsed, formatParams, verificationUrl)
+        return new Res(
+                subject: "Please verify your email address",
+                html: thymeleafTemplateEngine.process(VERIFY_EMAIL_TEMPLATE, context),
+                plainText: buildPlainText(parsed, formatParams, verificationUrl),
+                userIdsAreEmailAdresses: true,
+        )
     }
 
-    private Context buildThymeleafContext(Object parsed, Formatting formatting) {
+    private Context buildThymeleafContext(Object parsed, Formatting formatting, String verificationUrl) {
         Context templateContext = new Context()
-        templateContext.setVariable("recipientName", parsed.recipientName)
-        templateContext.setVariable("publicUrl", parsed.publicUrl)
-        templateContext.setVariable("email", parsed.email)
+        templateContext.setVariable("verificationUrl", verificationUrl)
         templateContext.setVariable("validTime", parsed.validTime)
         templateContext.setVariable("senderName", parsed.senderName)
-        templateContext.setVariable("token", parsed.token)
         templateContext.setVariable("htmlHeader", formatting.htmlHeader)
         templateContext.setVariable("htmlFooter", formatting.htmlFooter)
 
         return templateContext
     }
 
-    private String buildPlainText(Object parsed, Formatting formatting) {
+    private String buildPlainText(Object parsed, Formatting formatting, String verificationUrl) {
 
-        String pt = "Hi ${parsed.recipientName},\n" +
+        String pt = "Hi,\n" +
                 "\n" +
-                "\nWe're happy you created a SkillTree account! Please use the link below to confirm your email address so you can start exploring SkillTree. The link will be valid for ${parsed.validTime}.\n"
-                "\n${parsed.publicUrl}verify-email/${parsed.token}/${parsed.email}" +
+                "\nUse the link below to confirm your email address and choose a password for your SkillTree account. The link will be valid for ${parsed.validTime}.\n" +
+                "\n${verificationUrl}" +
                 "\n\n" +
                 "\nRegards," +
                 "\n${parsed.senderName} at SkillTree"

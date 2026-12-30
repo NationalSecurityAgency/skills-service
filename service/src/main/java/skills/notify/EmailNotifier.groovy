@@ -113,7 +113,7 @@ class EmailNotifier implements Notifier {
 
         List<String> batch = []
         notificationRequest.userIds.each { String userId ->
-            batch.add(userId.toLowerCase())
+            batch.add(notificationRequest.userIdsAreEmailAddresses ? userId : userId.toLowerCase())
             if (batch.size() == maxRecipients) {
                 saveNotification(new ArrayList(batch))
                 batch.clear()
@@ -180,7 +180,7 @@ class EmailNotifier implements Notifier {
                     userIds = [notification.userId]
                 }
 
-                NotificationEmailBuilder.Res emailRes = notificationEmailBuilderManager.build(notification, formatting)
+                NotificationEmailBuilder.Res emailRes = buildEmail(notification, formatting)
                 assert notification.userId?.size() > 0
 
                 if (PatternsUtil.isValidEmail(emailRes.replyToEmail)) {
@@ -190,7 +190,6 @@ class EmailNotifier implements Notifier {
                 }
 
                 log.info("Sending notification: from [{}], to [{}], subject [{}]", fromEmail, userIds, emailRes.subject)
-                log.debug("sending notification [{}] to [{}]", emailRes.html, userIds)
                 List<String> failedUserIds = []
 
                 if (!emailRes.singleEmailToAllRecipients) {
@@ -239,6 +238,17 @@ class EmailNotifier implements Notifier {
         }
     }
 
+    private NotificationEmailBuilder.Res buildEmail(Notification notification, Formatting formatting) {
+        try {
+            return notificationEmailBuilderManager.build(notification, formatting)
+        } catch (Exception e) {
+            if (notification.authenticationEmail) {
+                throw new IllegalStateException("Failed to render notification [${notification.id}] of type [${notification.type}] (${e.class.simpleName})")
+            }
+            throw e
+        }
+    }
+
     private String getEmail(String userId) {
         String email = userAttrs.findEmailByUserId(userId)
         if (!email) {
@@ -264,7 +274,8 @@ class EmailNotifier implements Notifier {
             Date keepAfterDate = retainFailedNotificationsForNumSecs.seconds.ago
             if (notification.created.before(keepAfterDate)) {
                 removeNotificationImmediately(notification.id)
-                log.error("Removed notification because it failed and exceeded max retention of [${retainFailedNotificationsForNumSecs}] seconds! Notificaiton=[{}]", notification)
+                log.error('Removed failed notification [{}] of type [{}] after exceeding its retention of [{}] seconds',
+                        notification.id, notification.type, retainFailedNotificationsForNumSecs)
                 removed = true
             }
         }

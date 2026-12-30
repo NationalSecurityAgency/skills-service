@@ -46,10 +46,12 @@ import skills.controller.exceptions.SkillException
 import skills.controller.exceptions.SkillsValidator
 import skills.controller.result.model.OAuth2Provider
 import skills.controller.result.model.RequestResult
-import skills.services.PasswordManagementService
+import skills.services.VerifiedFormSignupService
 
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
+
+import static skills.auth.AuthUtils.normalizeLocalUserId
 
 //@Conditional(SecurityConfiguration.FormAuth)
 @RestController
@@ -88,19 +90,31 @@ class CreateAccountController {
     Boolean verifyEmailAddresses
 
     @Autowired(required = false) // not required for PKI_AUTH
-    PasswordManagementService passwordManagementService
+    VerifiedFormSignupService verifiedFormSignupService
 
     @Conditional(SecurityMode.FormAuth)
     @PutMapping("createAccount")
     RequestResult createAppUser(@RequestBody SignupRequest signup) {
         requirePasswordSignupAllowed()
+        if (verifyEmailAddresses) {
+            SkillsValidator.isTrue(VerifiedFormSignupService.isSignupEmail(signup.email),
+                    'A single valid email address is required for signup')
+            String email = normalizeLocalUserId(signup.email)
+            // Validate before looking up an account so a rejected signup does not reveal whether the ID exists.
+            SkillsValidator.isTrue(signup.username == null || normalizeLocalUserId(signup.username) == email,
+                    'The user ID must match the signup email address')
+            SkillsValidator.isTrue(!oauth2UserConverterService?.hasReservedUserIdSuffix(email),
+                    'User ID ends with a suffix reserved for OAuth sign-in')
+            verifiedFormSignupService.sendSignupLink(signup.email)
+            return RequestResult.success()
+        }
         UserInfo userInfo = toUserInfo(signup)
-        if (userAuthService.userExists(userInfo.username)) {
+        if (userAuthService.userExists(normalizeLocalUserId(userInfo.username))) {
             log.info("ignoring account creation request for an existing user")
             return RequestResult.success()
         }
         try {
-            userInfo = createUser(userInfo)
+            createUser(userInfo)
         } catch (SkillException e) {
             if (e.errorCode == ErrorCode.UserAlreadyExists) {
                 log.info("ignoring concurrent account creation request for an existing user")
@@ -109,9 +123,6 @@ class CreateAccountController {
             throw e
         }
 
-        if (verifyEmailAddresses) {
-            passwordManagementService.createEmailVerificationTokenAndNotifyUser(userInfo.username)
-        }
         return RequestResult.success()
     }
 
@@ -162,6 +173,7 @@ class CreateAccountController {
         if (!userInfo.usernameForDisplay) {
             userInfo.usernameForDisplay = userInfo.username
         }
+        userInfo.username = normalizeLocalUserId(userInfo.username)
     }
 
     // Used for first-root setup after OAuth, SAML, or PKI authentication.

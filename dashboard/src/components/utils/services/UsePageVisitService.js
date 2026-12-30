@@ -15,13 +15,14 @@
  */
 import axios from 'axios'
 import { useAppConfig } from '@/common-components/stores/UseAppConfig.js'
+import { isEmailLinkPage } from '@/router/EmailLinkTokens.js'
 
 
 export const usePageVisitService = () => {
 
   const appConfig = useAppConfig()
   const reportPageVisit = (path, fullPath, skillDisplay = false, projectId = null) => {
-     if (appConfig.enablePageVisitReporting) {
+     if (appConfig.enablePageVisitReporting && !isEmailLinkPage(path)) {
       const domain = new URL(window.location)
       axios.put(
         skillDisplay && projectId ? `/api/projects/${encodeURIComponent(projectId)}/pageVisit` : '/api/pageVisit',

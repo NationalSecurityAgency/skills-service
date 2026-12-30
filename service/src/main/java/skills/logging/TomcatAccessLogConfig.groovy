@@ -23,6 +23,7 @@ import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory
 import org.springframework.boot.web.server.WebServerFactoryCustomizer
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import skills.controller.filters.VueEntryPointFilter
 
 @Configuration
 @Slf4j
@@ -50,6 +51,7 @@ class TomcatAccessLogConfig {
             }
 
             valve.setPattern(accessLogFormat)
+            valve.setConditionUnless(VueEntryPointFilter.SKIP_EMAIL_AUTH_ACCESS_LOG)
             factory.addEngineValves(valve)
         } as WebServerFactoryCustomizer
     }

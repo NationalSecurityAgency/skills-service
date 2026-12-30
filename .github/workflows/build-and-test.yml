@@ -213,6 +213,60 @@ jobs:
           cd e2e-tests
           npm run verifyThatNewSnapshotsAreNotCreated
 
+  ui-tests-verified-signup:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    needs: [build-skills-service-for-ui-tests]
+    defaults:
+      run:
+        working-directory: e2e-tests
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: skillsPassword
+          POSTGRES_DB: skills
+        options: >-
+          --health-cmd "pg_isready -U postgres -d skills"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: ${{ env.JAVA_VERSION }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: service jar
+          path: ./service/target/
+      - name: Install Cypress and PostgreSQL client
+        run: |
+          sudo apt-get install -y postgresql-client
+          npm install
+      - name: Start services with email verification enabled
+        run: npm run cyServices:start:skills-service:verifyEmail
+      - name: Run verified signup tests
+        run: npm run cy:run:verifyEmail
+        env:
+          ELECTRON_EXTRA_LAUNCH_ARGS: '--disable-gpu'
+      - name: Upload verified signup results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: verified-signup-results
+          path: |
+            ./e2e-tests/cypress/results
+            ./e2e-tests/cypress/screenshots
+            ./e2e-tests/logs
+
   combine-cypress-mochawesome-results:
     runs-on: ubuntu-latest
     permissions:

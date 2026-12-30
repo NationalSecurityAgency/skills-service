@@ -15,9 +15,11 @@
  */
 package skills.notify
 
+import com.icegreen.greenmail.util.ServerSetupTest
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.dao.DataIntegrityViolationException
+import org.slf4j.LoggerFactory
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.EmailUtils
 import skills.settings.EmailSettingsService
@@ -52,6 +54,36 @@ class EmailNotifierSpecs extends DefaultIntSpec {
         skillsService.isRoot()
         email = userAttrsRepo.findByUserIdIgnoreCase(skillsService.userName).email
         assert email
+    }
+
+    def 'the email settings test rejects a plaintext relay when TLS is enabled'() {
+        Map settings = [host: 'localhost', port: ServerSetupTest.SMTP.port, protocol: 'smtp', authEnabled: false]
+
+        expect:
+        localRootSkillsService.wsHelper.rootPost('/testEmailSettings', settings + [tlsEnabled: false]).body == true
+        localRootSkillsService.wsHelper.rootPost('/testEmailSettings', settings + [tlsEnabled: true]).body == false
+    }
+
+    def 'delivery errors for authentication emails do not log message content'() {
+        LoggerHelper logs = new LoggerHelper(EmailNotifier)
+        DispatchState dispatch = new DispatchState(wrappedLog: LoggerFactory.getLogger(EmailNotifier))
+        Notification notification = new Notification(id: 123, type: type.name())
+
+        when:
+        boolean delivered = dispatch.doWithErrHandling(notification) {
+            throw new IllegalStateException('private-email-link-fixture')
+        }
+
+        then:
+        !delivered
+        logs.logEvents*.formattedMessage.any { it.contains('Failed to send notification with id [123]') }
+        logs.logEvents.every { !it.formattedMessage.contains('private-email-link-fixture') && !it.throwableProxy }
+
+        cleanup:
+        logs.stop()
+
+        where:
+        type << [Notification.Type.PasswordReset, Notification.Type.VerifyEmail]
     }
 
     def "send email"() {
@@ -292,7 +324,7 @@ class EmailNotifierSpecs extends DefaultIntSpec {
                 keyValParams: [simpleParam: 'param value']
         ))
 
-        assert WaitFor.wait(120) { loggerHelper.logEvents.findAll { it.message.startsWith("Removed notification because it failed and exceeded max retention of [30] seconds") }.size() == 2 }
+        assert WaitFor.wait(120) { loggerHelper.logEvents.count { it.formattedMessage.startsWith('Removed failed notification [') } == 2 }
 
         assert WaitFor.wait(10) { notificationsRepo.count() == 0 }
 

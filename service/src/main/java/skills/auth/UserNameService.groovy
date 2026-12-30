@@ -50,7 +50,7 @@ class UserNameService {
                 throw e1
             }
         } else {
-            return userKey?.toLowerCase()
+            return authMode == AuthMode.FORM ? AuthUtils.normalizeLocalUserId(userKey) : userKey?.toLowerCase()
         }
     }
 }

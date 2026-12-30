@@ -16,6 +16,15 @@
 import axios from 'axios'
 
 const supportedRoles = ['ROLE_SUPER_DUPER_USER', 'ROLE_DASHBOARD_ADMIN_ACCESS']
+
+export function userRoleUrl(basePath, userId, roleName, encodeUserId = false) {
+  const role = encodeURIComponent(roleName)
+  if (/[/\\#?%;]/.test(userId)) {
+    return `${basePath}/userRoles/${role}?${new URLSearchParams({ userId })}`
+  }
+  const user = encodeUserId ? encodeURIComponent(userId) : userId
+  return `${basePath}/users/${user}/roles/${role}`
+}
 const hasSupportedRole = (roles) => {
   if (roles instanceof Array) {
     return roles.some(value => supportedRoles.includes(value));
@@ -63,49 +72,49 @@ export default {
     }
     if (projectId) {
       return axios.put(
-        `/admin/projects/${encodeURIComponent(projectId)}/users/${userKey}/roles/${roleName}`,
+        userRoleUrl(`/admin/projects/${encodeURIComponent(projectId)}`, userKey, roleName),
         null,
         { handleError: false }
       )
     }
     if (adminGroupId) {
       return axios.put(
-          `/admin/admin-group-definitions/${encodeURIComponent(adminGroupId)}/users/${userKey}/roles/${roleName}`,
+          userRoleUrl(`/admin/admin-group-definitions/${encodeURIComponent(adminGroupId)}`, userKey, roleName),
           null,
           { handleError: false }
       )
     }
     if (badgeId) {
       return axios.put(
-        `/admin/badges/${encodeURIComponent(badgeId)}/users/${userKey}/roles/${roleName}`,
+        userRoleUrl(`/admin/badges/${encodeURIComponent(badgeId)}`, userKey, roleName),
         null,
         { handleError: false }
       )
     }
     if (hasSupportedRole(roleName)) {
-      return axios.put(`/root/users/${userKey}/roles/${roleName}`, null, { handleError: false })
+      return axios.put(userRoleUrl('/root', userKey, roleName), null, { handleError: false })
     }
     throw new Error(`unexpected user role [${roleName}]`)
   },
   deleteUserRole(projectId, userId, roleName, adminGroupId, badgeId) {
     if (projectId) {
       return axios.delete(
-        `/admin/projects/${encodeURIComponent(projectId)}/users/${encodeURIComponent(userId)}/roles/${encodeURIComponent(roleName)}`
+        userRoleUrl(`/admin/projects/${encodeURIComponent(projectId)}`, userId, roleName, true)
       )
     }
     if (adminGroupId) {
       return axios.delete(
-          `/admin/admin-group-definitions/${encodeURIComponent(adminGroupId)}/users/${encodeURIComponent(userId)}/roles/${encodeURIComponent(roleName)}`
+          userRoleUrl(`/admin/admin-group-definitions/${encodeURIComponent(adminGroupId)}`, userId, roleName, true)
       )
     }
     if (badgeId) {
       return axios.delete(
-        `/admin/badges/${encodeURIComponent(badgeId)}/users/${encodeURIComponent(userId)}/roles/${encodeURIComponent(roleName)}`
+        userRoleUrl(`/admin/badges/${encodeURIComponent(badgeId)}`, userId, roleName, true)
       )
     }
     if (hasSupportedRole(roleName)) {
       return axios
-        .delete(`/root/users/${encodeURIComponent(userId)}/roles/${roleName}`)
+        .delete(userRoleUrl('/root', userId, roleName, true))
         .then((response) => response.data)
     }
     throw new Error(`unexpected user role [${roleName}]`)
@@ -146,14 +155,14 @@ export default {
   getUserAgreement() {
     return axios.get('/app/userAgreement').then((response) => response.data)
   },
-  verifyEmail(verification) {
+  requestSignupLink(email) {
     return axios
-      .post('/verifyEmail', verification, { handleError: false })
+      .put('/createAccount', { email }, { handleError: false })
       .then((response) => response.data)
   },
-  resendEmailVerification(userId) {
+  completeSignup(verification) {
     return axios
-      .post(`resendEmailVerification/${encodeURIComponent(userId)}`)
+      .post('/verifyEmail', verification, { handleError: false })
       .then((response) => response.data)
   },
   sendProjectInvites(projectId, inviteRequest) {

@@ -121,7 +121,7 @@ class AdminGroupRoleService {
         ensureValidRole(roleName, adminGroupDef.adminGroupId)
         String userId = userNameService.normalizeUserId(userIdParam)
         String currentUser = userInfoService.getCurrentUserId()
-        if (currentUser?.toLowerCase() == userId?.toLowerCase()) {
+        if (currentUser?.toLowerCase(Locale.ROOT) == userId?.toLowerCase(Locale.ROOT)) {
             throw new SkillException("Cannot add roles to yourself. userId=[${userId}], adminGroupName=[${adminGroupDef.name}]", ErrorCode.AccessDenied)
         }
         Boolean existingMemberOrOwner = userRoleRepo.isUserGroupAdminMemberOrOwner(userId, adminGroupDef.adminGroupId)
@@ -159,12 +159,12 @@ class AdminGroupRoleService {
     void deleteAdminGroupRole(String userIdParam, String adminGroupId, RoleName roleName) {
         AdminGroupDef adminGroupDef = findAdminGroupDef(adminGroupId)
         ensureValidRole(roleName, adminGroupDef.adminGroupId)
-        String userId = userIdParam?.toLowerCase()
+        String userId = userIdParam?.toLowerCase(Locale.ROOT)
         String currentUser = userInfoService.getCurrentUserId()
         Integer numberOfOwners = userRoleRepo.countUserRolesByAdminGroupIdAndUserRoles(adminGroupId, [RoleName.ROLE_ADMIN_GROUP_OWNER, RoleName.ROLE_SUPER_DUPER_USER])
         Boolean canDeleteSelf = numberOfOwners > 1
 
-        if (currentUser?.toLowerCase() == userId?.toLowerCase() && !canDeleteSelf) {
+        if (currentUser?.toLowerCase(Locale.ROOT) == userId && !canDeleteSelf) {
             throw new SkillException("Cannot delete roles for myself when there are no other admins. userId=[${userId}], adminGroupName=[${adminGroupDef.name}]", ErrorCode.AccessDenied)
         }
         accessSettingsStorageService.deleteAdminGroupUserRole(userId, adminGroupDef.adminGroupId, roleName)

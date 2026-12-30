@@ -32,6 +32,7 @@ server:
   shutdown: graceful
   tomcat:
     accesslog:
+      condition-unless: skilltreeSensitiveEmailAuth
       stdout:
         enabled: true
 
