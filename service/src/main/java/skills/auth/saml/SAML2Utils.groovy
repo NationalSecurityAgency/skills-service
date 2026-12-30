@@ -21,8 +21,6 @@ import org.opensaml.saml.saml2.core.Attribute
 import org.opensaml.saml.saml2.core.AttributeStatement
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.annotation.Conditional
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
-import org.springframework.security.core.Authentication
 import org.springframework.security.core.userdetails.UserDetails
 import org.springframework.security.core.userdetails.UserDetailsService
 import org.springframework.security.saml2.provider.service.authentication.Saml2AuthenticatedPrincipal
@@ -44,39 +42,6 @@ class SAML2Utils {
     static final String FIRST_NAME = 'firstName'
     static final String EMAIL = 'email'
     static final String LAST_NAME = 'lastName'
-
-    @Transactional
-    Authentication convertToSkillsAuth(Saml2Authentication auth) {
-        Authentication skillsAuth = auth
-        if (auth && auth instanceof Saml2Authentication && auth.principal instanceof Saml2AuthenticatedPrincipal) {
-            Saml2AuthenticatedPrincipal principal = ((Saml2AuthenticatedPrincipal)auth.principal)
-            if(principal!=null) {
-                String username =  principal.getName()
-                String firstName = principal.getFirstAttribute(FIRST_NAME)
-                String lastName = principal.getFirstAttribute(LAST_NAME)
-                String email  = principal.getFirstAttribute(EMAIL)
-                String displayName = firstName + ' ' + lastName
-
-                if (!username) {
-                    throw new SkillsAuthorizationException("Username must be available for your SSO profile")
-                }
-                UserInfo currentUser = new UserInfo(
-                                                username: username,
-                                                usernameForDisplay: displayName,
-                                                email:email,
-                                                firstName: firstName,
-                                                lastName: lastName,
-                                     )
-
-                // Create/Update the UserInfo in the database.
-                currentUser = userAuthService.createOrUpdateUser(currentUser)
-
-                // Create new Authentication using UserInfo Object
-                skillsAuth = new UsernamePasswordAuthenticationToken(currentUser, auth, currentUser.authorities)
-            }
-        }
-        return skillsAuth
-    }
 
     @Transactional
     UserInfo convertToUserInfo(Saml2Authentication auth, boolean persist) {

@@ -98,10 +98,24 @@ import static org.mockito.Mockito.doReturn
         'spring.security.oauth2.client.registration.auth0.client-secret=test-secret',
         'spring.security.oauth2.client.registration.auth0.scope=openid,profile,email',
         'spring.security.oauth2.client.provider.auth0.issuer-uri=${test.oauth-provider-url}/auth0',
+        'spring.security.oauth2.client.registration.google.client-id=skilltree-test-google',
+        'spring.security.oauth2.client.registration.google.client-secret=test-secret',
+        'spring.security.oauth2.client.registration.google.scope=openid,profile,email',
+        'spring.security.oauth2.client.provider.google.issuer-uri=${test.oauth-provider-url}/google',
+        'spring.security.oauth2.client.registration.keycloak.client-id=skilltree-test-keycloak',
+        'spring.security.oauth2.client.registration.keycloak.client-secret=test-secret',
+        'spring.security.oauth2.client.registration.keycloak.scope=openid,profile,email',
+        'spring.security.oauth2.client.provider.keycloak.issuer-uri=${test.oauth-provider-url}/keycloak',
+        'spring.security.oauth2.client.provider.keycloak.user-name-attribute=preferred_username',
 ])
 class OAuthLoginCallbackIT extends DefaultIntSpec {
 
     private static final String AUTH0_SUBJECT = 'auth0|legacy-learner'
+    private static final Map<String, String> OIDC_SUBJECTS = [
+            auth0: AUTH0_SUBJECT,
+            google: '106720264812340820640',
+            keycloak: 'd4b94ad6-9c20-4984-a4e1-28c88e39d7c9',
+    ]
     private static final int OAUTH_ACCOUNT_ID = 123
 
     @Autowired
@@ -328,6 +342,71 @@ class OAuthLoginCallbackIT extends DefaultIntSpec {
         session.getForEntity(serviceUri('/app/projects'), String).statusCode == HttpStatus.UNAUTHORIZED
     }
 
+    def 'changing the GitLab endpoint leaves an existing session bound until its binding is #change'() {
+        Map<String, Object> profile = [id: OAUTH_ACCOUNT_ID, username: 'example-learner',
+                                       email: 'example@example.org', name: 'Example Learner']
+        stubProfile(profile)
+        RestTemplateWrapper existingSession = newBrowserSession()
+        RestTemplateWrapper freshSession = newBrowserSession()
+        assert signIn(existingSession).statusCode == HttpStatus.FOUND
+        String existingUserId = migrationBinding('gitlab', '/user')
+        assert getUserInfo(existingSession).userId == existingUserId
+
+        when:
+        ClientRegistration updatedRegistration = ClientRegistration.withClientRegistration(clientRegistrations.findByRegistrationId('gitlab'))
+                .userInfoUri("${oauthProvider.baseUrl()}/new-user")
+                .build()
+        doReturn(updatedRegistration).when(clientRegistrations).findByRegistrationId('gitlab')
+        stubProfile(profile, '/new-user')
+        ResponseEntity<String> callback = signIn(freshSession)
+
+        then:
+        callback.statusCode == HttpStatus.FOUND
+        getUserInfo(freshSession).userId == migrationBinding('gitlab', '/new-user')
+        getUserInfo(existingSession).userId == existingUserId
+
+        when:
+        User originalAccount = userRepo.findByUserId(existingUserId)
+        originalAccount.oauthIdentity = replacementPath ? migrationBinding('gitlab', replacementPath) : null
+        userRepo.save(originalAccount)
+
+        then:
+        getUserInfo(existingSession) == null
+        existingSession.getForEntity(serviceUri('/app/projects'), String).statusCode == HttpStatus.UNAUTHORIZED
+        getUserInfo(freshSession).userId == migrationBinding('gitlab', '/new-user')
+
+        where:
+        change     | replacementPath
+        'removed'  | null
+        'replaced' | '/retired-user'
+    }
+
+    def '#registrationId completes an OIDC callback and persists the subject-based session'() {
+        stubProfile([sub: OIDC_SUBJECTS[registrationId], preferred_username: 'provider-learner',
+                     given_name: 'Provider', family_name: 'Learner', email: 'learner@example.org'], "/${registrationId}/user")
+        RestTemplateWrapper session = newBrowserSession()
+
+        when:
+        ResponseEntity<String> callback = signIn(session, registrationId)
+
+        then:
+        callback.statusCode == HttpStatus.FOUND
+        oauthProvider.verify(1, postRequestedFor(urlEqualTo("/${registrationId}/token")))
+        oauthProvider.verify(1, getRequestedFor(urlEqualTo("/${registrationId}/jwks")))
+        oauthProvider.verify(1, getRequestedFor(urlEqualTo("/${registrationId}/user")))
+        Map currentUser = getUserInfo(session)
+        currentUser.userId == migrationBinding(registrationId, "/${registrationId}")
+        currentUser.userIdForDisplay == displayName
+        currentUser.first == 'Provider'
+        currentUser.last == 'Learner'
+        userRepo.findByUserId(currentUser.userId as String).oauthIdentity == currentUser.userId
+
+        where:
+        registrationId | displayName
+        'google'       | 'learner'
+        'keycloak'     | 'provider-learner'
+    }
+
     private void stubProfile(Map<String, Object> profile, String path = '/user') {
         oauthProvider.stubFor(WireMock.get(urlEqualTo(path))
                 .withHeader('Authorization', equalTo('Bearer provider-access-token'))
@@ -342,20 +421,20 @@ class OAuthLoginCallbackIT extends DefaultIntSpec {
 
     private String migrationBinding(String registrationId, String namespacePath) {
         // Use the same inputs an administrator supplies in the migration guide.
-        boolean oidc = registrationId == 'auth0'
-        String subject = oidc ? AUTH0_SUBJECT : OAUTH_ACCOUNT_ID.toString()
+        boolean oidc = OIDC_SUBJECTS.containsKey(registrationId)
+        String subject = oidc ? OIDC_SUBJECTS[registrationId] : OAUTH_ACCOUNT_ID.toString()
         String digest = MessageDigest.getInstance('SHA-256')
                 .digest("${oauthProvider.baseUrl()}${namespacePath}\n${subject}".getBytes(UTF_8)).encodeHex().toString()
         return "${oidc ? 'oidc' : 'oauth'}-${digest}-${registrationId}"
     }
 
-    private void stubAuth0Token(String nonce) {
-        RSAKey signingKey = new RSAKeyGenerator(2048).keyID('auth0-test-key').generate()
+    private void stubOidcToken(String registrationId, String nonce) {
+        RSAKey signingKey = new RSAKeyGenerator(2048).keyID("${registrationId}-test-key").generate()
         Instant now = Instant.now()
         JWTClaimsSet claims = new JWTClaimsSet.Builder()
-                .issuer("${oauthProvider.baseUrl()}/auth0")
-                .subject(AUTH0_SUBJECT)
-                .audience('skilltree-test-auth0')
+                .issuer("${oauthProvider.baseUrl()}/${registrationId}")
+                .subject(OIDC_SUBJECTS[registrationId])
+                .audience("skilltree-test-${registrationId}")
                 .issueTime(Date.from(now))
                 .expirationTime(Date.from(now.plusSeconds(300)))
                 .claim('nonce', nonce)
@@ -363,9 +442,9 @@ class OAuthLoginCallbackIT extends DefaultIntSpec {
         SignedJWT token = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256)
                 .keyID(signingKey.keyID).type(JOSEObjectType.JWT).build(), claims)
         token.sign(new RSASSASigner(signingKey))
-        oauthProvider.stubFor(WireMock.get(urlEqualTo('/auth0/jwks'))
+        oauthProvider.stubFor(WireMock.get(urlEqualTo("/${registrationId}/jwks"))
                 .willReturn(okJson(new JWKSet(signingKey.toPublicJWK()).toString())))
-        oauthProvider.stubFor(post(urlEqualTo('/auth0/token')).willReturn(okJson(JsonOutput.toJson([
+        oauthProvider.stubFor(post(urlEqualTo("/${registrationId}/token")).willReturn(okJson(JsonOutput.toJson([
                 access_token: 'provider-access-token', token_type: 'Bearer', expires_in: 300,
                 scope: 'openid profile email', id_token: token.serialize(),
         ]))))
@@ -378,8 +457,8 @@ class OAuthLoginCallbackIT extends DefaultIntSpec {
         String state = query.getFirst('state')
         assert state
         String nonce = query.getFirst('nonce')
-        if (registrationId == 'auth0' && nonce) {
-            stubAuth0Token(UriUtils.decode(nonce, UTF_8))
+        if (nonce) {
+            stubOidcToken(registrationId, UriUtils.decode(nonce, UTF_8))
         }
         return session.getForEntity(serviceUri("/login/oauth2/code/${registrationId}?code=provider-code&state=${state}"), String)
     }
@@ -414,18 +493,20 @@ class OAuthLoginCallbackIT extends DefaultIntSpec {
         WireMockServer oauthProvider() {
             WireMockServer server = new WireMockServer(wireMockConfig().dynamicPort())
             server.start()
-            String issuer = "${server.baseUrl()}/auth0"
-            server.stubFor(WireMock.get(urlEqualTo('/auth0/.well-known/openid-configuration'))
-                    .willReturn(okJson(JsonOutput.toJson([
-                            issuer: issuer,
-                            authorization_endpoint: "${issuer}/authorize",
-                            token_endpoint: "${issuer}/token",
-                            jwks_uri: "${issuer}/jwks",
-                            userinfo_endpoint: "${issuer}/user",
-                            response_types_supported: ['code'],
-                            subject_types_supported: ['public'],
-                            id_token_signing_alg_values_supported: ['RS256'],
-                    ]))))
+            OIDC_SUBJECTS.keySet().each { String registrationId ->
+                String issuer = "${server.baseUrl()}/${registrationId}"
+                server.stubFor(WireMock.get(urlEqualTo("/${registrationId}/.well-known/openid-configuration"))
+                        .willReturn(okJson(JsonOutput.toJson([
+                                issuer: issuer,
+                                authorization_endpoint: "${issuer}/authorize",
+                                token_endpoint: "${issuer}/token",
+                                jwks_uri: "${issuer}/jwks",
+                                userinfo_endpoint: "${issuer}/user",
+                                response_types_supported: ['code'],
+                                subject_types_supported: ['public'],
+                                id_token_signing_alg_values_supported: ['RS256'],
+                        ]))))
+            }
             return server
         }
 

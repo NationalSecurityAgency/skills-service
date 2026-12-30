@@ -15,18 +15,19 @@
  */
 package skills.auth.saml
 
-import groovy.util.logging.Slf4j
 import jakarta.servlet.http.HttpServletRequest
-import jakarta.servlet.http.HttpServletResponse
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.core.Authentication
+import org.springframework.security.core.context.DeferredSecurityContext
 import org.springframework.security.core.context.SecurityContext
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.security.saml2.provider.service.authentication.Saml2AuthenticatedPrincipal
 import org.springframework.security.saml2.provider.service.authentication.Saml2Authentication
 import org.springframework.security.web.context.HttpRequestResponseHolder
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository
+import org.springframework.security.web.context.SupplierDeferredSecurityContext
+import skills.auth.UserAuthService
 import skills.auth.UserInfo
 
 /**
@@ -34,40 +35,40 @@ import skills.auth.UserInfo
  * and storing them in the SecurityContextHolder.  It also reloads the users granted_authorities
  * on each request.
  */
-@Slf4j
 class Saml2HttpSessionSecurityContextRepository extends HttpSessionSecurityContextRepository {
 
     @Autowired
-    SAML2Utils saml2Utils
-
-    @Autowired
-    skills.auth.UserAuthService userAuthService
+    UserAuthService userAuthService
 
     @Override
-    synchronized
     SecurityContext loadContext(HttpRequestResponseHolder requestResponseHolder) {
-
-        SecurityContext context
-
-        // Let the parent class actually get the SecurityContext from the HTTPSession first.
-        Authentication auth = super.loadContext(requestResponseHolder)?.getAuthentication()
-        if (auth && auth instanceof Saml2Authentication && auth.principal instanceof Saml2AuthenticatedPrincipal) {
-            auth = saml2Utils.convertToSkillsAuth(auth)
-        } else if (auth && auth.principal instanceof UserInfo) {
-            // reload the granted_authorities for this skills user if loaded from the HTTP Session)
-            UserInfo userInfo = auth.principal
-            userInfo.authorities = userAuthService.loadAuthorities(userInfo)
-            auth = new UsernamePasswordAuthenticationToken(userInfo, auth.credentials, userInfo.authorities)
-        }
-        context = SecurityContextHolder.createEmptyContext();
-        context.setAuthentication(auth)
-
-        return context
+        return refreshAuthentication(super.loadContext(requestResponseHolder))
     }
 
     @Override
-    void saveContext(SecurityContext context, HttpServletRequest request, HttpServletResponse response) {
-          super.saveContext(context, request, response)
+    DeferredSecurityContext loadDeferredContext(HttpServletRequest request) {
+        DeferredSecurityContext stored = super.loadDeferredContext(request)
+        return new SupplierDeferredSecurityContext(() -> refreshAuthentication(stored.get()),
+                SecurityContextHolder.getContextHolderStrategy())
+    }
+
+    private SecurityContext refreshAuthentication(SecurityContext stored) {
+        Authentication auth = stored?.authentication
+        SecurityContext context = SecurityContextHolder.createEmptyContext()
+        if (auth?.authenticated && auth instanceof Saml2Authentication && auth.principal instanceof Saml2AuthenticatedPrincipal) {
+            // Provision profiles at login. Session reads use the current database account and roles.
+            UserInfo user = userAuthService.loadByUserId(auth.name)
+            if (user) {
+                context.authentication = new UsernamePasswordAuthenticationToken(user, auth, user.authorities)
+            }
+        } else if (auth?.authenticated && auth.principal instanceof UserInfo) {
+            UserInfo user = auth.principal.clone()
+            user.authorities = userAuthService.loadAuthorities(user)
+            context.authentication = new UsernamePasswordAuthenticationToken(user, auth.credentials, user.authorities)
+        } else {
+            context.authentication = auth
+        }
+        return context
     }
 
 }
