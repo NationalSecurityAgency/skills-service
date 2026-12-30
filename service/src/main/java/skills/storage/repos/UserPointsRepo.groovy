@@ -42,7 +42,7 @@ interface UserPointsRepo extends CrudRepository<UserPoints, Integer> {
     static final String QUIZ_CREDIT_PROJECT_ACCESS = '''
                and (not exists (
                      select 1 from settings s
-                     where lower(s.project_id) = lower(skill.project_id) and s.setting = 'invite_only'
+                      where s.project_id = skill.project_id and s.setting = 'invite_only'
                        and s.type = 'Project' and s.setting_group is null and s.user_ref_id is null
                        and lower(s.value) in ('true', 'enabled', 'enable', 'on')
                     ) or exists (

@@ -35,6 +35,7 @@ import org.springframework.security.web.context.NullSecurityContextRepository
 import org.springframework.security.web.context.SupplierDeferredSecurityContext
 import skills.auth.UserInfo
 import skills.auth.form.oauth2.OAuthUtils
+import skills.auth.form.oauth2.OAuthUtils.AccountBinding
 
 import java.util.function.Supplier
 
@@ -48,6 +49,8 @@ class SkillsHttpSessionSecurityContextRepository extends HttpSessionSecurityCont
 
     @Autowired
     OAuthUtils oAuthUtils
+
+    boolean oAuthOnly
 
     private NullSecurityContextRepository nullSecurityContextRepository = new NullSecurityContextRepository()
 
@@ -88,6 +91,13 @@ class SkillsHttpSessionSecurityContextRepository extends HttpSessionSecurityCont
     }
 
     private Authentication convertAuthentication(Authentication auth, HttpServletRequest request) {
+        // Password sessions and converted OAuth sessions share the same token type.
+        if (oAuthOnly && auth instanceof UsernamePasswordAuthenticationToken &&
+                !(auth.principal instanceof UserInfo && auth.credentials instanceof AccountBinding)) {
+            log.debug('Rejected stored authentication without an OAuth account binding in OAuth-only mode')
+            request.getSession(false)?.invalidate()
+            return null
+        }
         try {
             return convertAuthentication(auth)
         } catch (OAuth2AuthenticationException e) {
@@ -110,7 +120,7 @@ class SkillsHttpSessionSecurityContextRepository extends HttpSessionSecurityCont
             // Sessions saved by older versions did not record the identity resolved at sign-in.
             throw new OAuth2AuthenticationException('oauth_sign_in_required')
         } else if (auth && auth.principal instanceof UserInfo) {
-            if (auth.credentials instanceof OAuthUtils.AccountBinding) {
+            if (auth.credentials instanceof AccountBinding) {
                 return oAuthUtils.reloadBoundOAuthAuthentication(auth.principal.username, auth.credentials)
             }
             UserInfo userInfo = auth.principal.clone()

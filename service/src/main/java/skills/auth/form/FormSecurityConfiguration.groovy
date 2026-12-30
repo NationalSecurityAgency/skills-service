@@ -20,8 +20,10 @@ import jakarta.servlet.ServletException
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.*
 import org.springframework.core.annotation.Order
+import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.security.authentication.AuthenticationManager
@@ -82,6 +84,9 @@ class FormSecurityConfiguration {
     @Autowired
     CorsConfigurationSource corsConfigurationSource
 
+    @Value('${skills.authorization.oAuthOnly:false}')
+    boolean oAuthOnly
+
     // FORM mode uses the first matching security filter chain, not every matching chain:
     // Order | Configuration            | Matches
     // 100   | AuthorizationServerConfig | OAuth authorization-server endpoints
@@ -96,6 +101,17 @@ class FormSecurityConfiguration {
     SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         log.info("Configuring FORM authorization mode")
 
+        if (oAuthOnly) {
+            // Register before the shared portal rules, which permit the normal form login endpoint.
+            http.authorizeHttpRequests((authorize) -> authorize.requestMatchers(HttpMethod.POST, '/performLogin').denyAll())
+        } else {
+            http.formLogin((formLogin) -> formLogin
+                    .loginPage('/skills-login')
+                    .loginProcessingUrl('/performLogin')
+                    .successHandler(restAuthenticationSuccessHandler)
+                    .failureHandler(restAuthenticationFailureHandler))
+        }
+
         // Portal endpoints config
         portalWebSecurityHelper.configureHttpSecurity(http.cors((cors) -> cors.configurationSource(corsConfigurationSource)))
                .sessionManagement((sessionManagement) -> sessionManagement.sessionCreationPolicy(SessionCreationPolicy.ALWAYS))
@@ -103,12 +119,7 @@ class FormSecurityConfiguration {
                .exceptionHandling((exceptionHandling) -> exceptionHandling
                        .accessDeniedHandler(restAccessDeniedHandler)
                        .authenticationEntryPoint(restAuthenticationEntryPoint))
-               .formLogin((formLogin) -> formLogin
-                       .loginPage("/skills-login")
-                       .loginProcessingUrl("/performLogin")
-                       .successHandler(restAuthenticationSuccessHandler)
-                       .failureHandler(restAuthenticationFailureHandler))
-                .logout((logout) -> logout.logoutSuccessHandler(restLogoutSuccessHandler))
+                 .logout((logout) -> logout.logoutSuccessHandler(restLogoutSuccessHandler))
                 .oauth2Login((oauth2Login) -> oauth2Login
                         .loginPage("/skills-login")
                         .failureHandler(restAuthenticationFailureHandler))
@@ -142,7 +153,7 @@ class FormSecurityConfiguration {
     @Bean
     SecurityContextRepository httpSessionSecurityContextRepository(OAuthUtils oAuthUtils) {
         new DelegatingSecurityContextRepository(
-                new SkillsHttpSessionSecurityContextRepository(oAuthUtils: oAuthUtils),
+                new SkillsHttpSessionSecurityContextRepository(oAuthUtils: oAuthUtils, oAuthOnly: oAuthOnly),
                 new RequestAttributeSecurityContextRepository()
         )
     }

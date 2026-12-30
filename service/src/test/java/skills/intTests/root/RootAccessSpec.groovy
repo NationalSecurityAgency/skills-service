@@ -151,7 +151,9 @@ class RootAccessSpec extends DefaultIntSpec {
         then:
         SkillsClientException exception = thrown()
         exception.httpStatus == HttpStatus.BAD_REQUEST
-        exception.message.contains('root user already exists')
+        exception.res.body.errorCode == (isPkiMode ? 'AccessDenied' : 'BadParam')
+        exception.res.body.explanation.contains(isPkiMode ?
+                'Username/Password account creation is disabled' : 'root user already exists')
     }
 
     def 'prevent granting root user privileges if a root account already exists'() {

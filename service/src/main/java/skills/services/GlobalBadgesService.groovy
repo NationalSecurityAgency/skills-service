@@ -137,7 +137,7 @@ class GlobalBadgesService {
     @Transactional()
     void saveBadge(String originalBadgeId, GlobalBadgeRequest globalBadgeRequest) {
         SkillsValidator.isTrue(globalBadgeRequest.startDate == null && globalBadgeRequest.endDate == null,
-                "Start and end dates are not supported for global badges.", null, originalBadgeId)
+                "Start and end dates are not supported for global badges.", null, originalBadgeId ?: globalBadgeRequest.badgeId)
         validateUserCommunityProps(globalBadgeRequest, originalBadgeId)
         badgeAdminService.saveBadge(null, originalBadgeId, globalBadgeRequest, ContainerType.GlobalBadge)
         CustomValidationResult customValidationResult = customValidator.validate(globalBadgeRequest)
