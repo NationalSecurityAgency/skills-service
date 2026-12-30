@@ -361,7 +361,8 @@ const handleQuestionUpdated = (updatedQuestion, historyItem) => {
       :community-value="communityValue"
       :is-valid="meta.valid"
       :overall-err-msg="overallErrMsg"
-      :allow-initial-submit-without-input="true"
+      :allow-initial-submit-without-input="!!currentDescription"
+      :allow-initial-submit-with-references="true"
   >
     <template #generatedValue="{ historyItem }">
       <div v-if="historyItem.generatedValue?.length > 0 && (!historyItem.generatedInfo?.generatedQuiz || historyItem.generatedInfo?.generatedQuiz?.length === 0)"

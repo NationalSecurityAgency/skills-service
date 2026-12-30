@@ -120,6 +120,10 @@ const props = defineProps({
     type: Boolean,
     default: false
   },
+  allowInitialSubmitWithReferences: {
+    type: Boolean,
+    default: false
+  },
 })
 
 const emit = defineEmits(['use-generated', 'generation-failed'])
@@ -417,8 +421,17 @@ const isLoading = computed(() => aiModelsState.loadingModels)
 const showChat = computed(() => !isLoading.value && !aiModelsState.failedToLoad)
 const finalMsgSeverity = (historyItem) => historyItem.failedToGenerate ? 'error' : historyItem.cancelled ? 'warn' : 'info'
 
+const hasSelectedReferences = computed(() =>
+  !!referenceParams.value.attachmentUuids?.length ||
+  referenceParams.value.skillContext?.includeVideoCaptions === true ||
+  referenceParams.value.skillContext?.includeVideoTranscript === true
+)
 const isSendEnabled = computed(() => !loadingReferences.value && !isAddingPrefix.value && (
-    isGenerating.value || (props.allowInitialSubmitWithoutInput && chatHistory.value?.length === 1) || instructions.value?.trim()?.length > 0
+  isGenerating.value || instructions.value?.trim()?.length > 0 ||
+  (chatHistory.value?.length === 1 && (
+    props.allowInitialSubmitWithoutInput ||
+    (props.allowInitialSubmitWithReferences && hasSelectedReferences.value)
+  ))
 ))
 
 const hasPoweredByInfo = computed(() => appConfig.openaiFooterPoweredByLink && appConfig.openaiFooterPoweredByLinkText)
