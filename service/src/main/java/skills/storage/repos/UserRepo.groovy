@@ -16,6 +16,8 @@
 package skills.storage.repos
 
 
+import org.springframework.data.jpa.repository.Modifying
+import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.CrudRepository
 import org.springframework.lang.Nullable
 import skills.storage.model.auth.User
@@ -33,4 +35,8 @@ interface UserRepo extends CrudRepository<User, Integer> {
     boolean existsByUserIdAndOidcIdentityIsNullAndPasswordIsNull(String userId)
 
     boolean existsByUserIdIgnoreCase(String userId)
+
+    @Modifying
+    @Query("update User u set u.password = ?2 where u.id = ?1 and u.oidcIdentity is null and trim(u.password) <> ''")
+    int updateLocalPassword(Integer userRefId, String password)
 }

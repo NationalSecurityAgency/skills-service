@@ -18,4 +18,7 @@ package skills.auth.form
 class EmailVerification {
     String email
     String token
+    String firstName
+    String lastName
+    String password
 }

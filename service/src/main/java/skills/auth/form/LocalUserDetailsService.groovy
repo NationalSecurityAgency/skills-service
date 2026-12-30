@@ -19,15 +19,19 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.security.core.userdetails.UserDetails
 import org.springframework.security.core.userdetails.UserDetailsService
 import org.springframework.security.core.userdetails.UsernameNotFoundException
+import skills.auth.UserAuthService
+import skills.auth.UserInfo
+
+import static skills.auth.AuthUtils.normalizeLocalUserId
 
 class LocalUserDetailsService implements UserDetailsService {
 
     @Autowired
-    skills.auth.UserAuthService userAuthService
+    UserAuthService userAuthService
 
     @Override
     UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
-        skills.auth.UserInfo userInfo = userAuthService.loadByUserId(username)
+        UserInfo userInfo = userAuthService.loadByUserId(normalizeLocalUserId(username))
         if (!userInfo) {
             throw new UsernameNotFoundException("Unknown user [$username]")
         }

@@ -78,6 +78,8 @@ describe('Password Reset Tests', () => {
         cy.getLinkFromEmail()
             .then((resetLink) => {
                 cy.visit(resetLink);
+                cy.location('pathname').should('eq', '/reset-password');
+                cy.location('hash').should('eq', '');
                 cy.get('[data-cy=resetPasswordSubmit]')
                     .should('exist');
                 cy.get('[data-cy=resetPasswordEmail]')

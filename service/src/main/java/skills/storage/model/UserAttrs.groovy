@@ -15,6 +15,7 @@
  */
 package skills.storage.model
 
+import org.hibernate.annotations.DynamicUpdate
 import org.springframework.data.annotation.CreatedDate
 import org.springframework.data.jpa.domain.support.AuditingEntityListener
 
@@ -22,6 +23,7 @@ import jakarta.persistence.*
 import java.time.LocalDateTime
 
 @Entity
+@DynamicUpdate // Profile and tag refreshes must not write back unchanged authentication state.
 @Table(name = 'user_attrs')
 @EntityListeners(AuditingEntityListener)
 class UserAttrs {

@@ -24,7 +24,7 @@ import jakarta.persistence.*
 
 @Entity
 @Table(name="notifications")
-@ToString(includeNames = true)
+@ToString(includeNames = true, excludes = 'encodedParams')
 @EntityListeners(AuditingEntityListener)
 class Notification {
 
@@ -55,6 +55,11 @@ class Notification {
 
     // notification type
     String type
+
+    boolean isAuthenticationEmail() {
+        return type == Type.PasswordReset.name() || type == Type.VerifyEmail.name()
+    }
+
     // Encoded list of List<KeyValParam>
     String encodedParams
 

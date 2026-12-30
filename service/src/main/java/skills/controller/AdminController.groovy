@@ -973,44 +973,48 @@ class AdminController {
         skillsAdminService.deleteSkill(projectId, skillId)
     }
 
-    @RequestMapping(value = "/projects/{projectId}/users/{userId}", method = RequestMethod.DELETE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @RequestMapping(value = ["/projects/{projectId}/users/{userId}", "/projects/{projectId}/learner"], method = RequestMethod.DELETE, produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     RequestResult removeUserFromProject(@PathVariable("projectId") String projectId,
-                                        @PathVariable("userId") String userId) {
+                                        @PathVariable(value = "userId", required = false) String pathUserId,
+                                        @RequestParam(value = "userId", required = false) String queryUserId) {
         SkillsValidator.isNotBlank(projectId, "Project Id")
-        SkillsValidator.isNotBlank(userId, "User Id", projectId)
+        String userId = requestedLearnerId(projectId, pathUserId, queryUserId)
         return skillEventService.removeUserFromProject(projectId, userId.toLowerCase(Locale.ROOT))
     }
 
-    @RequestMapping(value = "/projects/{projectId}/users/{userId}/events", method = RequestMethod.DELETE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @RequestMapping(value = ["/projects/{projectId}/users/{userId}/events", "/projects/{projectId}/learner/events"], method = RequestMethod.DELETE, produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     RequestResult deleteAllSkillEventsForUser(@PathVariable("projectId") String projectId,
-                                              @PathVariable("userId") String userId) {
-
-        return skillEventService.bulkDeleteSkillEventsForUser(projectId, userId?.toLowerCase())
+                                              @PathVariable(value = "userId", required = false) String pathUserId,
+                                              @RequestParam(value = "userId", required = false) String queryUserId) {
+        String userId = requestedLearnerId(projectId, pathUserId, queryUserId)
+        return skillEventService.bulkDeleteSkillEventsForUser(projectId, userId.toLowerCase(Locale.ROOT))
     }
 
-    @RequestMapping(value = "/projects/{projectId}/users/{userId}/events/bulkDelete", method = RequestMethod.DELETE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @RequestMapping(value = ["/projects/{projectId}/users/{userId}/events/bulkDelete", "/projects/{projectId}/learner/events/bulkDelete"], method = RequestMethod.DELETE, produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     RequestResult deleteSkillEventBatchForUser(@PathVariable("projectId") String projectId,
-                                               @PathVariable("userId") String userId,
+                                               @PathVariable(value = "userId", required = false) String pathUserId,
+                                               @RequestParam(value = "userId", required = false) String queryUserId,
                                                @RequestBody List<Integer> ids) {
-
-        return skillEventService.deleteSkillEventBatch(projectId, userId?.toLowerCase(), ids)
+        String userId = requestedLearnerId(projectId, pathUserId, queryUserId)
+        return skillEventService.deleteSkillEventBatch(projectId, userId.toLowerCase(Locale.ROOT), ids)
     }
 
-    @RequestMapping(value = "/projects/{projectId}/skills/{skillId}/users/{userId}/events/{timestamp}", method = RequestMethod.DELETE, produces = MediaType.APPLICATION_JSON_VALUE)
+    @RequestMapping(value = ["/projects/{projectId}/skills/{skillId}/users/{userId}/events/{timestamp}", "/projects/{projectId}/skills/{skillId}/learner/events/{timestamp}"], method = RequestMethod.DELETE, produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     RequestResult deleteSkillEvent(@PathVariable("projectId") String projectId,
                                       @PathVariable("skillId") String skillId,
-                                      @PathVariable("userId") String userId,
+                                      @PathVariable(value = "userId", required = false) String pathUserId,
+                                      @RequestParam(value = "userId", required = false) String queryUserId,
                                       @PathVariable("timestamp") Long timestamp) {
         SkillsValidator.isNotBlank(projectId, "Project Id")
         SkillsValidator.isNotNull(skillId, "Skill Id", projectId)
-        SkillsValidator.isNotNull(userId, "User Id", projectId)
         SkillsValidator.isNotNull(timestamp, "Timestamp", projectId)
 
-        return skillEventService.deleteSkillEvent(projectId, skillId, userId?.toLowerCase(), timestamp)
+        String userId = requestedLearnerId(projectId, pathUserId, queryUserId)
+        return skillEventService.deleteSkillEvent(projectId, skillId, userId.toLowerCase(Locale.ROOT), timestamp)
     }
 
     @RequestMapping(value = "/projects/{projectId}/skills", method = RequestMethod.GET, produces = MediaType.APPLICATION_JSON_VALUE)
@@ -1134,32 +1138,34 @@ class AdminController {
         return new RequestResult(success: true)
     }
 
-    @RequestMapping(value = "/projects/{projectId}/performedSkills/{userId}", method = RequestMethod.GET, produces = MediaType.APPLICATION_JSON_VALUE)
+    @GetMapping(value = ["/projects/{projectId}/performedSkills/{userId}", "/projects/{projectId}/learner/performedSkills"], produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
     @CompileStatic
     TableResult getUserPerformedSkills(@PathVariable("projectId") String projectId,
-                                       @PathVariable("userId") String userId,
+                                       @PathVariable(value = "userId", required = false) String pathUserId,
+                                       @RequestParam(value = "userId", required = false) String queryUserId,
                                        @RequestParam String query,
                                        @RequestParam int limit,
                                        @RequestParam int page,
                                        @RequestParam String orderBy,
                                        @RequestParam Boolean ascending) {
         SkillsValidator.isNotBlank(projectId, "Project Id")
-        SkillsValidator.isNotBlank(userId, "User Id", projectId)
+        String userId = requestedLearnerId(projectId, pathUserId, queryUserId)
 
         PageRequest pageRequest = TablePageUtil.createPagingRequestWithLowerBoundValidation(projectId, limit, page, orderBy, ascending)
-        return userAdminService.loadUserPerformedSkillsPage(projectId, userId?.toLowerCase(), query, pageRequest)
+        return userAdminService.loadUserPerformedSkillsPage(projectId, userId.toLowerCase(Locale.ROOT), query, pageRequest)
     }
 
-    @GetMapping(value = '/projects/{projectId}/users/{userId}/stats', produces = 'application/json')
+    @GetMapping(value = ['/projects/{projectId}/users/{userId}/stats', '/projects/{projectId}/learner/stats'], produces = 'application/json')
     @ResponseBody
     @CompileStatic
     UserSkillsStats getUserSkillsStats(@PathVariable('projectId') String projectId,
-                                       @PathVariable('userId') String userId) {
+                                       @PathVariable(value = 'userId', required = false) String pathUserId,
+                                       @RequestParam(value = 'userId', required = false) String queryUserId) {
         SkillsValidator.isNotBlank(projectId, "Project Id")
-        SkillsValidator.isNotBlank(userId, "User Id", projectId)
 
-        return userAdminService.getUserSkillsStats(projectId, userId?.toLowerCase())
+        String userId = requestedLearnerId(projectId, pathUserId, queryUserId)
+        return userAdminService.getUserSkillsStats(projectId, userId.toLowerCase(Locale.ROOT))
     }
 
     @GetMapping(value = "/projects/{projectId}/users", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -1237,12 +1243,14 @@ class AdminController {
         return mav
     }
 
-    @GetMapping(value="/projects/{projectId}/{userId}/canAccess", produces='application/json')
+    @GetMapping(value = ["/projects/{projectId}/{userId}/canAccess", "/projects/{projectId}/learner/access"], produces = 'application/json')
     @ResponseBody
     @CompileStatic
-    Boolean canUserAccess(@PathVariable("projectId") String projectId, @PathVariable("userId") String userId) {
+    Boolean canUserAccess(@PathVariable("projectId") String projectId,
+                          @PathVariable(value = "userId", required = false) String pathUserId,
+                          @RequestParam(value = "userId", required = false) String queryUserId) {
         SkillsValidator.isNotBlank(projectId, "Project Id")
-        SkillsValidator.isNotBlank(userId, "User ID")
+        String userId = requestedLearnerId(projectId, pathUserId, queryUserId)
 
         if (inviteOnlyProjectService.isInviteOnlyProject(projectId)) {
             return inviteOnlyProjectService.canUserAccess(projectId, userId)
@@ -1250,19 +1258,28 @@ class AdminController {
         return Boolean.TRUE
     }
 
-    @RequestMapping(value = "/projects/{projectId}/users/{userId}", method = RequestMethod.GET)
+    @GetMapping(["/projects/{projectId}/users/{userId}", "/projects/{projectId}/learner"])
     UserInfoRes getUserInfo(
             @PathVariable("projectId") String projectId,
-            @PathVariable("userId") String userId) {
-        return adminUsersService.getUserForProject(projectId, userId?.toLowerCase())
+            @PathVariable(value = "userId", required = false) String pathUserId,
+            @RequestParam(value = "userId", required = false) String queryUserId) {
+        String userId = requestedLearnerId(projectId, pathUserId, queryUserId)
+        return adminUsersService.getUserForProject(projectId, userId.toLowerCase(Locale.ROOT))
     }
 
-    @GetMapping(value = "/projects/{projectId}/users/{userId}/tags", produces = MediaType.APPLICATION_JSON_VALUE)
+    @GetMapping(value = ["/projects/{projectId}/users/{userId}/tags", "/projects/{projectId}/learner/tags"], produces = MediaType.APPLICATION_JSON_VALUE)
     List<UserTagResult> getUserTags(@PathVariable("projectId") String projectId,
-                                  @PathVariable("userId") String userId) {
+                                  @PathVariable(value = "userId", required = false) String pathUserId,
+                                  @RequestParam(value = "userId", required = false) String queryUserId) {
         SkillsValidator.isNotBlank(projectId, "Project Id")
-        SkillsValidator.isNotBlank(userId, "User ID", projectId)
-        return adminUsersService.getUserTagsForProject(projectId, userId.toLowerCase())
+        String userId = requestedLearnerId(projectId, pathUserId, queryUserId)
+        return adminUsersService.getUserTagsForProject(projectId, userId.toLowerCase(Locale.ROOT))
+    }
+
+    private static String requestedLearnerId(String projectId, String pathUserId, String queryUserId) {
+        String userId = pathUserId ?: queryUserId
+        SkillsValidator.isNotBlank(userId, "User Id", projectId)
+        return userId
     }
 
     @GetMapping(value = "/projects/{projectId}/subjects/{subjectId}/users", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -2111,24 +2128,24 @@ class AdminController {
         return projAdminService.findAllArchivedUsers(projectId, pageRequest);
     }
 
-    @RequestMapping(value = "/projects/{projectId}/users/{userKey}/restore", method = [RequestMethod.PUT, RequestMethod.POST], produces = MediaType.APPLICATION_JSON_VALUE)
+    @RequestMapping(value = ["/projects/{projectId}/users/{userKey}/restore", "/projects/{projectId}/learner/restore"], method = [RequestMethod.PUT, RequestMethod.POST], produces = MediaType.APPLICATION_JSON_VALUE)
     RequestResult restoreArchivedUser(@PathVariable("projectId") String projectId,
-                                      @PathVariable("userKey") String userKey) {
+                                      @PathVariable(value = "userKey", required = false) String pathUserId,
+                                      @RequestParam(value = "userId", required = false) String queryUserId) {
         SkillsValidator.isNotBlank(projectId, "Project Id")
-        SkillsValidator.isNotBlank(userKey, "userKey")
 
-        projAdminService.restoreArchiveUser(projectId, userKey)
+        projAdminService.restoreArchiveUser(projectId, requestedLearnerId(projectId, pathUserId, queryUserId))
         return new RequestResult(success: true)
     }
 
 
-    @RequestMapping(value = "/projects/{projectId}/users/{userKey}/isArchived", method = RequestMethod.GET, produces = "application/json")
+    @GetMapping(value = ["/projects/{projectId}/users/{userKey}/isArchived", "/projects/{projectId}/learner/isArchived"], produces = MediaType.APPLICATION_JSON_VALUE)
     RequestResult isUserArchived(@PathVariable("projectId") String projectId,
-                                 @PathVariable("userKey") String userKey) {
+                                 @PathVariable(value = "userKey", required = false) String pathUserId,
+                                 @RequestParam(value = "userId", required = false) String queryUserId) {
         SkillsValidator.isNotBlank(projectId, "Project Id")
-        SkillsValidator.isNotBlank(userKey, "userKey")
 
-        return new RequestResult(success: projAdminService.isUserArchived(projectId, userKey))
+        return new RequestResult(success: projAdminService.isUserArchived(projectId, requestedLearnerId(projectId, pathUserId, queryUserId)))
     }
 
     @RequestMapping(value = "/projects/{projectId}/upload", method = [RequestMethod.PUT, RequestMethod.POST], produces = "application/json")

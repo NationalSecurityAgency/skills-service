@@ -19,6 +19,7 @@ interface Notifier {
 
     static class NotificationRequest {
         List<String> userIds
+        boolean userIdsAreEmailAddresses
 
         String type
         Map<String, String> keyValParams

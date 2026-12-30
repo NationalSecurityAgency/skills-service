@@ -160,7 +160,7 @@ class UserInfoServiceSpec extends Specification {
 
     def "in form mode, returns user id when userIdParam is supplied"() {
         UserAttrsService userAttrsService = Mock()
-        1 * userAttrsService.saveUserAttrs("simpleId", _ as UserInfo)
+        1 * userAttrsService.saveUserAttrs("simpleid", _ as UserInfo, "simpleId")
 
         when:
         UserInfoService userInfoService = new UserInfoService()
@@ -183,7 +183,7 @@ class UserInfoServiceSpec extends Specification {
         1 * context.getAuthentication() >> authentication
         1 * authentication.getPrincipal() >> userInfo
         1 * userInfo.getUsername() >> "simpleId"
-        1 * userAttrsService.saveUserAttrs("simpleId", _ as UserInfo)
+        1 * userAttrsService.saveUserAttrs("simpleid", _ as UserInfo, "simpleId")
 
         when:
         UserInfoService userInfoService = new UserInfoService()

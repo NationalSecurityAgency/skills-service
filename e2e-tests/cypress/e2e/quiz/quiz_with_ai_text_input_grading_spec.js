@@ -423,7 +423,11 @@ describe('Display quiz that has ai-graded answers', () => {
                 res.send(conf);
             });
         }).as('getConfig');
-        cy.intercept('POST', '/admin/quiz-definitions/quiz1/users/user1@skills.net/attempt/**', (req) => {
+        cy.intercept({
+            method: 'POST',
+            pathname: '/admin/quiz-definitions/quiz1/attempts/*/gradeAnswer/*',
+            query: { userId: otherUser }
+        }, (req) => {
             req.reply({
                 statusCode: 400,
                 body: {

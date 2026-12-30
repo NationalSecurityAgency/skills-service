@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 <script setup>
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import AccessService from "@/components/access/AccessService.js";
 import AccessPageCard from '@/components/access/AccessPageCard.vue';
@@ -23,20 +23,29 @@ import {useEmailVerificationInfo} from "@/components/access/UseEmailVerification
 const emailVerificationInfo = useEmailVerificationInfo()
 
 const router = useRouter();
+const sending = ref(false);
+const error = ref('');
 
 const explanationReason = computed(() => {
   if( emailVerificationInfo.reason === 'UserTokenExpired' ) {
-    return 'Your email verification code has expired. Please click the button below to resend a new verification code.';
+    return 'Your signup link has expired. Request a new link to finish creating your account.';
   } else if ( emailVerificationInfo.reason === 'GeneralError' ) {
-    return 'An error occurred while verifying your email address. Please click the button below to resend a new verification code.';
+    return 'This signup link is no longer valid. Request a new link to finish creating your account.';
   }
   return '';
 })
 
-const resend = () => {
-  AccessService.resendEmailVerification(emailVerificationInfo.email).then(() => {
-    router.push({ name: 'EmailVerificationSent' });
-  });
+const resend = async () => {
+  sending.value = true;
+  error.value = '';
+  try {
+    await AccessService.requestSignupLink(emailVerificationInfo.email);
+    await router.push({ name: 'EmailVerificationSent' });
+  } catch (err) {
+    error.value = err.response?.data?.explanation ?? 'Unable to request a new signup link. Please try again.';
+  } finally {
+    sending.value = false;
+  }
 };
 </script>
 
@@ -64,13 +73,19 @@ const resend = () => {
     </div>
 
     <div class="mt-7 text-center">
-      <SkillsButton
+      <Message v-if="error" severity="error" :closable="false">{{ error }}</Message>
+      <SkillsButton v-if="emailVerificationInfo.email"
         variant="outline-primary"
         data-cy="resendConfirmationCodeButton"
         aria-label="Resend Email Confirmation Code"
         icon="fas fa-arrow-circle-right"
         label="Resend Email Confirmation Code"
+        :loading="sending"
+        :disabled="sending"
         @click="resend" />
+      <router-link v-else class="font-semibold text-blue-700 underline" :to="{ name: 'RequestAccount' }">
+        Request a new signup link
+      </router-link>
     </div>
   </AccessPageCard>
 </template>

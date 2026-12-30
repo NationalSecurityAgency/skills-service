@@ -25,7 +25,7 @@ import AccessPageCard from '@/components/access/AccessPageCard.vue';
     <p class="mb-2 text-xs font-bold uppercase tracking-[0.12em] text-blue-600">Registration request received</p>
     <h1 id="verification-title" class="m-0 text-[clamp(1.75rem,5vw,2.25rem)] leading-[1.2] text-gray-900">Check your inbox</h1>
     <p class="mx-auto mb-0 mt-4 max-w-108 leading-[1.7] text-gray-600">
-      If an eligible account exists, an email has been sent with the next steps to complete your registration.
+      If this address is eligible, you’ll receive a link to finish creating your account and choose your password.
     </p>
 
     <div class="my-7 flex items-center gap-3 rounded-xl bg-blue-50 p-4 text-left text-sm leading-6 text-gray-600">
@@ -39,6 +39,9 @@ import AccessPageCard from '@/components/access/AccessPageCard.vue';
         icon="fas fa-arrow-left"
         label="Return to Login Page"
         outlined />
+    </router-link>
+    <router-link class="mt-4 inline-block font-semibold text-blue-700 underline" :to="{ name: 'RequestAccount' }">
+      Request another signup link
     </router-link>
   </AccessPageCard>
 </template>

@@ -40,9 +40,15 @@ class DispatchState {
             return true
         } catch (Throwable t) {
             // don't print the same message over and over again
-            if (!lastErrMsg?.equalsIgnoreCase(t.message)) {
-                wrappedLog.error("${prepend}Failed to send notification with id [${notification.id}] and type [${notification.type}]. Updating notification to retry", t)
-                lastErrMsg = t.message
+            String error = notification.authenticationEmail ? t.class.simpleName : t.message
+            if (!lastErrMsg?.equalsIgnoreCase(error)) {
+                String message = "${prepend}Failed to send notification with id [${notification.id}] and type [${notification.type}]. Updating notification to retry"
+                if (notification.authenticationEmail) {
+                    wrappedLog.error('{} ({})', message, error)
+                } else {
+                    wrappedLog.error(message, t)
+                }
+                lastErrMsg = error
             }
             errCount++
             return false

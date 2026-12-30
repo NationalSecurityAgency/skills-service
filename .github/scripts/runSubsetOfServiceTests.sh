@@ -46,9 +46,8 @@ if (( ${#testsInThisRun[@]} == 0 )); then
     exit 0
 fi
 
-# this variable will be tracked to see if CachingSpec tests is in this run/batch
-# CachingSpec requires dashboard and client-display projects build and deployed
-cachingSpec='no'
+# Some service tests request pages or assets served by the dashboard.
+requiresDashboard=false
 
 # separate tests that end with IT into another array
 # tests that end with IT must be executed with maven-failsafe-plugin
@@ -61,9 +60,16 @@ do
   else
     serviceTests+=($testClass)
   fi
-  if  [ "$testClass" == 'skills.intTests.CachingSpec' ]; then
-    cachingSpec='yes'
-  fi
+  case "$testClass" in
+    skills.intTests.CachingSpec)
+      requiresDashboard=true
+      ;;
+    skills.intTests.EmailVerificationIT|skills.logging.AccessLogToStdoutIT)
+      if [[ "${SPRING_PROFILES_ACTIVE:-}" != 'pki' ]]; then
+        requiresDashboard=true
+      fi
+      ;;
+  esac
 done
 echo "Running [${#serviceTests[@]}] service tests (Spec[s]?) and [${#integrationTests[@]}] integration (IT$) tests."
 
@@ -85,19 +91,13 @@ if (( ${#integrationTests[@]} != 0 )); then
   done
 fi
 
-if  [ "$cachingSpec" == 'yes' ]; then
-    echo 'Found CachingSpec. Building dashboard'
-    cd ../dashboard
-    npm run deploy
-#    cd ../client-display
-#    npm install
-#    npm run deploy
-    cd ../service
+if [[ "$requiresDashboard" == true ]]; then
+    echo 'Building dashboard for service tests'
+    # Maven copies dashboard/dist into the service resources before running tests.
+    npm --prefix ../dashboard run build || exit $?
+else
+    npm --prefix ../dashboard run getDashboardVersion || exit $?
 fi
-
-cd ../dashboard
-npm run getDashboardVersion
-cd ../service
 
 IFS=,;
 serviceTestsExecString="${serviceTests[*]}"

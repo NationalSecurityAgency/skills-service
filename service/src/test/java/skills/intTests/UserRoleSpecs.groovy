@@ -30,6 +30,35 @@ class UserRoleSpecs extends DefaultIntSpec {
 
     static String projAdminRole = RoleName.ROLE_PROJECT_ADMIN.toString()
 
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def 'project administrators can grant and revoke roles for mixed-case login IDs with a slash in a Turkish locale'() {
+        Locale originalLocale = Locale.default
+        String userId = getRandomUsers(1, false).first().concat('/learner@skills.org')
+        createService(userId)
+        Map project = SkillsFactory.createProject(1)
+        skillsService.createProject(project)
+        RoleName role = RoleName.ROLE_PROJECT_APPROVER
+        String rolePath = "/projects/${project.projectId}/userRoles/${role}?userId=${userId.toUpperCase(Locale.ROOT)}"
+        Locale.setDefault(Locale.forLanguageTag('tr-TR'))
+
+        when:
+        Map grant = skillsService.wsHelper.adminPut(rolePath)
+
+        then:
+        grant.success
+        skillsService.getUserRolesForProject(project.projectId, [role]).data*.userId == [userId]
+
+        when:
+        Map revoke = skillsService.wsHelper.adminDelete(rolePath)
+
+        then:
+        revoke.success
+        skillsService.getUserRolesForProject(project.projectId, [role]).data.empty
+
+        cleanup:
+        Locale.setDefault(originalLocale)
+    }
+
     def "get user roles for a project" () {
         String user = "UserRoleSpecsUser1"
         String user2 = "UserRoleSpecsUser2"

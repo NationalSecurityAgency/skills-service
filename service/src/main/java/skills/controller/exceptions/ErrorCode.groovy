@@ -38,6 +38,7 @@ enum ErrorCode {
     InsufficientSubjectFinalizationPoints,
     ReadOnlySkill,
     UserTokenExpired,
+    InvalidEmailVerificationToken,
     SkillAlreadyInCatalog,
     ExportToCatalogNotAllowed,
     DependenciesNotAllowed,

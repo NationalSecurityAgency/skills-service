@@ -34,6 +34,7 @@ import org.springframework.web.reactive.function.client.WebClientResponseExcepti
 import org.springframework.web.server.ResponseStatusException
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler
 import skills.auth.SkillsAuthorizationException
+import skills.controller.filters.VueEntryPointFilter
 
 @ControllerAdvice
 @RestControllerAdvice
@@ -147,7 +148,7 @@ class RestExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(DataIntegrityViolationException)
     protected ResponseEntity<Object> handleDataIntegrityViolation(DataIntegrityViolationException violationException, WebRequest webRequest) {
         String msg = "Data Integrity Violation"
-        log.error("${buildRequestInfo(webRequest)} $msg", violationException)
+        logUnexpectedRequestError(webRequest, msg, violationException)
         BasicErrBody body = new BasicErrBody(explanation: msg, errorCode: ErrorCode.ConstraintViolation)
         return new ResponseEntity(body, HttpStatus.BAD_REQUEST)
     }
@@ -186,7 +187,7 @@ class RestExceptionHandler extends ResponseEntityExceptionHandler {
 
     @Override
     ResponseEntity<Object> handleHttpMessageNotReadable(
-            HttpMessageNotReadableException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+             HttpMessageNotReadableException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
         if (log.isTraceEnabled()) {
             log.trace("handleHttpMessageNotReadable", ex)
         }
@@ -236,15 +237,29 @@ class RestExceptionHandler extends ResponseEntityExceptionHandler {
             message = 'Unexpected Error'
             body = new BasicErrBody(explanation: message)
         }
-        log.error("${buildRequestInfo(webRequest)}, $message", ex)
+        logUnexpectedRequestError(webRequest, message, ex)
         // when calling handleExceptionInternal stack trace and err is added the response
         return new ResponseEntity(body, httpStatus);
     }
 
     @Override
     protected ResponseEntity<Object> handleExceptionInternal(Exception ex, @Nullable Object body, HttpHeaders headers, HttpStatusCode statusCode, WebRequest request) {
-        log.error("${buildRequestInfo(request)} Handling exception", ex)
+        logUnexpectedRequestError(request, 'Handling exception', ex)
         return new ResponseEntity(body, headers, statusCode);
+    }
+
+    private void logUnexpectedRequestError(WebRequest request, String message, Exception ex) {
+        String requestInfo = buildRequestInfo(request)
+        if (isEmailAuthSubmission(request)) {
+            log.error('{}, {} ({})', requestInfo, message, ex.class.simpleName)
+        } else {
+            log.error("${requestInfo}, ${message}", ex)
+        }
+    }
+
+    private static boolean isEmailAuthSubmission(WebRequest request) {
+        return request instanceof ServletWebRequest &&
+                request.request.getAttribute(VueEntryPointFilter.EMAIL_AUTH_SUBMISSION) == Boolean.TRUE
     }
 
     private String buildRequestInfo(WebRequest request) {
@@ -256,7 +271,7 @@ class RestExceptionHandler extends ResponseEntityExceptionHandler {
         }
 
         List<String> params = []
-        Map<String, String[]> parameterMap = request.getParameterMap()
+        Map<String, String[]> parameterMap = isEmailAuthSubmission(request) ? [:] : request.getParameterMap()
         String paramsFrag = ""
         if (parameterMap) {
             parameterMap.each { String key, String[] value ->

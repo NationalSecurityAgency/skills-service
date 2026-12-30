@@ -498,7 +498,8 @@ describe('Text Input question grading override', () => {
         // First call - match by notifyUser: true
         cy.intercept({
             method: 'POST',
-            url: `/admin/quiz-definitions/quiz1/users/${otherUser}/attempt/*/gradeAnswer/*`
+            pathname: '/admin/quiz-definitions/quiz1/attempts/*/gradeAnswer/*',
+            query: { userId: otherUser }
         }, (req) => {
             if (req.body && req.body.feedback === 'Updated Feedback 1') {
                 expect(req.body).to.deep.equal({
@@ -537,7 +538,8 @@ describe('Text Input question grading override', () => {
         // Second call - match by notifyUser: false
         cy.intercept({
             method: 'POST',
-            url: `/admin/quiz-definitions/quiz1/users/${otherUser}/attempt/*/gradeAnswer/*`
+            pathname: '/admin/quiz-definitions/quiz1/attempts/*/gradeAnswer/*',
+            query: { userId: otherUser }
         }, (req) => {
             if (req.body && req.body.feedback === 'Updated Feedback 2') {
                 expect(req.body).to.deep.equal({

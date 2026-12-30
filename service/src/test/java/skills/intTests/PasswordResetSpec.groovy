@@ -15,9 +15,12 @@
  */
 package skills.intTests
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
 import com.icegreen.greenmail.util.GreenMail
 import com.icegreen.greenmail.util.ServerSetupTest
 import org.apache.commons.lang3.time.DurationFormatUtils
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpEntity
 import org.springframework.http.HttpHeaders
@@ -30,16 +33,23 @@ import org.springframework.util.MultiValueMap
 import org.springframework.web.client.NoOpResponseErrorHandler
 import org.springframework.web.client.RestTemplate
 import org.springframework.web.client.HttpClientErrorException
+import org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver
+import skills.auth.UserAuthService
+import skills.auth.UserInfo
+import skills.controller.exceptions.EmailAuthRequestExceptionResolver
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.EmailUtils
 import skills.intTests.utils.RestTemplateWrapper
 import skills.intTests.utils.SkillsService
 import skills.services.PasswordManagementService
+import skills.storage.model.UserAttrs
+import skills.storage.model.UserTag
 import skills.storage.model.auth.User
 import skills.storage.model.auth.UserToken
 import skills.storage.repos.PasswordResetTokenRepo
 import skills.storage.repos.UserAttrsRepo
 import skills.storage.repos.UserRepo
+import skills.utils.LoggerHelper
 import skills.utils.WaitFor
 import spock.lang.IgnoreIf
 
@@ -62,6 +72,9 @@ class PasswordResetSpec extends DefaultIntSpec {
 
     @Autowired
     PasswordResetTokenRepo passwordResetTokenRepo
+
+    @Autowired
+    UserAuthService userAuthService
 
     def setup() {
         greenMail.start()
@@ -112,8 +125,41 @@ class PasswordResetSpec extends DefaultIntSpec {
         def msg =emails[0]
         msg.recipients[0].toString() == "randomuser@skills.org"
         msg.subj == "SkillTree Password Reset"
-        msg.html.contains('href="http://localhost:' + localPort + '/reset-password/')
+        msg.html.contains('href="http://localhost:' + localPort + '/reset-password#')
+        msg.plainText.contains("http://localhost:${localPort}/reset-password#")
         msg.fromEmail[0] == "resetspec@skilltreetests"
+    }
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def 'malformed email authentication submissions do not log or echo the request body with MVC tracing enabled'() {
+        LoggerHelper logs = new LoggerHelper(EmailAuthRequestExceptionResolver)
+        LoggerHelper mvcLogs = new LoggerHelper(ExceptionHandlerExceptionResolver)
+        Logger mvcLogger = LoggerFactory.getLogger(ExceptionHandlerExceptionResolver) as Logger
+        Level previousLevel = mvcLogger.level
+        mvcLogger.level = Level.TRACE
+        String fixture = 'privateEmailAuthFixture'
+        HttpHeaders headers = new HttpHeaders()
+        headers.contentType = MediaType.APPLICATION_JSON
+        HttpEntity<String> request = new HttpEntity<>(fixture, headers)
+
+        when:
+        template.postForEntity("http://localhost:${localPort}/${endpoint}", request, String)
+
+        then:
+        HttpClientErrorException rejected = thrown()
+        rejected.statusCode == HttpStatus.BAD_REQUEST
+        rejected.responseBodyAsString.contains('Invalid request body')
+        !rejected.responseBodyAsString.contains(fixture)
+        logs.logEvents*.formattedMessage.any { it.contains('Invalid email authentication request body') }
+        (logs.logEvents + mvcLogs.logEvents).every { !it.formattedMessage.contains(fixture) && !it.throwableProxy }
+
+        cleanup:
+        mvcLogger.level = previousLevel
+        mvcLogs.stop()
+        logs.stop()
+
+        where:
+        endpoint << ['performPasswordReset', 'verifyEmail']
     }
 
     @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
@@ -176,6 +222,89 @@ class PasswordResetSpec extends DefaultIntSpec {
 
         where:
         storedPassword << [null, '', '   ']
+    }
+
+    @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
+    def 'completing a password reset preserves the current sign-in'() {
+        String email = getRandomUsers(1, false).first().concat('@skills.org')
+        createService(email, 'original-password')
+        UserToken resetToken = passwordResetTokenRepo.save(new UserToken(
+                user: userRepo.findByUserId(email),
+                token: UUID.randomUUID().toString(),
+                type: PasswordManagementService.RESET_PW_TOKEN_TYPE,
+                expires: Date.from(Instant.now().plus(Duration.ofHours(1))),
+        ))
+        skillsService.wsHelper.restTemplateWrapper.authenticationToken = null // Check the browser session without an auth header.
+        String caller = skillsService.getCurrentUser().userId
+
+        when:
+        Map response = skillsService.wsHelper.rawPost('performPasswordReset',
+                [userId: email, password: 'changed-password', resetToken: resetToken.token])
+
+        then:
+        response.success
+        skillsService.getCurrentUser().userId == caller
+        createService(email, 'changed-password').getCurrentUser().userId == email
+    }
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def 'password reset preserves user tags and a stale profile cannot restore the old password'() {
+        String email = getRandomUsers(1, false).first().concat('@skills.org')
+        SkillsService original = createService(email, 'original-password')
+        UserAttrs attrs = userAttrsRepo.findByUserIdIgnoreCase(email)
+        attrs.userTagsLastUpdated = new Date() - 30
+        userAttrsRepo.save(attrs)
+        userTagRepo.save(new UserTag(userId: email, key: 'existingTag', value: 'keep'))
+        UserInfo profileBeforeReset = userAuthService.loadByUserId(email)
+        UserToken token = passwordResetTokenRepo.save(new UserToken(user: userRepo.findByUserId(email),
+                token: UUID.randomUUID().toString(), type: PasswordManagementService.RESET_PW_TOKEN_TYPE, expires: new Date() + 1))
+
+        when:
+        Map result = original.wsHelper.rawPost('performPasswordReset',
+                [userId: email, password: 'changed-password', resetToken: token.token])
+
+        then:
+        result.success
+        userTagRepo.findAllByUserId(email)*.value == ['keep']
+
+        when:
+        profileBeforeReset.firstName = 'Updated'
+        userAuthService.createOrUpdateUser(profileBeforeReset, false)
+
+        then:
+        createService(email, 'changed-password').getCurrentUser().first == 'Updated'
+        login(email, 'original-password').statusCode == HttpStatus.UNAUTHORIZED
+    }
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def 'signup and password reset treat letter I consistently in a Turkish JVM'() {
+        Locale originalLocale = Locale.getDefault()
+        Locale.setDefault(Locale.forLanguageTag('tr-TR'))
+        String email = getRandomUsers(1, false).first().concat('+istanbul@skills.org')
+        String signupAddress = email.toUpperCase(Locale.ROOT)
+
+        when:
+        ResponseEntity<String> signup = createAccount(signupAddress, 'Local', 'Learner', 'original-password')
+        Map request = rootSkillsService.requestPasswordReset(signupAddress)
+
+        then:
+        signup.statusCode == HttpStatus.OK
+        request.success
+        WaitFor.wait { greenMail.receivedMessages.length == 1 }
+
+        when:
+        EmailUtils.EmailRes message = EmailUtils.getEmail(greenMail)
+        UserToken token = passwordResetTokenRepo.findByUserIdAndType(email, PasswordManagementService.RESET_PW_TOKEN_TYPE)
+        Map result = rootSkillsService.wsHelper.rawPost('performPasswordReset',
+                [userId: signupAddress, password: 'changed-password', resetToken: token.token])
+
+        then:
+        message.recipients == [signupAddress]
+        result.success
+        login(signupAddress, 'changed-password').statusCode == HttpStatus.OK
+
+        cleanup:
+        Locale.setDefault(originalLocale)
     }
 
     @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
@@ -294,7 +423,7 @@ class PasswordResetSpec extends DefaultIntSpec {
 
         WaitFor.wait { greenMail.getReceivedMessages().length > 0 }
         def email = EmailUtils.getEmail(greenMail, 0)
-        def match = email.html =~ /href=".*\/reset-password\/([^"]+)"/
+        def match = email.html =~ /href=".*\/reset-password#([^"]+)"/
         String token = match[0][1]
 
         when:
@@ -361,7 +490,7 @@ class PasswordResetSpec extends DefaultIntSpec {
 
         WaitFor.wait { greenMail.getReceivedMessages().length > 0 }
         def email = EmailUtils.getEmail(greenMail, 0)
-        def match = email.html =~ /href=".*\/reset-password\/([^"]+)"/
+        def match = email.html =~ /href=".*\/reset-password#([^"]+)"/
         String token = match[0][1]
         Thread.currentThread().sleep(500) //wait for token to become invalid
 

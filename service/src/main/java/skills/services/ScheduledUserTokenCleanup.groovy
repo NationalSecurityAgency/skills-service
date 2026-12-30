@@ -22,6 +22,7 @@ import org.springframework.context.annotation.Conditional
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import skills.auth.SecurityMode
+import skills.storage.repos.PendingFormSignupRepo
 
 @Conditional(SecurityMode.FormAuth)
 @Component
@@ -34,10 +35,14 @@ class ScheduledUserTokenCleanup {
     @Autowired
     PasswordManagementService passwordMangementService
 
+    @Autowired
+    PendingFormSignupRepo pendingSignupRepo
+
     @Scheduled(cron='#{"${skills.config.cleanupExpiredTokensSchedule:0 0 0 * * *}"}')
     void cleanupExpiredTokens(){
         Date cleanupDate = new Date() - expirationGracePeriod
-        log.info("removing all user_tokens that have expired before [${cleanupDate}]")
+        log.info('Removing account tokens that expired before [{}]', cleanupDate)
         passwordMangementService.deleteTokensOlderThan(cleanupDate)
+        pendingSignupRepo.deleteExpired(cleanupDate)
     }
 }

@@ -17,7 +17,6 @@ package skills.services
 
 import callStack.profiler.Profile
 import groovy.util.logging.Slf4j
-import org.apache.commons.lang3.StringUtils
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.data.domain.PageRequest
@@ -222,7 +221,7 @@ class AccessSettingsStorageService {
         UserRole userRole = addUserRoleInternal(userId, null, RoleName.ROLE_SUPER_DUPER_USER)
         inceptionProjectService.createInceptionAndAssignUser(userId)
 
-        UserAttrs userAttrs = userAttrsRepo.findByUserIdIgnoreCase(userId.toLowerCase())
+        UserAttrs userAttrs = userAttrsRepo.findByUserIdIgnoreCase(userId.toLowerCase(Locale.ROOT))
         String userIdForDisplay = userAttrs?.userIdForDisplay ?: userId
         saveUserRoleActions(userId, RoleName.ROLE_SUPER_DUPER_USER, DashboardAction.Create)
         return convert(userRole)
@@ -230,7 +229,7 @@ class AccessSettingsStorageService {
 
     @Transactional
     void deleteRoot(String userId) {
-        userId = userId?.toLowerCase()
+        userId = userId?.toLowerCase(Locale.ROOT)
         deleteUserRoleInternal(userId, null, RoleName.ROLE_SUPER_DUPER_USER)
 
         inceptionProjectService.removeUser(userId)
@@ -245,7 +244,7 @@ class AccessSettingsStorageService {
 
     @Profile
     void saveUserRoleActions(String userId, RoleName roleName, DashboardAction action) {
-        UserAttrs userAttrs = userAttrsRepo.findByUserIdIgnoreCase(userId.toLowerCase())
+        UserAttrs userAttrs = userAttrsRepo.findByUserIdIgnoreCase(userId.toLowerCase(Locale.ROOT))
         String userIdForDisplay = userAttrs?.userIdForDisplay ?: userId
         userActionsHistoryService.saveUserAction(new UserActionInfo(
                 action: action, item: DashboardItem.UserRole,
@@ -259,9 +258,9 @@ class AccessSettingsStorageService {
 
     @Transactional()
     void deleteUserRole(String userId, String projectId, RoleName roleName, boolean saveUserAction = false, boolean canDeleteSelf = false) {
-        userId = userId?.toLowerCase()
+        userId = userId?.toLowerCase(Locale.ROOT)
         boolean isPrivateProjRole = roleName == RoleName.ROLE_PRIVATE_PROJECT_USER
-        if (userId != userInfoService.getCurrentUser().username.toLowerCase() || isPrivateProjRole || canDeleteSelf) {
+        if (userId != userInfoService.getCurrentUser().username.toLowerCase(Locale.ROOT) || isPrivateProjRole || canDeleteSelf) {
             deleteUserRoleInternal(userId, projectId, roleName)
             if (isPrivateProjRole) {
                 additionalCleanupForPrivateProjectUserRole(userId, projectId)
@@ -335,7 +334,7 @@ class AccessSettingsStorageService {
     ]
     private UserRole addUserRoleInternal(String userId, String projectId, RoleName roleName, String adminGroupId = null) {
         log.debug('Creating user-role for ID [{}] and role [{}] on project [{}]', userId, roleName, projectId)
-        String userIdLower = userId?.toLowerCase()
+        String userIdLower = userId?.toLowerCase(Locale.ROOT)
         User user = userRepository.findByUserId(userIdLower)
         if (user) {
             UserRole userRole = new UserRole(userRefId: user.id, userId: userIdLower, roleName: roleName, projectId: projectId, adminGroupId: adminGroupId)
@@ -391,7 +390,7 @@ class AccessSettingsStorageService {
 
     UserRole addQuizDefUserRoleForUser(String userId, String quizId, RoleName roleName, String adminGroupId = null) {
         log.debug('Creating quiz id user-role for ID [{}] and role [{}] on quiz [{}]', userId, roleName, quizId, adminGroupId)
-        String userIdLower = userId?.toLowerCase()
+        String userIdLower = userId?.toLowerCase(Locale.ROOT)
         User user = userRepository.findByUserId(userIdLower)
         if (user) {
             if (!userCommunityService.isUserCommunityMember(userIdLower) && userCommunityService.isUserCommunityOnlyQuiz(quizId)) {
@@ -431,7 +430,7 @@ class AccessSettingsStorageService {
 
     UserRole addGlobalBadgeAdminUserRoleForUser(String userId, String globalBadgeId, RoleName roleName, String adminGroupId = null) {
         log.debug('Creating global badge id user-role for ID [{}] and role [{}] on global badge [{}]', userId, roleName, globalBadgeId, adminGroupId)
-        String userIdLower = userId?.toLowerCase()
+        String userIdLower = userId?.toLowerCase(Locale.ROOT)
         User user = userRepository.findByUserId(userIdLower)
         if (user) {
             if (!userCommunityService.isUserCommunityMember(userIdLower) && userCommunityService.isUserCommunityOnlyGlobalBadge(globalBadgeId)) {
@@ -463,7 +462,7 @@ class AccessSettingsStorageService {
 
     UserRole addAdminGroupDefUserRoleForUser(String userId, String adminGroupId, RoleName roleName) {
         log.debug('Creating admin group user-role for ID [{}] and role [{}] on admin group [{}]', userId, roleName, adminGroupId)
-        String userIdLower = userId?.toLowerCase()
+        String userIdLower = userId?.toLowerCase(Locale.ROOT)
         User user = userRepository.findByUserId(userIdLower)
         if (user) {
             UserRole userRole = new UserRole(userRefId: user.id, userId: userIdLower, roleName: roleName, adminGroupId: adminGroupId)
@@ -583,9 +582,8 @@ class AccessSettingsStorageService {
                 exception.errorCode = ErrorCode.UserAlreadyExists
                 throw exception
             }
-            // updating an existing user
-            log.debug("Updating existing app user for ID [{}], DN [{}]", userInfo.username, userInfo.userDn)
-            updateUser(userInfo, user)
+            // Profile updates must not write back a password loaded before a concurrent reset.
+            log.debug("Updating profile for existing app user [{}], DN [{}]", userInfo.username, userInfo.userDn)
         } else {
             // create new user with APP_USER role
             log.debug("Creating new app user for ID [{}], DN [{}]", userInfo.username, userInfo.userDn)
@@ -690,17 +688,6 @@ class AccessSettingsStorageService {
         userRoleRepository.saveAll(roles)
 
         return user
-    }
-
-    @Profile
-    private void updateUser(UserInfo userInfo, User user) {
-        if ( !user.userId?.equalsIgnoreCase(userInfo.username) ||
-                (!(user.password == null && userInfo?.password == null) && !user.password?.equalsIgnoreCase(userInfo?.password))) {
-            user.userId = userInfo.username?.toLowerCase()
-            //don't overwrite an existing password with blank
-            user.password = StringUtils.defaultIfBlank(userInfo.password, user.password)
-            userRepository.save(user)
-        }
     }
 
     private List<UserRole> getRoles(UserInfo userInfo) {

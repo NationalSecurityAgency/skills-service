@@ -278,6 +278,7 @@ class SkillApprovalHistorySpecs extends DefaultIntSpec {
         then:
         approvalsHistoryUser1.totalCount == 1
         approvalsHistoryUser1.count == 1
+        approvalsHistoryUser1.data.collect { it.userId } == ['user2']
         approvalsHistoryUser1.data.collect { it.userIdForDisplay } == [users[1]]
 
         approvalsHistoryUser2.totalCount == 1

@@ -18,6 +18,9 @@ package skills.logging
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
+import org.springframework.web.client.RestTemplate
 import skills.SpringBootApp
 import skills.intTests.utils.DefaultIntSpec
 import skills.intTests.utils.SkillsServiceFactory
@@ -47,6 +50,36 @@ class AccessLogToStdoutIT extends DefaultIntSpec {
         }
 
         cleanup: "restore original System.out"
+        System.setOut(originalOut)
+    }
+
+    @IgnoreIf({ env['SPRING_PROFILES_ACTIVE'] == 'pki' })
+    def 'email authentication pages are not cached, sent as referrers, or logged'() {
+        PrintStream originalOut = System.out
+        ByteArrayOutputStream output = new ByteArrayOutputStream()
+        System.setOut(new PrintStream(output))
+        RestTemplate client = new RestTemplate()
+
+        when:
+        ResponseEntity<String> resetPage = client.getForEntity("http://localhost:${localPort}/reset-password/retired-reset-fixture", String)
+        ResponseEntity<String> signupPage = client.getForEntity("http://localhost:${localPort}/verify-email/retired-signup-fixture", String)
+        skillsService.getAvailableMyProjects()
+
+        then:
+        resetPage.statusCode == HttpStatus.OK
+        signupPage.statusCode == HttpStatus.OK
+        [resetPage, signupPage].each { ResponseEntity<String> page ->
+            assert page.headers.cacheControl.contains('no-store')
+            assert page.headers.getFirst('Referrer-Policy') == 'no-referrer'
+        }
+        new PollingConditions(timeout: 5).eventually {
+            String logs = output.toString()
+            assert logs.contains('GET /api/availableForMyProjects')
+            assert !logs.contains('retired-reset-fixture')
+            assert !logs.contains('retired-signup-fixture')
+        }
+
+        cleanup:
         System.setOut(originalOut)
     }
 }
