@@ -221,6 +221,7 @@ class ConcurrencySpecs extends DefaultIntSpec {
     def "do not create duplicate global badges"() {
         int numThreads = 5
         int numberBadges = 25
+        AtomicInteger successfulCreations = new AtomicInteger()
 
         when:
         List<Thread> threads = (1..numThreads).collect { int threadNum ->
@@ -232,18 +233,21 @@ class ConcurrencySpecs extends DefaultIntSpec {
                         badge.name = uppperCaseOneChar(badge.name, threadNum)
 
                         skillsService.createGlobalBadge(badge)
+                        successfulCreations.incrementAndGet()
                     } catch (SkillsClientException e) {
-                        // should throw dup projects, that's what we are trying to break
+                        // Only the first create for each badge should succeed.
                     }
                 }
             }
         }
-        threads.each {
-            it.join(5000)
+        threads.each { Thread thread ->
+            thread.join(60_000)
+            assert !thread.alive
         }
 
         List<SkillDef> badges = skillDefRepo.findAllByProjectIdAndType(null, SkillDef.ContainerType.GlobalBadge)
         then:
+        successfulCreations.get() == numberBadges
         badges.collect({ it.skillId.toLowerCase() }).sort() == badges.collect({
             it.skillId.toLowerCase()
         }).unique().sort()

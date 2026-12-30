@@ -36,7 +36,7 @@ import NewSoftwareVersion from '@/components/header/NewSoftwareVersion.vue'
 import {usePageVisitService} from '@/components/utils/services/UsePageVisitService.js'
 import DashboardFooter from '@/components/header/DashboardFooter.vue'
 import {useUserAgreementInterceptor} from '@/interceptors/UseUserAgreementInterceptor.js'
-import PkiAppBootstrap from '@/components/access/PkiAppBootstrap.vue'
+import AuthenticatedAppBootstrap from '@/components/access/PkiAppBootstrap.vue'
 import ScrollToTop from '@/common-components/utilities/ScrollToTop.vue'
 import {useUserPreferences} from "@/stores/UseUserPreferences.js";
 import {useMatomoSupport} from "@/stores/UseMatomoSupport.js";
@@ -137,7 +137,9 @@ const notSkillsClient = computed(() => !skillsDisplayInfo.isSkillsClientPath())
 const showHeader = computed(() => notSkillsClient.value && authState.isAuthenticated)
 const isPkiAndNeedsToBootstrap = computed(() => appConfig.isPkiAuthenticated && appConfig.needToBootstrap)
 const isSAML2AndNeedsToBootstrap = computed(() => appConfig.isSAML2Authenticated && appConfig.needToBootstrap)
-const inBootstrapMode = computed(() => ((isPkiAndNeedsToBootstrap.value || isSAML2AndNeedsToBootstrap.value) && notSkillsClient.value))
+const isOAuthOnlyAndNeedsToBootstrap = computed(() => appConfig.oAuthOnly && authState.isAuthenticated && appConfig.needToBootstrap)
+const inBootstrapMode = computed(() => notSkillsClient.value &&
+  (isPkiAndNeedsToBootstrap.value || isSAML2AndNeedsToBootstrap.value || isOAuthOnlyAndNeedsToBootstrap.value))
 const isCustomizableHeader = computed(() => notSkillsClient.value && !isLoadingApp.value && !inBootstrapMode.value)
 const isDashboardFooter = computed(() => notSkillsClient.value && !isLoadingApp.value && !inBootstrapMode.value)
 </script>
@@ -159,7 +161,7 @@ const isDashboardFooter = computed(() => notSkillsClient.value && !isLoadingApp.
           </div>
         </div>
         <div v-else class="m-0">
-          <pki-app-bootstrap v-if="inBootstrapMode" role="region"/>
+          <authenticated-app-bootstrap v-if="inBootstrapMode" role="region"/>
 
           <div v-if="!inBootstrapMode" class="overall-container">
             <new-software-version  />

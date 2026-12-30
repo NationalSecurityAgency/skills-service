@@ -30,7 +30,8 @@ interface SettingRepo extends CrudRepository<Setting, Integer> {
 
     // A scalar recheck observes state changes even when a worker has cached the Setting entity.
     @Nullable
-    @Query('''select s.value from Setting s where lower(s.projectId) = lower(?1)
+    @Query('''select s.value from Setting s
+        where s.projectId = (select p.projectId from ProjDef p where upper(p.projectId) = upper(?1))
         and s.setting = ?2 and s.type = 'Project'
         and s.userRefId is null and s.settingGroup is null''')
     String findProjectSettingValue(String projectId, String setting)
@@ -120,7 +121,7 @@ interface SettingRepo extends CrudRepository<Setting, Integer> {
     void deleteBySettingAndType(String setting, Setting.SettingType type)
 
     @Modifying
-    @Query("delete from Setting  s where lower(s.projectId) = lower(?1) and lower(s.setting) = lower(?2) and s.type = 'Project' and s.userRefId is null")
+    @Query("delete from Setting s where s.projectId = ?1 and lower(s.setting) = lower(?2) and s.type = 'Project' and s.userRefId is null")
     void deleteProjectSetting(String projectId, String setting)
 
     @Modifying

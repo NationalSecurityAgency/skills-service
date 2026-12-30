@@ -53,6 +53,8 @@ class SkillsHttpSessionSecurityContextRepository extends HttpSessionSecurityCont
     @Autowired
     skills.auth.UserAuthService userAuthService
 
+    boolean oAuthOnly
+
     private NullSecurityContextRepository nullSecurityContextRepository = new NullSecurityContextRepository()
 
     @Override
@@ -92,6 +94,13 @@ class SkillsHttpSessionSecurityContextRepository extends HttpSessionSecurityCont
     }
 
     private Authentication convertAuthentication(Authentication auth, HttpServletRequest request) {
+        // Profile updates can save a converted OAuth session with its original OAuth authentication as credentials.
+        if (oAuthOnly && auth instanceof UsernamePasswordAuthenticationToken &&
+                !(auth.credentials instanceof OAuth2AuthenticationToken)) {
+            log.debug('Rejected stored password authentication in OAuth-only mode')
+            request.getSession(false)?.invalidate()
+            return null
+        }
         try {
             return convertAuthentication(auth)
         } catch (OAuth2AuthenticationException e) {

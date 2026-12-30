@@ -95,9 +95,7 @@ class CreateAccountController {
     @Conditional(SecurityMode.FormAuth)
     @PutMapping("createAccount")
     RequestResult createAppUser(@RequestBody SignupRequest signup) {
-        if (oAuthOnly || authMode == AuthMode.PKI) {
-            throw new SkillException("Username/Password account creation is disabled for this installation of the SkillTree", null, null, ErrorCode.AccessDenied)
-        }
+        requirePasswordSignupAllowed()
         if (verifyEmailAddresses) {
             SkillsValidator.isTrue(VerifiedFormSignupService.isSignupEmail(signup.email),
                     'A single valid email address is required for signup')
@@ -131,10 +129,17 @@ class CreateAccountController {
     @Conditional(SecurityMode.FormAuth)
     @PutMapping("createRootAccount")
     void createRootUser(@RequestBody SignupRequest signup, HttpServletRequest request, HttpServletResponse response) {
+        requirePasswordSignupAllowed()
         UserInfo userInfo = toUserInfo(signup)
         prepareUser(userInfo)
         userInfo = userAuthService.createFirstRoot(userInfo)
         autoLoginService.autologin(userInfo, signup.password, request, response)
+    }
+
+    private void requirePasswordSignupAllowed() {
+        if (oAuthOnly || authMode == AuthMode.PKI) {
+            throw new SkillException("Username/Password account creation is disabled for this installation of the SkillTree", null, null, ErrorCode.AccessDenied)
+        }
     }
 
     private UserInfo toUserInfo(SignupRequest signup) {
@@ -171,10 +176,10 @@ class CreateAccountController {
         userInfo.username = normalizeLocalUserId(userInfo.username)
     }
 
-    // used only for OAuth and PKI
+    // Used for first-root setup after OAuth, SAML, or PKI authentication.
     @RequestMapping(value = "/grantFirstRoot", method = [RequestMethod.POST, RequestMethod.PUT])
     void grantFirstRoot(HttpServletRequest request) {
-        SkillsValidator.isNotNull(request.getUserPrincipal(), 'Granting the first root user is only available in SAML & PKI modes, but it looks like the request was not made by an authenticated account!')
+        SkillsValidator.isNotNull(request.getUserPrincipal(), 'Granting the first root user requires an authenticated account.')
         userAuthService.grantFirstRoot(request.getUserPrincipal().name)
     }
 

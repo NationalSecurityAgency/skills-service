@@ -30,6 +30,7 @@ import java.text.SimpleDateFormat
 import groovy.util.logging.Slf4j
 import jakarta.annotation.PostConstruct
 import jakarta.servlet.http.HttpServletRequest
+import org.apache.commons.lang3.StringUtils
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageRequest
@@ -103,8 +104,8 @@ class UserActionsHistoryService {
         String attributesJson = info.actionAttributes ? mapper.writeValueAsString(info.actionAttributes) : null
         AdminAttribution attribution = AuthUtils.servletRequest?.getAttribute(AdminAttribution.REQUEST_ATTRIBUTE) as AdminAttribution
         boolean attributed = attribution && (
-                (attribution.projectId && info.projectId?.equalsIgnoreCase(attribution.projectId)) ||
-                (attribution.quizId && info.quizId?.equalsIgnoreCase(attribution.quizId)))
+                AuthUtils.matchesResourceId(attribution.projectId, info.projectId) ||
+                AuthUtils.matchesResourceId(attribution.quizId, info.quizId))
         if (attributed) {
             // Serialize first to copy maps/beans and retain the existing sensitive-field filtering.
             // This field is server-owned and must never be taken from action attributes supplied by a caller.
@@ -147,7 +148,7 @@ class UserActionsHistoryService {
         String itemIdFilterQuery = itemIdFilter ? '%' + itemIdFilter.toLowerCase() + '%' : null
         String itemIdFilterQueryNotProvided = itemIdFilter ? "false" : "true"
         Page<UserActionsHistoryRepo.UserActionsPreview> userActionsPreviewFromDB = userActionsHistoryRepo.getActions(
-                projectId?.toLowerCase(), quizId?.toLowerCase(),
+                projectId, quizId, asciiScopeKey(projectId), asciiScopeKey(quizId),
                 projectIdFilterQuery, projectIdFilterQueryNotProvided,
                 itemFilter,
                 userFilterQuery, userFilterQueryNotProvided,
@@ -180,21 +181,20 @@ class UserActionsHistoryService {
     }
 
     Map getActionAttributes(Long id, String assertThisProjectId = null, String assertThisQuizId = null) {
-        Optional<UserActionsHistory> optional = userActionsHistoryRepo.findById(id)
+        boolean scoped = assertThisProjectId || assertThisQuizId
+        Optional<UserActionsHistory> optional = scoped ? userActionsHistoryRepo.findActionInScope(
+                id, assertThisProjectId, assertThisQuizId, asciiScopeKey(assertThisProjectId), asciiScopeKey(assertThisQuizId)) :
+                userActionsHistoryRepo.findById(id)
         if (optional.empty) {
+            if (scoped && userActionsHistoryRepo.existsById(id)) {
+                if (assertThisProjectId) {
+                    throw new SkillException("UserActionsHistory id [${id}] does not belong to project [${assertThisProjectId}]", assertThisProjectId, null, ErrorCode.AccessDenied)
+                }
+                throw new SkillQuizException("UserActionsHistory id [${id}] does not belong to quiz [${assertThisQuizId}]", assertThisQuizId, ErrorCode.AccessDenied)
+            }
             throw new SkillException("Failed to locate UserActionsHistory by id [${id}]");
         }
         UserActionsHistory userActionsHistory = optional.get()
-
-        if (assertThisProjectId
-                && (!userActionsHistory.projectId || !userActionsHistory.projectId.equalsIgnoreCase(assertThisProjectId))) {
-           throw new SkillException("UserActionsHistory id [${id}] does not belong to project [${assertThisProjectId}]", assertThisProjectId, null, ErrorCode.AccessDenied);
-        }
-
-        if (assertThisQuizId
-                && (!userActionsHistory.quizId || !userActionsHistory.quizId.equalsIgnoreCase(assertThisQuizId))) {
-            throw new SkillQuizException("UserActionsHistory id [${id}] does not belong to quiz [${assertThisQuizId}]", assertThisQuizId, ErrorCode.AccessDenied);
-        }
 
         if (!userActionsHistory.actionAttributes) {
             return new HashMap<>()
@@ -204,15 +204,19 @@ class UserActionsHistoryService {
     }
 
     DashboardUserActionsFilterOptions getUserActionsFilterOptions(String projectId = null, String quizId = null) {
-        String projectIdFilter = projectId ? projectId.toLowerCase() : null
-        String quizIdFilter = quizId ? quizId.toLowerCase() : null
-        List<DashboardAction> dashboardActions = userActionsHistoryRepo.findDistinctDashboardActions(projectIdFilter, quizIdFilter)
-        List<DashboardItem> dashboardItems = userActionsHistoryRepo.findDistinctDashboardItems(projectIdFilter, quizIdFilter)
+        String asciiProjectId = asciiScopeKey(projectId)
+        String asciiQuizId = asciiScopeKey(quizId)
+        List<DashboardAction> dashboardActions = userActionsHistoryRepo.findDistinctDashboardActions(projectId, quizId, asciiProjectId, asciiQuizId)
+        List<DashboardItem> dashboardItems = userActionsHistoryRepo.findDistinctDashboardItems(projectId, quizId, asciiProjectId, asciiQuizId)
 
         return new DashboardUserActionsFilterOptions(
                 actionFilterOptions: dashboardActions.collect { it.toString() },
                 itemFilterOptions: dashboardItems.collect { it.toString() }
         )
+    }
+
+    private static String asciiScopeKey(String id) {
+        return StringUtils.isAsciiPrintable(id) ? id?.toLowerCase(Locale.ROOT) : null
     }
 
     int handleProjectIdChange(String prevProjId, String newProjId) {
@@ -230,7 +234,7 @@ class UserActionsHistoryService {
         HttpServletRequest request = AuthUtils.servletRequest
         AdminAttribution attribution = request?.getAttribute(AdminAttribution.REQUEST_ATTRIBUTE) as AdminAttribution
         String validatedId = quiz ? attribution?.quizId : attribution?.projectId
-        if (validatedId?.equalsIgnoreCase(previousId)) {
+        if (AuthUtils.matchesResourceId(validatedId, previousId)) {
             // Preserve attribution for all subsequent history writes for this same renamed resource.
             request.setAttribute(AdminAttribution.REQUEST_ATTRIBUTE, new AdminAttribution(
                     actingUserId: attribution.actingUserId,

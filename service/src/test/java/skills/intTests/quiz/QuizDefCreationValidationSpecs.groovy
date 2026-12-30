@@ -99,6 +99,51 @@ class QuizDefCreationValidationSpecs extends DefaultIntSpec {
         skillsClientException.message.contains("Quiz with id [TestQuiz1] already exists")
     }
 
+    def 'editing a quiz cannot reuse another quiz name with different casing'() {
+        Map firstQuiz = QuizDefFactory.createQuiz(1) + [name: 'Safety Training']
+        Map secondQuiz = QuizDefFactory.createQuiz(2) + [name: 'Equipment Training']
+        skillsService.createQuizDef(firstQuiz)
+        skillsService.createQuizDef(secondQuiz)
+
+        when:
+        skillsService.createQuizDef(secondQuiz + [name: 'safety training'], secondQuiz.quizId)
+
+        then:
+        SkillsClientException error = thrown()
+        error.res.body.errorCode == 'ConstraintViolation'
+        error.res.body.explanation.contains('Quiz with name [safety training] already exists')
+        skillsService.getQuizDef(firstQuiz.quizId).name == 'Safety Training'
+        skillsService.getQuizDef(secondQuiz.quizId).name == 'Equipment Training'
+
+        when:
+        skillsService.createQuizDef(secondQuiz + [name: 'equipment training'], secondQuiz.quizId)
+
+        then:
+        skillsService.getQuizDef(secondQuiz.quizId).name == 'equipment training'
+    }
+
+    def 'copying a quiz cannot reuse the #existingQuiz name with different casing'() {
+        Map source = QuizDefFactory.createQuiz(1) + [name: 'Safety Training']
+        Map other = QuizDefFactory.createQuiz(2) + [name: 'Equipment Training']
+        Map destination = QuizDefFactory.createQuiz(3) + [name: duplicateName]
+        skillsService.createQuizDef(source)
+        skillsService.createQuizDef(other)
+
+        when:
+        skillsService.copyQuiz(source.quizId, destination)
+
+        then:
+        SkillsClientException error = thrown()
+        error.res.body.errorCode == 'ConstraintViolation'
+        error.res.body.explanation.contains("Quiz with name [${duplicateName}] already exists")
+        skillsService.getQuizDefs()*.quizId.toSet() == [source.quizId, other.quizId].toSet()
+
+        where:
+        existingQuiz | duplicateName
+        'source'     | 'safety training'
+        'other quiz' | 'equipment training'
+    }
+
     def "only 1k quizzes per admin are allowed"() {
         1000.times {
             def quiz = QuizDefFactory.createQuiz(it)

@@ -33,8 +33,8 @@ interface AttachmentRepo extends CrudRepository<Attachment, Integer> {
     @Query(value = '''select exists (
             select 1
             from attachments attachment
-            join skill_definition source on lower(source.project_id) = lower(attachment.project_id)
-                and lower(source.skill_id) = lower(attachment.skill_id) and source.type = 'Skill'
+            join skill_definition source on source.project_id = attachment.project_id
+                and source.skill_id = attachment.skill_id and source.type = 'Skill'
             join skill_definition imported on imported.copied_from_skill_ref = source.id
                 and imported.copied_from_project_id = source.project_id
             join skill_attributes_definition media on media.skill_ref_id = source.id
@@ -50,8 +50,8 @@ interface AttachmentRepo extends CrudRepository<Attachment, Integer> {
     @Nullable
     @Query(value = '''select distinct source.id
             from attachments attachment
-            join skill_definition source on lower(source.project_id) = lower(attachment.project_id)
-                and lower(source.skill_id) = lower(attachment.skill_id) and source.type = 'Skill'
+            join skill_definition source on source.project_id = attachment.project_id
+                and source.skill_id = attachment.skill_id and source.type = 'Skill'
             join skill_attributes_definition slides on slides.skill_ref_id = source.id and slides.type = 'Slides'
             where attachment.uuid = :uuid
                 and slides.attributes ->> 'internallyHostedAttachmentUuid' = attachment.uuid
@@ -60,8 +60,8 @@ interface AttachmentRepo extends CrudRepository<Attachment, Integer> {
 
     @Query(value = '''select distinct skill.id
             from attachments attachment
-            join skill_definition source on lower(source.project_id) = lower(attachment.project_id)
-                and lower(source.skill_id) = lower(attachment.skill_id) and source.type = 'Skill'
+            join skill_definition source on source.project_id = attachment.project_id
+                and source.skill_id = attachment.skill_id and source.type = 'Skill'
             join skill_definition skill on (skill.id = source.id or skill.copied_from_skill_ref = source.id)
                 and skill.type = 'Skill' and skill.enabled = 'true'
             where attachment.uuid = :uuid

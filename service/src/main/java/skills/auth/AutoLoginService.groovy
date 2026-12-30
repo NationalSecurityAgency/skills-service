@@ -47,8 +47,11 @@ class AutoLoginService {
 
     @PostConstruct
     void init() {
-        if (formSecurityFilterChain) {
-            autoLoginProcessor = new AutoLoginProcessor(formSecurityFilterChain.getFilters().find { it.class == UsernamePasswordAuthenticationFilter }, securityContextRepository)
+        UsernamePasswordAuthenticationFilter passwordFilter = formSecurityFilterChain.getFilters().find {
+            it instanceof UsernamePasswordAuthenticationFilter
+        } as UsernamePasswordAuthenticationFilter
+        if (passwordFilter) {
+            autoLoginProcessor = new AutoLoginProcessor(passwordFilter, securityContextRepository)
         }
     }
 

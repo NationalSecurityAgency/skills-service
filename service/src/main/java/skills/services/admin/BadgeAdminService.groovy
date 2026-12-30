@@ -141,12 +141,21 @@ class BadgeAdminService {
             lockingService.lockGlobalBadges()
         }
 
-        SkillDefWithExtra skillDefinition = skillDefWithExtraRepo.findByProjectIdAndSkillIdIgnoreCaseAndType(projectId, originalBadgeId, type)
+        SkillDefWithExtra skillDefinition = originalBadgeId ?
+                skillDefWithExtraRepo.findByProjectIdAndSkillIdIgnoreCaseAndType(projectId, originalBadgeId, type) : null
 
-        if (!skillDefinition || !skillDefinition.skillId.equalsIgnoreCase(badgeRequest.badgeId)) {
+        final boolean isGlobalBadge = type == SkillDef.ContainerType.GlobalBadge
+        final boolean isEdit = skillDefinition
+        final boolean isIdUpdate = isEdit && (isGlobalBadge ? skillDefinition.skillId != badgeRequest.badgeId :
+                !skillDefinition.skillId.equalsIgnoreCase(badgeRequest.badgeId))
+        if (!isEdit || isIdUpdate) {
+            if (isGlobalBadge) {
+                IdFormatValidator.validateAsciiId(badgeRequest.badgeId, 'Global Badge ID')
+            }
             SkillDef idExists = skillDefRepo.findByProjectIdAndSkillIdIgnoreCaseAndType(projectId, badgeRequest.badgeId, type)
-            if (idExists) {
-                throw new SkillException("Badge with id [${badgeRequest.badgeId}] already exists! Sorry!", projectId, null, ErrorCode.ConstraintViolation)
+            if (idExists && idExists.id != skillDefinition?.id) {
+                String badgeType = isGlobalBadge ? 'Global Badge' : 'Badge'
+                throw new SkillException("${badgeType} with id [${badgeRequest.badgeId}] already exists! Sorry!", projectId, null, ErrorCode.ConstraintViolation)
             }
         }
         if (!skillDefinition || !skillDefinition.name.equalsIgnoreCase(badgeRequest.name)) {
@@ -157,9 +166,6 @@ class BadgeAdminService {
         }
 
         boolean identifyEligibleUsers = false
-        final boolean isEdit = skillDefinition
-        final boolean isIdUpdate = skillDefinition && !skillDefinition.skillId.equalsIgnoreCase(badgeRequest.badgeId)
-        final boolean isGlobalBadge = type == SkillDef.ContainerType.GlobalBadge
         final boolean wasDraft = skillDefinition?.enabled != null && !Boolean.valueOf(skillDefinition.enabled)
         String previousBadgeId = isEdit ? skillDefinition.skillId : null;
 
@@ -220,7 +226,7 @@ class BadgeAdminService {
             accessSettingsStorageService.addGlobalBadgeAdminUserRoleForUser(userId, savedSkill.skillId, RoleName.ROLE_GLOBAL_BADGE_ADMIN)
         }
         if (savedSkill && isGlobalBadge && isEdit && isIdUpdate) {
-            accessSettingsStorageService.updateGlobalBadgeIdForBadgeAdmins(originalBadgeId, savedSkill.skillId)
+            accessSettingsStorageService.updateGlobalBadgeIdForBadgeAdmins(previousBadgeId, savedSkill.skillId)
             userAchievedRepo.updateSkillIdForSkillRefId(savedSkill.skillId, savedSkill.id)
         }
 

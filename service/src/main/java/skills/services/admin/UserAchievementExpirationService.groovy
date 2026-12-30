@@ -693,7 +693,7 @@ class UserAchievementExpirationService {
             List<UserRole> userRoles = userRoleRepo.findAllByUserId(userId?.toLowerCase())
             boolean isAuthorized = userRoles.any { UserRole role ->
                 role.roleName == RoleName.ROLE_SUPER_DUPER_USER ||
-                        (projectId.equalsIgnoreCase(role.projectId) &&
+                        (projectId == role.projectId &&
                                 role.roleName in [RoleName.ROLE_PRIVATE_PROJECT_USER, RoleName.ROLE_PROJECT_ADMIN, RoleName.ROLE_PROJECT_APPROVER])
             }
             if (!isAuthorized) {

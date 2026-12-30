@@ -20,6 +20,7 @@ import groovy.util.logging.Slf4j
 
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
+import org.apache.commons.lang3.StringUtils
 import org.springframework.http.HttpMethod
 import org.springframework.security.access.AccessDeniedException
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher
@@ -151,6 +152,14 @@ class AuthUtils {
 
     static String getGlobalBadgeIdFromPath(String servletPath) {
         return getIdFromServletPath(servletPath, GLOBAL_BADGE_ID_PATTERN, "globalBadgeId")
+    }
+
+    static boolean matchesResourceId(String requestedId, String roleId) {
+        // Unicode case folding can equate distinct stored IDs. Legacy Unicode IDs
+        // must match exactly; keep case-insensitive access for ASCII IDs.
+        return requestedId && roleId && (requestedId == roleId ||
+                (StringUtils.isAsciiPrintable(requestedId) && StringUtils.isAsciiPrintable(roleId) &&
+                        requestedId.equalsIgnoreCase(roleId)))
     }
 
     static RequestAttributes getRequestAttributes() {
@@ -287,7 +296,7 @@ class AuthUtils {
         }
 
         boolean isAllowedProject(UserRole userRole) {
-            return projectId && projectId.equalsIgnoreCase(userRole.projectId)
+            return matchesResourceId(projectId, userRole.projectId)
         }
 
         boolean isSupportedHttpMethod() {

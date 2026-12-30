@@ -23,6 +23,22 @@ import java.nio.charset.StandardCharsets
 
 class AuthUtilsSpec extends Specification {
 
+    def 'resource IDs ignore case only when both IDs are ASCII'() {
+        expect:
+        AuthUtils.matchesResourceId(requestedId, roleId) == allowed
+
+        where:
+        requestedId | roleId      | allowed
+        'Training1' | 'training1' | true
+        'Training1' | 'Training2' | false
+        'Caf\u00e9' | 'Caf\u00e9' | true
+        'Caf\u00e9' | 'CAF\u00c9' | false
+        'Cafe'      | 'Caf\u00e9' | false
+        ''          | ''          | false
+        null        | 'Training1' | false
+        'Training1' | null        | false
+    }
+
     def "protection uses the decoded application path with servlet path #servletPath and path info #pathInfo"() {
         MockHttpServletRequest request = new MockHttpServletRequest('GET', "${contextPath}${requestPath}")
         request.contextPath = contextPath

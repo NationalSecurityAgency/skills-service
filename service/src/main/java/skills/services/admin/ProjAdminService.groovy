@@ -157,8 +157,9 @@ class ProjAdminService {
         lockingService.lockProjects()
 
         ProjDefWithDescription projectDefinition = originalProjectId ? projDefWithDescriptionRepo.findByProjectIdIgnoreCase(originalProjectId) : null
-        if (!projectDefinition || !projectRequest.projectId.equalsIgnoreCase(originalProjectId)) {
-            serviceValidatorHelper.validateProjectIdDoesNotExist(projectRequest.projectId)
+        if (projectRequest.projectId != projectDefinition?.projectId) {
+            IdFormatValidator.validateAsciiId(projectRequest.projectId, 'Project ID', projectRequest.projectId)
+            serviceValidatorHelper.validateProjectIdDoesNotExist(projectRequest.projectId, projectDefinition?.id)
         }
         if (!projectDefinition || !projectRequest.name.equalsIgnoreCase(projectDefinition.name)) {
             serviceValidatorHelper.validateProjectNameDoesNotExist(projectRequest.name, projectRequest.projectId)
