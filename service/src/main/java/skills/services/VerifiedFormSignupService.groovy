@@ -176,7 +176,7 @@ class VerifiedFormSignupService {
         if (!existing) {
             return !userRepo.existsByUserIdIgnoreCase(email)
         }
-        return !existing.oidcIdentity && StringUtils.isNotBlank(existing.password) && attrs &&
+        return !existing.oauthIdentity && StringUtils.isNotBlank(existing.password) && attrs &&
                 !Boolean.parseBoolean(attrs.emailVerified) && isSignupEmail(attrs.email) &&
                 normalizeLocalUserId(attrs.email) == email
     }

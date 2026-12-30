@@ -146,6 +146,58 @@ class EmailVerificationIT extends DefaultIntSpec {
     }
 
     @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
+    def 'password reset requires a verified email when requesting and redeeming a reset token'() {
+        String email = getRandomUsers(1).first()
+        userAuthService.createUser(new UserInfo(username: email, email: email, emailVerified: false,
+                password: passwordEncoder.encode('original-password')))
+        RestTemplate client = new RestTemplate(errorHandler: new NoOpResponseErrorHandler())
+        HttpHeaders formHeaders = csrfHeaders(client)
+        formHeaders.contentType = MediaType.MULTIPART_FORM_DATA
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>()
+        form.add('userId', email)
+        HttpEntity<MultiValueMap<String, String>> resetRequest = new HttpEntity<>(form, formHeaders)
+        String requestUrl = "http://localhost:${localPort}/resetPassword"
+        String resetUrl = "http://localhost:${localPort}/performPasswordReset"
+        String tokenType = PasswordManagementService.RESET_PW_TOKEN_TYPE
+
+        when:
+        ResponseEntity<String> unverified = client.postForEntity(requestUrl, resetRequest, String)
+
+        then:
+        unverified.statusCode == HttpStatus.OK
+        tokenRepo.findByUserIdAndType(email, tokenType) == null
+
+        when:
+        UserAttrs attrs = userAttrsRepo.findByUserIdIgnoreCase(email)
+        attrs.emailVerified = 'true'
+        userAttrsRepo.save(attrs)
+        ResponseEntity<String> verified = client.postForEntity(requestUrl, resetRequest, String)
+        UserToken token = tokenRepo.findByUserIdAndType(email, tokenType)
+
+        then:
+        verified.statusCode == HttpStatus.OK
+        verified.body == unverified.body
+        token
+        WaitFor.wait { greenMail.getReceivedMessages().length == 1 }
+
+        when:
+        attrs.emailVerified = 'false'
+        userAttrsRepo.save(attrs)
+        HttpEntity<Map> reset = new HttpEntity<>([userId: email, resetToken: token.token, password: 'updated-password'], csrfHeaders(client))
+
+        then:
+        client.postForEntity(resetUrl, reset, String).statusCode == HttpStatus.BAD_REQUEST
+
+        when:
+        attrs.emailVerified = 'true'
+        userAttrsRepo.save(attrs)
+
+        then:
+        client.postForEntity(resetUrl, reset, String).statusCode == HttpStatus.OK
+        login(email, 'updated-password').statusCode == HttpStatus.OK
+    }
+
+    @IgnoreIf({ env["SPRING_PROFILES_ACTIVE"] == "pki" })
     def "account creation does not disclose whether an account exists"() {
         String existingEmail = 'existing@user.org'
         userAuthService.createUser(new UserInfo(username: existingEmail, email: existingEmail, firstName: 'Original', lastName: 'User',

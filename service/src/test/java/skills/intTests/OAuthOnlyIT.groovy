@@ -27,7 +27,6 @@ import org.springframework.mock.web.MockHttpSession
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.core.context.SecurityContextImpl
 import org.springframework.security.crypto.password.PasswordEncoder
-import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken
 import org.springframework.test.context.TestPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.MvcResult
@@ -37,7 +36,10 @@ import org.springframework.web.util.UriComponentsBuilder
 import org.springframework.web.util.UriUtils
 import skills.auth.UserAuthService
 import skills.auth.UserInfo
+import skills.auth.form.oauth2.OAuthUtils.AccountBinding
 import skills.intTests.utils.DefaultIntSpec
+import skills.storage.model.auth.User
+import skills.storage.repos.UserRepo
 import spock.lang.IgnoreIf
 
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson
@@ -74,6 +76,9 @@ class OAuthOnlyIT extends DefaultIntSpec {
 
     @Autowired
     UserAuthService userAuthService
+
+    @Autowired
+    UserRepo userRepo
 
     @Autowired
     PasswordEncoder passwordEncoder
@@ -138,10 +143,10 @@ class OAuthOnlyIT extends DefaultIntSpec {
 
         when:
         MockHttpSession session = signInWithOAuth(providerUsername)
+        String userId = getBoundUserId(session, providerUsername)
 
         then:
-        mvc.perform(get('/app/userInfo').session(session))
-                .andExpect(status().isOk()).andExpect(jsonPath('$.userId').value("${providerUsername}-gitlab".toString()))
+        userId ==~ /oauth-[0-9a-f]{64}-gitlab/
 
         when:
         mvc.perform(post('/grantFirstRoot').session(session).with(csrf())).andExpect(status().isOk())
@@ -159,16 +164,27 @@ class OAuthOnlyIT extends DefaultIntSpec {
 
         then: 'the converted session still authenticates as the same OAuth user'
         storedContext.authentication instanceof UsernamePasswordAuthenticationToken
-        storedContext.authentication.credentials instanceof OAuth2AuthenticationToken
+        storedContext.authentication.credentials instanceof AccountBinding
+        ((AccountBinding) storedContext.authentication.credentials).identity == userId
         mvc.perform(get('/app/userInfo').session(session))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath('$.userId').value("${providerUsername}-gitlab".toString()))
+                .andExpect(jsonPath('$.userId').value(userId))
                 .andExpect(jsonPath('$.first').value('Updated'))
+
+        when: 'the stored account binding is removed'
+        User account = userRepo.findByUserId(userId)
+        account.oauthIdentity = null
+        userRepo.save(account)
+
+        then: 'the existing OAuth-only session is no longer accepted'
+        mvc.perform(get('/root/isRoot').session(session)).andExpect(status().isUnauthorized())
+        session.invalid
     }
 
     def 'project client-credentials and learner-session tokens can access a project in OAuth-only mode'() {
         String providerUsername = getRandomUsers(1, false).first().toLowerCase(Locale.ROOT)
         MockHttpSession session = signInWithOAuth(providerUsername)
+        String userId = getBoundUserId(session, providerUsername)
         String projectId = 'TokenProject'
         String projectName = 'Token Project'
         mvc.perform(put('/app/projects/{id}', projectId).session(session).with(csrf())
@@ -180,7 +196,7 @@ class OAuthOnlyIT extends DefaultIntSpec {
         when:
         MvcResult projectGrant = mvc.perform(post('/oauth/token').with(httpBasic(projectId, clientSecret))
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED).param('grant_type', 'client_credentials')
-                .param('proxy_user', "${providerUsername}-gitlab".toString()))
+                .param('proxy_user', userId))
                 .andExpect(status().isOk()).andReturn()
         MvcResult learnerGrant = mvc.perform(get('/api/projects/{id}/token', projectId).session(session))
                 .andExpect(status().isOk()).andReturn()
@@ -196,12 +212,19 @@ class OAuthOnlyIT extends DefaultIntSpec {
         }
     }
 
+    private String getBoundUserId(MockHttpSession session, String providerUsername) {
+        MvcResult userInfo = mvc.perform(get('/app/userInfo').session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath('$.userIdForDisplay').value(providerUsername)).andReturn()
+        Map profile = new JsonSlurper().parseText(userInfo.response.contentAsString) as Map
+        return profile.userId as String
+    }
+
     private MockHttpSession signInWithOAuth(String providerUsername) {
         oauthProvider.stubFor(WireMock.post(urlEqualTo('/token')).willReturn(okJson('''
             {"access_token":"provider-access-token","token_type":"Bearer","expires_in":300}
         ''')))
         oauthProvider.stubFor(WireMock.get(urlEqualTo('/user')).willReturn(okJson(JsonOutput.toJson([
-                username: providerUsername, email: "${providerUsername}@example.org", name: 'Provider Learner',
+                id: 4215, username: providerUsername, email: "${providerUsername}@example.org", name: 'Provider Learner',
         ]))))
         MvcResult authorization = mvc.perform(get('/oauth2/authorization/gitlab'))
                 .andExpect(status().is3xxRedirection()).andReturn()

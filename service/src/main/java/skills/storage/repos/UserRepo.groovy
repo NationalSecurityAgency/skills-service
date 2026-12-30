@@ -28,15 +28,14 @@ interface UserRepo extends CrudRepository<User, Integer> {
     User findByUserId(String userId)
 
     @Nullable
-    User findByOidcIdentity(String oidcIdentity)
+    User findByOauthIdentity(String oauthIdentity)
 
-    boolean existsByUserIdAndOidcIdentity(String userId, String oidcIdentity)
-
-    boolean existsByUserIdAndOidcIdentityIsNullAndPasswordIsNull(String userId)
+    @Nullable
+    User findByUserIdAndOauthIdentity(String userId, String oauthIdentity)
 
     boolean existsByUserIdIgnoreCase(String userId)
 
     @Modifying
-    @Query("update User u set u.password = ?2 where u.id = ?1 and u.oidcIdentity is null and trim(u.password) <> ''")
+    @Query("update User u set u.password = ?2 where u.id = ?1 and u.oauthIdentity is null and trim(u.password) <> ''")
     int updateLocalPassword(Integer userRefId, String password)
 }

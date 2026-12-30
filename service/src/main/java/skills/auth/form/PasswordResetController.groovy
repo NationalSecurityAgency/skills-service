@@ -113,7 +113,7 @@ class PasswordResetController {
     }
 
     private boolean canResetPassword(User user) {
-        return user != null && !user.oidcIdentity && StringUtils.isNotBlank(user.password) &&
+        return user != null && !user.oauthIdentity && StringUtils.isNotBlank(user.password) &&
                 (!verifyEmailAddresses || Boolean.parseBoolean(userAttrsRepo.findUserAttrsByUserTableRefId(user.id)?.emailVerified))
     }
 }

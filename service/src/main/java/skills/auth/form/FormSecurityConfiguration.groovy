@@ -47,7 +47,6 @@ import org.springframework.stereotype.Component
 import skills.auth.PortalWebSecurityHelper
 import skills.auth.SecurityConfiguration
 import skills.auth.SecurityMode
-import skills.auth.UserAuthService
 import skills.auth.form.oauth2.OAuth2UserConverterService
 import skills.auth.form.oauth2.OAuthUtils
 
@@ -152,10 +151,10 @@ class FormSecurityConfiguration {
     }
 
     @Bean
-    SecurityContextRepository httpSessionSecurityContextRepository(OAuthUtils oAuthUtils, UserAuthService userAuthService) {
+    SecurityContextRepository httpSessionSecurityContextRepository(OAuthUtils oAuthUtils) {
         new DelegatingSecurityContextRepository(
-                new RequestAttributeSecurityContextRepository(),
-                new SkillsHttpSessionSecurityContextRepository(oAuthUtils: oAuthUtils, userAuthService: userAuthService, oAuthOnly: oAuthOnly)
+                new SkillsHttpSessionSecurityContextRepository(oAuthUtils: oAuthUtils, oAuthOnly: oAuthOnly),
+                new RequestAttributeSecurityContextRepository()
         )
     }
 

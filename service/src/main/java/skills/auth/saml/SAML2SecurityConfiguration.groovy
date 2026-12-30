@@ -82,7 +82,8 @@ class SAML2SecurityConfiguration{
 
 
      @Bean
-    public SecurityFilterChain filterChain(HttpSecurity http, CorsConfigurationSource corsConfigurationSource) throws Exception   {
+    public SecurityFilterChain filterChain(HttpSecurity http, CorsConfigurationSource corsConfigurationSource,
+                                           Saml2HttpSessionSecurityContextRepository securityContextRepository) throws Exception   {
 
          OpenSaml5AuthenticationProvider authenticationProvider = new OpenSaml5AuthenticationProvider();
          authenticationProvider.setResponseAuthenticationConverter(responseToken -> {
@@ -96,6 +97,7 @@ class SAML2SecurityConfiguration{
          });
 
          portalWebSecurityHelper.configureHttpSecurity(http.cors((cors) -> cors.configurationSource(corsConfigurationSource)));
+         http.securityContext((securityContext) -> securityContext.securityContextRepository(securityContextRepository));
          http.saml2Login(saml2 -> saml2
                  .authenticationManager(new ProviderManager(authenticationProvider))
                  .relyingPartyRegistrationRepository(relyingPartyRegistrationRepository())

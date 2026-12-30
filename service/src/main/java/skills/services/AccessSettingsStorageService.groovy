@@ -539,27 +539,25 @@ class AccessSettingsStorageService {
     @Transactional()
     @Profile
     UserAndUserAttrsHolder createAppUser(UserInfo userInfo, boolean createOrUpdate) {
-        return saveAppUser(userInfo, createOrUpdate, false, null)
+        return saveAppUser(userInfo, createOrUpdate, null)
     }
 
     @Transactional
-    UserAndUserAttrsHolder createOrUpdateOAuthUser(UserInfo userInfo, boolean useOidcIdentity) {
-        String oidcIdentity = useOidcIdentity ? userInfo.username : null
-        if (oidcIdentity) {
-            User boundUser = userRepository.findByOidcIdentity(oidcIdentity)
-            if (!boundUser) {
-                // Serialize first sign-ins for this identity across application instances.
-                userAttrsService.lockUser(oidcIdentity)
-                boundUser = userRepository.findByOidcIdentity(oidcIdentity)
-            }
-            if (boundUser) {
-                userInfo.username = boundUser.userId
-            }
+    UserAndUserAttrsHolder createOrUpdateOAuthUser(UserInfo userInfo) {
+        String identity = userInfo.username
+        User boundUser = userRepository.findByOauthIdentity(identity)
+        if (!boundUser) {
+            // Serialize first sign-ins for this identity across application instances.
+            userAttrsService.lockUser(identity)
+            boundUser = userRepository.findByOauthIdentity(identity)
         }
-        return saveAppUser(userInfo, true, true, oidcIdentity)
+        if (boundUser) {
+            userInfo.username = boundUser.userId
+        }
+        return saveAppUser(userInfo, true, identity)
     }
 
-    private UserAndUserAttrsHolder saveAppUser(UserInfo userInfo, boolean createOrUpdate, boolean oauthLogin, String oidcIdentity) {
+    private UserAndUserAttrsHolder saveAppUser(UserInfo userInfo, boolean createOrUpdate, String oauthIdentity) {
         userInfoValidator.validate(userInfo)
         String userId = userInfo.username?.toLowerCase()
         UserAttrs userAttrs = userAttrsService.saveUserAttrs(userId, userInfo)
@@ -571,11 +569,11 @@ class AccessSettingsStorageService {
             user = loadUserFromLocalDb(userId)
         }
         if (user) {
-            if (oauthLogin && user.password != null) {
+            if (oauthIdentity != null && user.password != null) {
                 throw new OAuth2AuthenticationException('oauth_account_conflict')
             }
-            if (oauthLogin && user.oidcIdentity != oidcIdentity) {
-                throw new OAuth2AuthenticationException('oidc_identity_mismatch')
+            if (oauthIdentity != null && user.oauthIdentity != oauthIdentity) {
+                throw new OAuth2AuthenticationException('oauth_identity_mismatch')
             }
             if (!createOrUpdate) {
                 SkillException exception = new SkillException("User [${userInfo.username?.toLowerCase()}] already exists.")
@@ -587,7 +585,7 @@ class AccessSettingsStorageService {
         } else {
             // create new user with APP_USER role
             log.debug("Creating new app user for ID [{}], DN [{}]", userInfo.username, userInfo.userDn)
-            user = createNewUser(userInfo, oidcIdentity)
+            user = createNewUser(userInfo, oauthIdentity)
         }
         return new UserAndUserAttrsHolder(user: user, userAttrs: userAttrs)
     }
@@ -673,12 +671,12 @@ class AccessSettingsStorageService {
     }
 
     @Profile
-    private User createNewUser(UserInfo userInfo, String oidcIdentity = null) {
+    private User createNewUser(UserInfo userInfo, String oauthIdentity = null) {
         String userId = userInfo.username?.toLowerCase()
         User user = new User(
                 userId: userId,
                 password: userInfo.password,
-                oidcIdentity: oidcIdentity,
+                oauthIdentity: oauthIdentity,
         )
         userRepository.save(user)
 
