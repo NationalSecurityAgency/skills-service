@@ -208,9 +208,11 @@ class OAuthLoginCallbackIT extends DefaultIntSpec {
         assert executor == null || executor.awaitTermination(30, TimeUnit.SECONDS)
     }
 
-    def 'GitLab sign-in requires an immutable account ID'() {
-        stubProfile([username: 'example-learner', email: 'example@example.org', name: 'Example Learner'])
+    def 'GitLab rejects a #idCase account ID without persisting an account or authenticated session'() {
+        stubProfile([username: 'example-learner', email: 'example@example.org', name: 'Example Learner'] + idAttribute)
         RestTemplateWrapper session = newBrowserSession()
+        long originalUserCount = userRepo.count()
+        long originalProfileCount = userAttrsRepo.count()
 
         when:
         ResponseEntity<String> callback = signIn(session)
@@ -219,6 +221,14 @@ class OAuthLoginCallbackIT extends DefaultIntSpec {
         oauthProvider.verify(1, getRequestedFor(urlEqualTo('/user')))
         callback.statusCode == HttpStatus.UNAUTHORIZED
         getUserInfo(session) == null
+        session.getForEntity(serviceUri('/app/projects'), String).statusCode == HttpStatus.UNAUTHORIZED
+        userRepo.count() == originalUserCount
+        userAttrsRepo.count() == originalProfileCount
+
+        where:
+        idCase      | idAttribute
+        'missing'   | [:]
+        'malformed' | [id: '123abc']
     }
 
     def '#registrationId callback preserves a linked legacy account and its project admin role'() {
