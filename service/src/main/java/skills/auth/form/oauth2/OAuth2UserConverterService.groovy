@@ -16,6 +16,7 @@
 package skills.auth.form.oauth2
 
 import org.apache.commons.lang3.StringUtils
+import org.apache.commons.lang3.Strings
 import org.springframework.context.annotation.Conditional
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException
@@ -39,9 +40,9 @@ class OAuth2UserConverterService {
     Map<String, OAuth2UserConverter> lookup = [:]
 
     boolean hasReservedUserIdSuffix(String userId) {
-        String normalizedUserId = userId?.toLowerCase(Locale.ROOT)
-        return normalizedUserId != null && lookup.keySet().any { String providerId ->
-            normalizedUserId.endsWith("-${providerId}")
+        // PostgreSQL can match dotless i to ASCII i in case-insensitive lookups.
+        return lookup.keySet().any { String providerId ->
+            Strings.CI.endsWith(userId, "-${providerId}")
         }
     }
 

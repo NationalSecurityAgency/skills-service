@@ -99,11 +99,14 @@ class OAuthAccountSecuritySpecs extends DefaultIntSpec {
         'createAccount'     | true        | 'google'
         'createAccount'     | true        | 'github'
         'createAccount'     | true        | 'GITLAB'
+        'createAccount'     | true        | 'g\u0131tlab'
+        'createAccount'     | false       | 'g\u0131thub'
         'createAccount'     | false       | 'auth0'
         'createAccount'     | false       | 'keycloak'
         'createAccount'     | true        | 'azure'
         'createAccount'     | true        | 'hydra'
         'createRootAccount' | true        | 'gitlab'
+        'createRootAccount' | true        | 'g\u0131tlab'
     }
 
     def 'signup retry is a no-op for a legacy local account identified by #idField'() {
