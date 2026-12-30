@@ -13,10 +13,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { flushPromises, mount } from '@vue/test-utils';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { ErrorMessage, Field } from 'vee-validate';
 import { createPinia, setActivePinia } from 'pinia';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import AccessService from './AccessService.js';
 import EmailVerifiedConfirmation from './EmailVerifiedConfirmation.vue';
@@ -27,21 +27,26 @@ vi.mock('@/common-components/stores/UseAppConfig.js', () => ({
   useAppConfig: () => ({ maxFirstNameLength: 40, maxLastNameLength: 10, minPasswordLength: 8, maxPasswordLength: 40 }),
 }));
 
+enableAutoUnmount(afterEach);
+afterEach(() => vi.clearAllMocks());
+
 const createSignupRouter = () => {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ name: 'EmailVerifiedConfirmation', path: '/verify-email/:token?/:email?', component: EmailVerifiedConfirmation }],
+    routes: [
+      { name: 'EmailVerifiedConfirmation', path: '/verify-email/:token?/:email?', component: EmailVerifiedConfirmation },
+      { name: 'RequestEmailVerification', path: '/request-email-verification', component: { template: '<div />' } },
+    ],
   });
   router.beforeEach(captureSignupToken);
   return router;
 };
 
-it('asks the mailbox owner to choose a password before completing signup', async () => {
+const mountSignup = async () => {
   const pinia = createPinia();
   setActivePinia(pinia);
   const router = createSignupRouter();
   await router.push('/verify-email#signup-token');
-  expect(router.currentRoute.value.fullPath).toBe('/verify-email');
 
   const wrapper = mount(EmailVerifiedConfirmation, {
     global: {
@@ -61,13 +66,23 @@ it('asks the mailbox owner to choose a password before completing signup', async
     },
   });
   await flushPromises();
+  return { router, wrapper };
+};
+
+const fillSignup = async (wrapper, lastName = 'Learner') => {
+  await wrapper.get('input[name="firstName"]').setValue('Verified');
+  await wrapper.get('input[name="lastName"]').setValue(lastName);
+  await wrapper.get('input[name="password"]').setValue('new-password');
+  await wrapper.get('input[name="passwordConfirmation"]').setValue('new-password');
+};
+
+it('asks the mailbox owner to choose a password before completing signup', async () => {
+  const { router, wrapper } = await mountSignup();
+  expect(router.currentRoute.value.fullPath).toBe('/verify-email');
   expect(wrapper.get('h1').text()).toBe('Finish creating your account');
   expect(AccessService.completeSignup).not.toHaveBeenCalled();
 
-  await wrapper.get('input[name="firstName"]').setValue('Verified');
-  await wrapper.get('input[name="lastName"]').setValue('Longlastname');
-  await wrapper.get('input[name="password"]').setValue('new-password');
-  await wrapper.get('input[name="passwordConfirmation"]').setValue('new-password');
+  await fillSignup(wrapper, 'Longlastname');
   await vi.waitFor(() => expect(wrapper.text()).toContain('Last Name must be at most 10 characters'));
 
   await wrapper.get('input[name="lastName"]').setValue('Learner');
@@ -78,6 +93,43 @@ it('asks the mailbox owner to choose a password before completing signup', async
   expect(wrapper.get('[data-cy="emailConfirmation"]').text()).toContain('Sign in with the password you just chose.');
 });
 
+it.each(['success', 'expiration'])('ignores a stale %s while submitting a replacement link', async (outcome) => {
+  const first = Promise.withResolvers();
+  const replacement = Promise.withResolvers();
+  AccessService.completeSignup.mockReturnValueOnce(first.promise).mockReturnValueOnce(replacement.promise);
+  const { router, wrapper } = await mountSignup();
+  await fillSignup(wrapper);
+  await wrapper.get('form').trigger('submit');
+  await vi.waitFor(() => expect(AccessService.completeSignup).toHaveBeenCalledTimes(1));
+
+  await router.push('/verify-email#replacement-token');
+  await flushPromises();
+  expect(router.currentRoute.value.fullPath).toBe('/verify-email');
+  expect(wrapper.findAll('input').map(({ element }) => element.value)).toEqual(['', '', '', '']);
+  await fillSignup(wrapper);
+  await wrapper.get('form').trigger('submit');
+  await vi.waitFor(() => expect(AccessService.completeSignup).toHaveBeenLastCalledWith({
+    token: 'replacement-token', firstName: 'Verified', lastName: 'Learner', password: 'new-password',
+  }));
+
+  if (outcome === 'success') first.resolve();
+  else first.reject({ response: { data: { errorCode: 'UserTokenExpired' } } });
+  await flushPromises();
+  expect(router.currentRoute.value.name).toBe('EmailVerifiedConfirmation');
+  expect(wrapper.find('[data-cy="emailConfirmation"]').exists()).toBe(false);
+  expect(wrapper.find('[data-cy="completeSignupError"]').exists()).toBe(false);
+  expect(wrapper.get('[data-cy="completeSignupButton"]').element.disabled).toBe(true);
+
+  replacement.resolve();
+  await flushPromises();
+  expect(wrapper.find('[data-cy="emailConfirmation"]').exists()).toBe(true);
+
+  await router.push('/verify-email#third-token');
+  await flushPromises();
+  expect(wrapper.find('[data-cy="emailConfirmation"]').exists()).toBe(false);
+  expect(wrapper.findAll('input').map(({ element }) => element.value)).toEqual(['', '', '', '']);
+});
+
 it('removes old path-based tokens without making them available to the form', async () => {
   setActivePinia(createPinia());
   const router = createSignupRouter();
@@ -85,5 +137,5 @@ it('removes old path-based tokens without making them available to the form', as
   await router.push('/verify-email/retired-token');
 
   expect(router.currentRoute.value.fullPath).toBe('/verify-email');
-  expect(useEmailVerificationInfo().takeSignupToken()).toBe('');
+  expect(useEmailVerificationInfo().signupLink).toBeNull();
 });

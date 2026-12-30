@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 <script setup>
-import { ref } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useForm } from 'vee-validate';
 import { object, ref as fieldRef, string } from 'yup';
@@ -26,11 +26,13 @@ import { useEmailVerificationInfo } from '@/components/access/UseEmailVerificati
 const router = useRouter();
 const appConfig = useAppConfig();
 const emailVerificationInfo = useEmailVerificationInfo();
-const token = emailVerificationInfo.takeSignupToken();
+const signupLink = computed(() => emailVerificationInfo.signupLink);
 
 const error = ref('');
 const completed = ref(false);
-const { meta, handleSubmit, isSubmitting } = useForm({
+const submittingLink = shallowRef(null);
+const isSubmitting = computed(() => signupLink.value !== null && submittingLink.value === signupLink.value);
+const { meta, handleSubmit, resetForm } = useForm({
   validationSchema: object({
     firstName: string().trim().required().max(appConfig.maxFirstNameLength).label('First Name'),
     lastName: string().trim().required().max(appConfig.maxLastNameLength).label('Last Name'),
@@ -39,22 +41,38 @@ const { meta, handleSubmit, isSubmitting } = useForm({
   }),
 });
 
-const completeSignup = handleSubmit(async ({ firstName, lastName, password }) => {
+watch(signupLink, () => {
   error.value = '';
-  try {
-    await AccessService.completeSignup({ token, firstName, lastName, password });
-    completed.value = true;
-  } catch (err) {
-    const { errorCode, explanation } = err.response?.data ?? {};
-    if (errorCode === 'InvalidEmailVerificationToken' || errorCode === 'UserTokenExpired') {
-      emailVerificationInfo.setEmail('');
-      emailVerificationInfo.setReason(errorCode === 'UserTokenExpired' ? errorCode : 'GeneralError');
-      await router.replace({ name: 'RequestEmailVerification' });
-      return;
-    }
-    error.value = explanation ?? 'Unable to finish creating your account. Please try again.';
-  }
+  completed.value = false;
+  resetForm();
 });
+onBeforeUnmount(emailVerificationInfo.clearSignupToken);
+
+const completeSignup = (event) => {
+  // Bind the submit to the link that was active before form validation started.
+  const link = signupLink.value;
+  return handleSubmit(async ({ firstName, lastName, password }) => {
+    if (!link || signupLink.value !== link || submittingLink.value === link) return;
+    submittingLink.value = link;
+    error.value = '';
+    try {
+      await AccessService.completeSignup({ token: link.token, firstName, lastName, password });
+      if (signupLink.value === link) completed.value = true;
+    } catch (err) {
+      if (signupLink.value !== link) return;
+      const { errorCode, explanation } = err.response?.data ?? {};
+      if (errorCode === 'InvalidEmailVerificationToken' || errorCode === 'UserTokenExpired') {
+        emailVerificationInfo.setEmail('');
+        emailVerificationInfo.setReason(errorCode === 'UserTokenExpired' ? errorCode : 'GeneralError');
+        await router.replace({ name: 'RequestEmailVerification' });
+        return;
+      }
+      error.value = explanation ?? 'Unable to finish creating your account. Please try again.';
+    } finally {
+      if (submittingLink.value === link) submittingLink.value = null;
+    }
+  })(event);
+};
 </script>
 
 <template>
@@ -68,7 +86,7 @@ const completeSignup = handleSubmit(async ({ firstName, lastName, password }) =>
         <SkillsButton data-cy="loginPage" icon="fas fa-sign-in-alt" label="Sign in" outlined />
       </router-link>
     </div>
-    <div v-else-if="!token">
+    <div v-else-if="!signupLink">
       <p class="my-4 text-gray-600">This signup link is no longer available. Request a new link to finish creating your account.</p>
       <router-link class="font-semibold text-blue-700 underline" :to="{ name: 'RequestAccount' }">Request a new signup link</router-link>
     </div>

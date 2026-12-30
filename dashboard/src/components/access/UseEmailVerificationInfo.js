@@ -13,20 +13,19 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
 
 export const useEmailVerificationInfo = defineStore('useEmailVerificationInfo', () => {
     const emailVal = ref('')
     const reasonVal = ref('')
-    let signupToken = ''
+    const signupLinkVal = shallowRef(null)
+    const signupLink = computed(() => signupLinkVal.value)
     const setSignupToken = (token) => {
-        signupToken = token
+        signupLinkVal.value = token ? { token } : null
     }
-    const takeSignupToken = () => {
-        const token = signupToken
-        signupToken = ''
-        return token
+    const clearSignupToken = () => {
+        signupLinkVal.value = null
     }
     const setEmail = (newEmail) => {
         emailVal.value = newEmail
@@ -43,8 +42,9 @@ export const useEmailVerificationInfo = defineStore('useEmailVerificationInfo', 
         setEmail,
         reason,
         setReason,
+        signupLink,
         setSignupToken,
-        takeSignupToken
+        clearSignupToken
     }
 })
 
