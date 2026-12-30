@@ -15,6 +15,7 @@
  */
 package skills.intTests
 
+import groovy.json.JsonSlurper
 import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import skills.intTests.utils.DefaultIntSpec
@@ -183,7 +184,7 @@ class ResourceIdValidationSpecs extends DefaultIntSpec {
 
         then:
         SkillsClientException error = thrown()
-        error.resBody.contains('AccessDenied')
+        verifyAuditAccessDenied(error)
     }
 
     def 'quiz history scopes lists, filters and details for #requestedId'() {
@@ -216,7 +217,7 @@ class ResourceIdValidationSpecs extends DefaultIntSpec {
 
         then:
         SkillsClientException error = thrown()
-        error.resBody.contains('AccessDenied')
+        verifyAuditAccessDenied(error)
 
         where:
         storedId        | requestedId     | historicalId    | archivedId
@@ -224,7 +225,7 @@ class ResourceIdValidationSpecs extends DefaultIntSpec {
         'Caf\u00e9Quiz' | 'Caf\u00e9Quiz' | 'Caf\u00e9Quiz' | 'CAF\u00c9QUIZ'
     }
 
-    def 'separately owned legacy projects keep their summaries and settings isolated'() {
+    def 'separately owned legacy projects keep their summaries, settings and audit history isolated'() {
         List<SkillsService> admins = getRandomUserServices(2)
         List<String> projectIds = ['Caf\u00e9Project', 'Caf\u00e8Project']
         List<String> displayNames = ['First label', 'Second label']
@@ -257,9 +258,33 @@ class ResourceIdValidationSpecs extends DefaultIntSpec {
         then:
         !admins[0].getProjectSettings(projectIds[0]).find { it.setting == settingName }
         admins[1].getProjectSettings(projectIds[1]).find { it.setting == settingName }?.value == 'Second label'
+        List<Map> firstHistory = admins[0].getUserActionsForProject(projectIds[0]).data
+        List<Map> secondHistory = admins[1].getUserActionsForProject(projectIds[1]).data
+        firstHistory*.projectId.unique() == [projectIds[0]]
+        secondHistory*.projectId.unique() == [projectIds[1]]
+        Map deletedSetting = firstHistory.find { it.action == 'Delete' && it.item == 'Settings' }
+        Map secondSetting = secondHistory.find { it.action == 'Create' && it.item == 'Settings' }
+        admins[0].getProjectUserActionAttributes(projectIds[0], deletedSetting.id).setting == settingName
+        admins[1].getProjectUserActionAttributes(projectIds[1], secondSetting.id).value == 'Second label'
+        admins[0].getUserActionFilterOptionsForProject(projectIds[0]).actionFilterOptions.contains('Delete')
+        !admins[1].getUserActionFilterOptionsForProject(projectIds[1]).actionFilterOptions.contains('Delete')
+
+        when:
+        admins[1].getProjectUserActionAttributes(projectIds[1], deletedSetting.id)
+
+        then:
+        SkillsClientException error = thrown()
+        verifyAuditAccessDenied(error)
+
+        when:
+        admins[0].getProjectUserActionAttributes(projectIds[0], secondSetting.id)
+
+        then:
+        SkillsClientException otherError = thrown()
+        verifyAuditAccessDenied(otherError)
     }
 
-    def 'separately owned legacy quizzes keep their question counts and settings isolated'() {
+    def 'separately owned legacy quizzes keep their question counts, settings and audit history isolated'() {
         List<SkillsService> admins = getRandomUserServices(2)
         List<String> quizIds = ['Caf\u00e9Quiz', 'Caf\u00e8Quiz']
         List<Map> quizzes = (1..2).collect { int number -> QuizDefFactory.createQuiz(number) }
@@ -287,6 +312,37 @@ class ResourceIdValidationSpecs extends DefaultIntSpec {
         }
         admins[0].getQuizDef(quizIds[0]).name == quizzes[0].name
         admins[1].getQuizDef(quizIds[1]).name == quizzes[1].name
+
+        when:
+        admins[0].createQuizDef(quizzes[0] + [quizId: quizIds[0], name: 'Renamed quiz'], quizIds[0])
+        String timeLimit = QuizSettings.QuizTimeLimit.setting
+        admins[1].saveQuizSettings(quizIds[1], [[setting: timeLimit, value: '300']])
+
+        then:
+        List<Map> firstHistory = admins[0].getUserActionsForQuiz(quizIds[0]).data
+        List<Map> secondHistory = admins[1].getUserActionsForQuiz(quizIds[1]).data
+        firstHistory*.quizId == [quizIds[0]]
+        secondHistory*.quizId == [quizIds[1]]
+        Long renameActionId = firstHistory.first().id as Long
+        Long settingActionId = secondHistory.first().id as Long
+        admins[0].getQuizUserActionAttributes(quizIds[0], renameActionId).newName == 'Renamed quiz'
+        admins[1].getQuizUserActionAttributes(quizIds[1], settingActionId) == [setting: timeLimit, value: '300']
+        admins[0].getUserActionFilterOptionsForQuiz(quizIds[0]).itemFilterOptions == ['Quiz']
+        admins[1].getUserActionFilterOptionsForQuiz(quizIds[1]).itemFilterOptions == ['Settings']
+
+        when:
+        admins[0].getQuizUserActionAttributes(quizIds[0], settingActionId)
+
+        then:
+        SkillsClientException error = thrown()
+        verifyAuditAccessDenied(error)
+
+        when:
+        admins[1].getQuizUserActionAttributes(quizIds[1], renameActionId)
+
+        then:
+        SkillsClientException otherError = thrown()
+        verifyAuditAccessDenied(otherError)
     }
 
     def 'project admins can view only the legacy quiz linked to their project'() {
@@ -342,6 +398,11 @@ class ResourceIdValidationSpecs extends DefaultIntSpec {
         owners[0].wsHelper.rawRequest(HttpMethod.PUT, "admin/admin-group-definitions/${groupIds[0]}",
                 [adminGroupId: 'ReplacementGroup', name: 'Updated group']).statusCode == HttpStatus.BAD_REQUEST
         owners[0].getAdminGroupDefs()*.adminGroupId == [groupIds[0]]
+    }
+
+    private static void verifyAuditAccessDenied(SkillsClientException error) {
+        assert error.httpStatus == HttpStatus.BAD_REQUEST
+        assert new JsonSlurper().parseText(error.resBody).errorCode == 'AccessDenied'
     }
 
     private static void verifyIdError(SkillsClientException error, String resourceName) {
