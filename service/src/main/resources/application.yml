@@ -127,6 +127,8 @@ skills:
       maxTotalBytes: 10485760
       maxPagesPerDocument: 100
       maxTotalCharacters: 200000
+      # Shared deadline for PDF extraction in a disposable JVM (128 MiB heap).
+      extractionTimeoutSeconds: 20
     stream:
       # Request provider token-usage metadata and log it when chat completes.
       stream-usage: true

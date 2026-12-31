@@ -22,6 +22,7 @@ import org.springframework.core.io.ClassPathResource
 import org.springframework.http.ResponseEntity
 import org.springframework.test.context.TestPropertySource
 import skills.controller.request.model.AiChatRequest
+import skills.intTests.ai.AiContextTestSupport.Configuration
 import skills.intTests.utils.SkillsFactory
 import skills.intTests.utils.SkillsService
 import skills.intTests.utils.MockLlmServer.ControlledStream
@@ -35,7 +36,7 @@ import java.util.concurrent.TimeUnit
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*
 
-@Import(AiContextTestSupport.Configuration)
+@Import(Configuration)
 @TestPropertySource(properties = [
         'skills.openai.limits.requestsPerMinutePerUser=2',
         'skills.openai.limits.requestsPerMinuteGlobal=3',

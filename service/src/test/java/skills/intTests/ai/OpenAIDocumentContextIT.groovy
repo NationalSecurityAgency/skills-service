@@ -128,6 +128,33 @@ class OpenAIDocumentContextIT extends DefaultAiIntSpec {
         messages[2].content.contains('Second document')
     }
 
+    def 'trimmed PDF text at the total character limit is included: #description'() {
+        given:
+        AiChatRequest request = chatRequest()
+        request.attachmentUuids = texts.collect { String text ->
+            documentOwner.uploadAttachment(pdf(text), project.projectId).uuid as String
+        }
+
+        when:
+        ResponseEntity<String> response = client.exchange(request)
+
+        then:
+        response.statusCode.value() == 200
+        List<Map> sources = providerMessages().drop(1).dropRight(1).collect { Map message ->
+            new JsonSlurper().parseText(message.content.split('\n', 2)[1]) as Map
+        }
+        sources*.text == texts.collect { String text -> text.trim() }
+        mockLlmServer.mockServer.verify(1, postRequestedFor(urlEqualTo('/v1/chat/completions')))
+
+        where:
+        description             | texts
+        'one PDF'               | ['X'.repeat(200)]
+        'surrounding whitespace' | [' '.repeat(1000) + 'X'.repeat(200) + ' '.repeat(1000)]
+        'internal whitespace'   | ['A'.repeat(99) + '  ' + 'B'.repeat(99)]
+        'two PDFs'              | ['A'.repeat(100), 'B'.repeat(100)]
+        'one character remains' | ['A'.repeat(199), 'B']
+    }
+
     def 'reject invalid attachment references before calling the provider: #description'() {
         given:
         AiChatRequest request = chatRequest()
@@ -170,6 +197,7 @@ class OpenAIDocumentContextIT extends DefaultAiIntSpec {
         'no text'      | ''              | 1     | null     | 0            | 'no extractable text'
         'page limit'   | 'Training'      | 3     | null     | 0            | 'pages per document'
         'text limit'   | 'X'.repeat(201) | 1     | null     | 0            | 'extracted characters'
+        'internal whitespace limit' | 'X' + ' '.repeat(200) + 'Y' | 1 | null | 0 | 'extracted characters'
         'byte limit'   | 'Training'      | 1     | null     | 17000        | 'total bytes'
         'encrypted'    | 'Training'      | 1     | 'secret' | 0            | 'valid, unencrypted PDF'
         'empty password' | 'Training'    | 1     | ''       | 0            | 'Encrypted or extraction-restricted'
@@ -193,6 +221,31 @@ class OpenAIDocumentContextIT extends DefaultAiIntSpec {
         filename      | reason
         'corrupt.pdf' | 'valid, unencrypted PDF'
         'notes.doc'   | 'must be PDFs'
+    }
+
+    def 'a dense compressed PDF cannot exhaust the application heap and subsequent extraction succeeds'() {
+        given:
+        Map attachment = documentOwner.uploadAttachment(pdf('X'.repeat(500_000)), project.projectId)
+        AiChatRequest request = chatRequest()
+        request.attachmentUuids = [attachment.uuid]
+
+        when:
+        ResponseEntity<String> rejected = client.exchange(request)
+
+        then:
+        rejected.statusCode.value() == 400
+        rejected.body.contains('worker resource limits')
+        mockLlmServer.mockServer.verify(0, postRequestedFor(urlEqualTo('/v1/chat/completions')))
+
+        when:
+        Map valid = documentOwner.uploadAttachment(pdf('Training after worker failure'), project.projectId)
+        request.attachmentUuids = [valid.uuid]
+        ResponseEntity<String> recovered = client.exchange(request)
+
+        then:
+        recovered.statusCode.value() == 200
+        providerMessages()[1].content.contains('Training after worker failure')
+        mockLlmServer.mockServer.verify(1, postRequestedFor(urlEqualTo('/v1/chat/completions')))
     }
 
     def 'document limits apply across attachments: #description'() {

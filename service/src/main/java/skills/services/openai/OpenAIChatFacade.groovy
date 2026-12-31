@@ -21,6 +21,7 @@ import org.springframework.http.codec.ServerSentEvent
 import org.springframework.stereotype.Service
 import org.springframework.web.server.ResponseStatusException
 import reactor.core.publisher.Flux
+import reactor.core.scheduler.Schedulers
 import skills.auth.UserInfoService
 import skills.controller.request.model.AiChatRequest
 import skills.services.openai.OpenAIContentContextService.ContextPlan
@@ -84,5 +85,8 @@ class OpenAIChatFacade {
                         return Flux.just(ServerSentEvent.builder(body).event('error').build())
                     }
         }, { OpenAIUsageLimiter.Permit permit -> permit.close() })
+                // Schedule the entire resource scope so cancellation interrupts preparation;
+                // admission is released only after preparation unwinds and its worker is reaped.
+                .subscribeOn(Schedulers.boundedElastic())
     }
 }
